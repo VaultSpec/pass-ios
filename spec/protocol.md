@@ -1,0 +1,139 @@
+# VaultSpec Pass protocol, version 1
+
+This is the contract between the iOS app, the Android app and the backend. The executable
+reference is `BE/shared/vaultspec_shared/protocol.py`; `test-vectors.json` is generated from it and
+every platform's tests must pass every vector. If this document and the reference disagree, the
+reference wins and this document is a bug.
+
+The server is **zero-knowledge**: it stores ciphertext, public keys, and a keyed hash of a value
+derived from the password. It never sees the password, the master key, the account key, private
+keys, vault keys or item contents.
+
+## 1. Encoding
+
+- Binary values in JSON are **base64url without padding** (RFC 4648 §5).
+- Every encrypted value is an envelope with a version: `{"v": 1, ...}`. Clients must reject any
+  other version.
+- Item and vault ids are lowercase UUID v4 strings chosen by the client.
+
+## 2. Password → keys
+
+```
+password   = NFC(password) as UTF-8
+masterKey  = Argon2id(password, salt, m, t, p, length 32, version 0x13)
+authKey    = HKDF-SHA256(ikm = masterKey, salt = empty, info = "vsp:v1:auth", length 32)
+encKey     = HKDF-SHA256(ikm = masterKey, salt = empty, info = "vsp:v1:enc",  length 32)
+```
+
+- `salt` is 16 random bytes made at sign-up. Default cost: **m = 65536 KiB, t = 3, p = 4**.
+  `kdf` is stored per user as `{"alg": "argon2id", "m": 65536, "t": 3, "p": 4}` so it can be raised
+  later.
+- An empty HKDF salt means 32 zero bytes (RFC 5869).
+- `authKey` is the only password-derived value the server ever receives. It stores
+  `HMAC-SHA256(pepper, authKey)`, where `pepper` is a server secret.
+- `masterKey` and `encKey` never leave the device.
+
+## 3. Envelopes (AES-256-GCM)
+
+```
+seal(key, plaintext, aad) = {"v": 1, "n": nonce(12 random bytes), "c": ciphertext ‖ tag(16)}
+```
+
+`aad` is a UTF-8 string that names what the ciphertext is, so one ciphertext can't be substituted
+for another:
+
+| What | Key | AAD |
+|---|---|---|
+| accountKey (password slot) | encKey | `vsp:v1:account-key:password` |
+| accountKey (recovery slot) | recoveryKey | `vsp:v1:account-key:recovery` |
+| Private keys (JSON) | accountKey | `vsp:v1:private-keys` |
+| Vault key for one member | HKDF(X-Wing secret, "vsp:v1:vault-key") | `vsp:v1:vault-key:<vault_id>:<user_id>` |
+| Vault metadata (JSON) | vaultKey | `vsp:v1:vault:<vault_id>` |
+| Item (JSON) | vaultKey | `vsp:v1:item:<vault_id>:<item_id>` |
+
+JSON plaintexts are UTF-8 JSON objects. Readers must not depend on key order or whitespace.
+
+## 4. Account key and recovery
+
+- `accountKey` is 32 random bytes made at sign-up. It is stored on the server twice:
+  - sealed with `encKey`
+  - sealed with `recoveryKey`
+- `recoveryKey` is 32 random bytes shown once at sign-up as text: base32 (RFC 4648 alphabet) of the
+  key followed by 4 zero bits, giving 52 characters in groups of 4 joined by `-`.
+  Example: `AEAQ-CAIB-…-AEAQ`.
+  - Parsing ignores case, spaces and dashes.
+  - It rejects any other length, characters outside the alphabet, or non-zero padding bits.
+- `recoveryAuthKey = HKDF-SHA256(recoveryKey, salt = empty, info = "vsp:v1:recovery-auth")` is sent
+  at sign-up and stored as `HMAC-SHA256(pepper, recoveryAuthKey)`. Recovery requires it, so control
+  of the email inbox alone can't overwrite someone's password slot.
+- **Changing the password** re-seals only the password slot of `accountKey` with the new `encKey`.
+  Vaults and items are untouched.
+- **Recovering** the account opens the recovery slot, then sets a new password the same way.
+
+## 5. User keys
+
+Every user has three keypairs. Each private key is a **32-byte seed**:
+
+| Key | Algorithm | Public key | Used for |
+|---|---|---|---|
+| `xwing` | X-Wing (ML-KEM-768 + X25519), draft-connolly-cfrg-xwing-kem-11 | 1216 B | Receiving vault keys |
+| `ed25519` | Ed25519 | 32 B | Hybrid signatures |
+| `mldsa65` | ML-DSA-65 (FIPS 204), empty context | 1952 B | Hybrid signatures |
+
+- **Private keys** are stored on the server as
+  `seal(accountKey, {"v":1,"xwing":…,"ed25519":…,"mldsa65":…}, "vsp:v1:private-keys")`.
+- **Public keys** are `{"v":1,"xwing":…,"ed25519":…,"mldsa65":…}`.
+- **encoded(public)** = xwing ‖ ed25519 ‖ mldsa65 (fixed lengths, 3200 bytes).
+- **Fingerprint:** the first 16 bytes of SHA-256(encoded), as 32 hex characters in groups of 4.
+  Users compare it out of band before sharing.
+
+### X-Wing (must match `xwing-vectors.json`)
+
+```
+expand(seed):  e = SHAKE256(seed, 96)
+               (pkM, skM) = ML-KEM-768.KeyGen(d = e[0:32], z = e[32:64])
+               skX = e[64:96];  pkX = X25519(skX, 9)
+public key  = pkM ‖ pkX
+encapsulate = ekX random; ctX = X25519(ekX, 9); ssX = X25519(ekX, pkX)
+              (ssM, ctM) = ML-KEM-768.Encaps(pkM)
+              ct = ctM ‖ ctX (1120 B);  ss = Combiner(ssM, ssX, ctX, pkX)
+decapsulate = ssM = ML-KEM-768.Decaps(skM, ctM);  ssX = X25519(skX, ctX)
+Combiner    = SHA3-256(ssM ‖ ssX ‖ ctX ‖ pkX ‖ 0x5c2e2f2f5e5c)
+```
+
+### Hybrid signatures
+
+`sign(message) = {"v":1, "ed25519": Ed25519(message), "mldsa65": ML-DSA-65(message, context "")}`.
+A signature is valid only if **both** parts verify.
+
+| Message | Signed by | Purpose |
+|---|---|---|
+| `"vsp:v1:public-keys:" ‖ encoded(public)` | The keys themselves | Proves the uploader holds them (sign-up) |
+| `"vsp:v1:rotate:" ‖ user_id ‖ ":" ‖ encoded(new public)` | The **current** keys | Key rotation; a stolen session can't swap keys |
+
+## 6. Vaults and items
+
+- `vaultKey` is 32 random bytes per vault.
+- **Wrapping it for a member:**
+  ```
+  (ss, kem) = X-Wing.encapsulate(member.xwing)
+  sealed    = seal(HKDF-SHA256(ss, salt = empty, info = "vsp:v1:vault-key"), vaultKey,
+                   "vsp:v1:vault-key:<vault_id>:<member_user_id>")
+  wrapped   = {"v": 1, "kem": kem, "n": sealed.n, "c": sealed.c}
+  ```
+- **Vault metadata**: `seal(vaultKey, {"name": …, "icon": …}, "vsp:v1:vault:<vault_id>")`.
+- **Item**: `seal(vaultKey, item JSON, "vsp:v1:item:<vault_id>:<item_id>")`.
+
+Item JSON:
+
+```json
+{"type": "login", "title": "GitHub", "username": "alex", "password": "…",
+ "urls": ["https://github.com"], "totp": "otpauth://…", "notes": "…", "favorite": false}
+{"type": "note", "title": "Wi-Fi", "notes": "…", "favorite": false}
+```
+
+Unknown fields must be preserved when an item is edited, so newer apps can add fields safely.
+
+## 7. API
+
+See `api.md` (flows and rules) and `openapi.json` (exact schemas, generated from the backend).
