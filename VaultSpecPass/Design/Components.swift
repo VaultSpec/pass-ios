@@ -1,7 +1,10 @@
 import SwiftUI
 
-/// The VaultSpec mark: twelve rounded bars, same geometry as the Android app and website.
+/// The VaultSpec mark: twelve rounded bars with the Pass keyhole cut out, same geometry as the Android app and
+/// brand/render-icons.swift.
 struct LogoMark: View {
+    var keyhole = true
+
     var body: some View {
         Canvas { context, size in
             let bars: [(Double, Double)] = [
@@ -17,7 +20,16 @@ struct LogoMark: View {
                 )
                 context.fill(Path(roundedRect: rect, cornerRadius: 2 * scale), with: .foreground)
             }
+            if keyhole {
+                func point(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: origin.x + x * scale, y: origin.y + y * scale) }
+                var hole = Path(ellipseIn: CGRect(x: origin.x + 46.5 * scale, y: origin.y + 39.5 * scale, width: 15 * scale, height: 15 * scale))
+                hole.addLines([point(51, 50), point(57, 50), point(59.5, 70), point(48.5, 70)])
+                hole.closeSubpath()
+                context.blendMode = .destinationOut
+                context.fill(hole, with: .color(.black))
+            }
         }
+        .compositingGroup()
         .accessibilityHidden(true)
     }
 }

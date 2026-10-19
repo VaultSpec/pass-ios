@@ -132,6 +132,46 @@ Item JSON:
 {"type": "note", "title": "Wi-Fi", "notes": "…", "favorite": false}
 ```
 
+Every item has `type`, `title`, `notes`, `favorite` and, optionally, `fields` (custom fields). Built-in values are
+top-level strings; blank ones are left out. Dates are `YYYY-MM-DD`.
+
+| `type` | Built-in keys |
+|---|---|
+| `login` | `username`, `password`, `totp`, `urls` (array of strings) |
+| `password` | `password` |
+| `note` | none (the text is `notes`) |
+| `api_credential` | `username`, `credential`, `key_type`, `hostname`, `expires` |
+| `card` | `cardholder`, `number`, `expiry` (as typed, e.g. `08/29`), `cvv`, `pin` |
+| `identity` | `full_name`, `email`, `phone`, `company`, `address`, `birthday` |
+| `bank_account` | `bank_name`, `account_holder`, `account_number`, `routing_code`, `swift`, `pin` |
+| `wifi` | `ssid`, `password`, `security` |
+| `ssh_key` | `private_key`, `public_key`, `passphrase` |
+| `database` | `db_type`, `hostname`, `port`, `database`, `username`, `password` |
+| `server` | `url`, `username`, `password` |
+| `software_license` | `license_key`, `version`, `licensed_to`, `registered_email`, `expires` |
+| `crypto_wallet` | `network`, `address`, `recovery_phrase`, `password` |
+| `email_account` | `email`, `password`, `imap_server`, `smtp_server` |
+| `passport` | `full_name`, `passport_number`, `nationality`, `issued`, `expires` |
+| `driver_license` | `full_name`, `license_number`, `license_class`, `authority`, `expires` |
+| `membership` | `organization`, `member_name`, `member_id`, `pin`, `expires` |
+
+A type an app doesn't know is shown as a generic item (title, notes, custom fields) and its `type` is kept.
+
+Custom fields, in display order:
+
+```json
+"fields": [
+  {"id": "9b1c…", "label": "Recovery codes", "kind": "concealed", "value": "…"},
+  {"id": "41fe…", "label": "Renewal", "kind": "month_year", "value": "2027-03", "section": "Billing"}
+]
+```
+
+- `id`: random UUID, stable across edits.
+- `kind`: `text`, `concealed` (hidden until revealed), `totp` (setup key or `otpauth://` link), `url`, `email`,
+  `phone`, `date` (`YYYY-MM-DD`), `month_year` (`YYYY-MM`) or `multiline`. Unknown kinds are shown as text.
+- `section`: optional group name. Fields without one come first; each named section is shown as its own group, in
+  order of first appearance.
+
 Unknown fields must be preserved when an item is edited, so newer apps can add fields safely.
 
 ## 7. API

@@ -32,15 +32,16 @@ struct Backdrop: View {
         ]
     }
 
+    // Ember: warm near-black with coral and magenta blooms (brand/vaultspec-pass-logo.svg)
     private static let darkColors: [Color] = [
-        Color(red: 0.03, green: 0.05, blue: 0.14), Color(red: 0.06, green: 0.16, blue: 0.42), Color(red: 0.02, green: 0.04, blue: 0.12),
-        Color(red: 0.15, green: 0.08, blue: 0.38), Color(red: 0.0, green: 0.36, blue: 0.82), Color(red: 0.02, green: 0.22, blue: 0.36),
-        Color(red: 0.02, green: 0.03, blue: 0.09), Color(red: 0.05, green: 0.12, blue: 0.3), Color(red: 0.12, green: 0.04, blue: 0.24),
+        Color(red: 0.06, green: 0.03, blue: 0.04), Color(red: 0.30, green: 0.08, blue: 0.06), Color(red: 0.05, green: 0.03, blue: 0.05),
+        Color(red: 0.26, green: 0.05, blue: 0.16), Color(red: 0.78, green: 0.22, blue: 0.12), Color(red: 0.34, green: 0.06, blue: 0.20),
+        Color(red: 0.04, green: 0.02, blue: 0.03), Color(red: 0.20, green: 0.05, blue: 0.10), Color(red: 0.08, green: 0.03, blue: 0.06),
     ]
 
     private static let lightColors: [Color] = [
-        Color(red: 0.86, green: 0.91, blue: 1.0), Color(red: 0.62, green: 0.78, blue: 1.0), Color(red: 0.9, green: 0.88, blue: 1.0),
-        Color(red: 0.78, green: 0.72, blue: 1.0), Color(red: 0.36, green: 0.6, blue: 1.0), Color(red: 0.66, green: 0.9, blue: 0.98),
-        Color(red: 0.93, green: 0.95, blue: 1.0), Color(red: 0.7, green: 0.82, blue: 1.0), Color(red: 0.88, green: 0.84, blue: 1.0),
+        Color(red: 1.0, green: 0.94, blue: 0.91), Color(red: 1.0, green: 0.80, blue: 0.72), Color(red: 1.0, green: 0.92, blue: 0.94),
+        Color(red: 1.0, green: 0.82, blue: 0.88), Color(red: 1.0, green: 0.60, blue: 0.48), Color(red: 1.0, green: 0.78, blue: 0.86),
+        Color(red: 1.0, green: 0.96, blue: 0.94), Color(red: 1.0, green: 0.86, blue: 0.80), Color(red: 0.99, green: 0.90, blue: 0.93),
     ]
 }
