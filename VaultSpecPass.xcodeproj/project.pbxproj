@@ -258,6 +258,8 @@
 				DEVELOPMENT_TEAM = K5KR26N33M;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Debug-Info.plist";
+				VSP_API_BASE_URL = "http://Dhruveshs-MacBook-Air.local:8000";
 				INFOPLIST_KEY_CFBundleDisplayName = "VaultSpec Pass";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock VaultSpec Pass with Face ID.";

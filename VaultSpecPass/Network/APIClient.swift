@@ -77,6 +77,11 @@ actor APIClient {
         if let override = UserDefaults.standard.string(forKey: "apiBaseURL"), let url = URL(string: override) {
             return url
         }
+        // Set per build in Config/Debug-Info.plist (VSP_API_BASE_URL), so a real device can reach the Mac
+        if let value = Bundle.main.object(forInfoDictionaryKey: "VSPAPIBaseURL") as? String,
+           !value.isEmpty, let url = URL(string: value) {
+            return url
+        }
         return URL(string: "http://127.0.0.1:8000")!
         #else
         return URL(string: "https://pass-api.vaultspec.in")!
