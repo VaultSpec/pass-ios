@@ -95,25 +95,28 @@ actor APIClient {
            !value.isEmpty, let url = URL(string: value) {
             return url
         }
-        return URL(string: "http://127.0.0.1:8000")!
-        #else
-        return URL(string: "https://pass-api.vaultspec.in")!
         #endif
+        return URL(string: "https://pass-api.vaultspec.in")!
     }()
 
-    /// VaultSpec Cloud, where accounts live. In debug builds: `-cloudBaseURL`, else port 8080 on the API's host.
+    /// VaultSpec Cloud, where accounts live. Debug builds: `-cloudBaseURL`; with only `-apiBaseURL`, port 8080 on
+    /// that host; else `VSP_CLOUD_BASE_URL`. Production otherwise.
     nonisolated static let defaultCloudURL: URL = {
         #if DEBUG
         if let override = UserDefaults.standard.string(forKey: "cloudBaseURL"), let url = URL(string: override) {
             return url
         }
-        var parts = URLComponents(url: defaultBaseURL, resolvingAgainstBaseURL: false)!
-        parts.port = 8080
-        parts.path = ""
-        return parts.url!
-        #else
-        return URL(string: "https://api.vaultspec.in")!
+        if let api = UserDefaults.standard.string(forKey: "apiBaseURL"), var parts = URLComponents(string: api) {
+            parts.port = 8080
+            parts.path = ""
+            if let url = parts.url { return url }
+        }
+        if let value = Bundle.main.object(forInfoDictionaryKey: "VSPCloudBaseURL") as? String,
+           !value.isEmpty, let url = URL(string: value) {
+            return url
+        }
         #endif
+        return URL(string: "https://api.vaultspec.in")!
     }()
 
     private let baseURL: URL

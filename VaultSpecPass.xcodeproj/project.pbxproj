@@ -283,7 +283,8 @@
 				SWIFT_OBJC_BRIDGING_HEADER = "VaultSpecPass/VaultSpecPass-Bridging-Header.h";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2,6";
-				VSP_API_BASE_URL = "http://Dhruveshs-MacBook-Air.local:8000";
+				VSP_API_BASE_URL = "https://pass-api.vaultspec.in";
+				VSP_CLOUD_BASE_URL = "https://api.vaultspec.in";
 			};
 			name = Debug;
 		};
