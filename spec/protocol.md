@@ -145,7 +145,7 @@ top-level strings; blank ones are left out. Dates are `YYYY-MM-DD`.
 | `identity` | `full_name`, `email`, `phone`, `company`, `address`, `birthday` |
 | `bank_account` | `bank_name`, `account_holder`, `account_number`, `routing_code`, `swift`, `pin` |
 | `wifi` | `ssid`, `password`, `security` |
-| `ssh_key` | `private_key`, `public_key`, `passphrase` |
+| `ssh_key` | `private_key`, `public_key`, `passphrase`, `key_type` (see below) |
 | `database` | `db_type`, `hostname`, `port`, `database`, `username`, `password` |
 | `server` | `url`, `username`, `password` |
 | `software_license` | `license_key`, `version`, `licensed_to`, `registered_email`, `expires` |
@@ -154,6 +154,24 @@ top-level strings; blank ones are left out. Dates are `YYYY-MM-DD`.
 | `passport` | `full_name`, `passport_number`, `nationality`, `issued`, `expires` |
 | `driver_license` | `full_name`, `license_number`, `license_class`, `authority`, `expires` |
 | `membership` | `organization`, `member_name`, `member_id`, `pin`, `expires` |
+
+**SSH keys** (`ssh_key`). Reference: `BE/shared/vaultspec_shared/ssh.py`; vectors: `ssh-vectors.json`.
+
+- `private_key` is the key file's text, kept exactly as pasted or imported. Accepted formats: OpenSSH
+  (`BEGIN OPENSSH PRIVATE KEY`, any key type, encrypted or not), PKCS#1 (`BEGIN RSA PRIVATE KEY`, optionally with an
+  encrypted-PEM header) and PKCS#8 (`BEGIN PRIVATE KEY` for RSA or Ed25519, `BEGIN ENCRYPTED PRIVATE KEY`).
+- `public_key` is one `authorized_keys` line: `<type> <base64 blob> [comment]`.
+- `passphrase` is the key file's own passphrase, only for keys that have one.
+- `key_type` is the SSH key type name (`ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256`, …), for display. Apps
+  that don't set it read it from `public_key`.
+- **Generated keys** are Ed25519 (default) or RSA 4096, written unencrypted in OpenSSH format exactly as
+  `ssh-keygen` would (the item is already encrypted): cipher and KDF `none`, two equal random 32-bit checkints,
+  the comment, then padding bytes 1, 2, 3… to a multiple of 8, base64 wrapped at 70 characters. The comment
+  defaults to the item title.
+- **Reading a key:** the public key comes from the file when it can (an encrypted OpenSSH file still holds its
+  public key; an encrypted PEM file doesn't). An unencrypted OpenSSH key is rejected if its checkints differ or its
+  public and private parts disagree. Apps warn when `public_key` doesn't belong to `private_key`.
+- **Fingerprint:** `SHA256:` + unpadded base64 of SHA-256 over the decoded public blob, as `ssh-keygen -l` prints.
 
 A type an app doesn't know is shown as a generic item (title, notes, custom fields) and its `type` is kept.
 

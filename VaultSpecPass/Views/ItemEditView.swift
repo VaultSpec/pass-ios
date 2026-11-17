@@ -25,6 +25,11 @@ struct ItemEditView: View {
     @State private var error: String?
     @State private var addingSection = false
     @State private var newSectionName = ""
+    // SSH keys: the public key filled in from the private key, so it follows later edits until the user changes it
+    @State private var autoPublicKey = ""
+    @State private var generatingKey = false
+    @State private var confirmingReplaceKey = false
+    @State private var importingKey = false
 
     init(item: Item?, kind: ItemType, defaultVault: String?, onSaved: @escaping (Item) -> Void = { _ in }) {
         self.item = item
@@ -101,6 +106,16 @@ struct ItemEditView: View {
                         }
                         .tint(p.accent)
                         .padding(Space.lg)
+                    }
+
+                    if editType == .sshKey {
+                        let hasKey = !(values["private_key"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        HStack(spacing: Space.sm) {
+                            SecondaryButton(title: hasKey ? "New Key" : "Generate Key", symbol: "key.fill") {
+                                if hasKey { confirmingReplaceKey = true } else { generatingKey = true }
+                            }
+                            SecondaryButton(title: "Import File", symbol: "doc.badge.plus") { importingKey = true }
+                        }
                     }
 
                     if !editType.fields.isEmpty {
@@ -200,6 +215,27 @@ struct ItemEditView: View {
                 }
             }
         }
+        .sheet(isPresented: $generatingKey) {
+            GenerateSSHKeySheet(defaultComment: title.trimmingCharacters(in: .whitespaces)) { pair in
+                values["private_key"] = pair.privateKey
+                values["public_key"] = pair.publicKey
+                values["passphrase"] = ""
+                autoPublicKey = pair.publicKey
+            }
+        }
+        .fileImporter(isPresented: $importingKey, allowedContentTypes: [.data, .text]) { result in
+            do {
+                setPrivateKey(try readSSHKeyFile(try result.get()))
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+        .confirmationDialog("Replace this key?", isPresented: $confirmingReplaceKey, titleVisibility: .visible) {
+            Button("Replace", role: .destructive) { generatingKey = true }
+        } message: {
+            Text("The new key gets a new public key. Servers that trust the old one won't accept it until you add the new one.")
+        }
         .alert("New Section", isPresented: $addingSection) {
             TextField("Section name", text: $newSectionName)
             Button("Cancel", role: .cancel) {}
@@ -250,14 +286,16 @@ struct ItemEditView: View {
 
     @ViewBuilder
     private func builtinRow(_ spec: FieldSpec) -> some View {
+        let isPrivateKey = editType == .sshKey && spec.key == "private_key"
         let binding = Binding(
             get: { values[spec.key] ?? "" },
-            set: { values[spec.key] = $0 }
+            set: { if isPrivateKey { setPrivateKey($0) } else { values[spec.key] = $0 } }
         )
         switch spec.kind {
         case .concealed, .concealedMultiline:
             FormRow(label: spec.label, text: binding, secret: true, multiline: spec.kind == .concealedMultiline, monospace: true) {
-                if spec.kind == .concealed {
+                // An SSH key's passphrase is the one its file already has, so it isn't generated
+                if spec.kind == .concealed, spec.key != "passphrase" {
                     RoundAction(symbol: "dice", label: "Generate") {
                         generatorKey = spec.key
                         showingGenerator = true
@@ -278,7 +316,10 @@ struct ItemEditView: View {
                     .padding(.bottom, Space.sm)
             }
         case .multiline:
-            FormRow(label: spec.label, text: binding, multiline: true)
+            FormRow(label: spec.label, text: binding, multiline: true, monospace: spec.key == "public_key")
+            if editType == .sshKey, spec.key == "public_key" {
+                SSHKeyStatusLine(status: SSHKeyStatus(privateKey: values["private_key"] ?? "", publicKey: values["public_key"] ?? ""))
+            }
         case .monthYear:
             MonthYearPicker(label: spec.label, value: binding)
                 .padding(.horizontal, Space.lg)
@@ -340,6 +381,18 @@ struct ItemEditView: View {
         }
     }
 
+    /// A new private key text: fill in the public key from it unless the user typed their own.
+    private func setPrivateKey(_ input: String) {
+        let text = SSHKeys.normalize(input)
+        values["private_key"] = text
+        guard let derived = try? SSHKeys.parse(text).publicKey else { return }
+        let current = values["public_key"] ?? ""
+        if current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || current == autoPublicKey {
+            values["public_key"] = derived
+            autoPublicKey = derived
+        }
+    }
+
     private func save() {
         working = true
         error = nil
@@ -347,6 +400,9 @@ struct ItemEditView: View {
             defer { working = false }
             do {
                 let base = item?.payload ?? ItemPayload(type: kind)
+                var values = values
+                // An SSH key's type is kept for display, read from its public key
+                if editType == .sshKey { values["key_type"] = SSHKeys.keyType(values["public_key"] ?? "") ?? "" }
                 let payload = base.edited(
                     title: title,
                     values: values,

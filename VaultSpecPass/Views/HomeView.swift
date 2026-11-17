@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Unlocked shell: layout-tiered nav matching Android `VaultHome`.
 struct HomeView: View {
@@ -518,6 +519,8 @@ struct ItemDetailView: View {
     var onEdit: (() -> Void)?
     @State private var revealed: Set<String> = []
     @State private var toast: String?
+    @State private var confirmingKeyExport = false
+    @State private var exportingKey = false
 
     private var vault: VaultInfo? { store.vaults.first { $0.id == item.vaultID } }
 
@@ -552,6 +555,7 @@ struct ItemDetailView: View {
                         ForEach(Array(p.filledFields.enumerated()), id: \.offset) { _, pair in
                             detailField(spec: pair.0, value: pair.1)
                         }
+                        if p.type == .sshKey { sshKeySection(p) }
                         ForEach(p.urls, id: \.self) { url in
                             field("Website", url, symbol: "globe") {
                                 if let link = URL(string: url.contains("://") ? url : "https://\(url)") {
@@ -595,6 +599,45 @@ struct ItemDetailView: View {
             }
         }
         .onChange(of: item.id) { revealed = [] }
+        .confirmationDialog("Save the private key to a file?", isPresented: $confirmingKeyExport, titleVisibility: .visible) {
+            Button("Save") { exportingKey = true }
+        } message: {
+            Text("Anyone who gets the file can use this key. It's saved without the vault's encryption"
+                 + (item.payload.text("passphrase").isEmpty ? "." : " (the key's own passphrase still protects it).")
+                 + " Delete it when you're done.")
+        }
+        .fileExporter(isPresented: $exportingKey, document: SSHKeyFile(text: item.payload.text("private_key")),
+                      contentType: .data, defaultFilename: SSHKeys.fileName(item.payload.text("public_key"))) { result in
+            if case .success = result { withAnimation(.snappy) { toast = "Private key saved" } }
+        }
+    }
+
+    /// Type, fingerprint, and ways to hand the key to a server or another computer.
+    @ViewBuilder
+    private func sshKeySection(_ p: ItemPayload) -> some View {
+        let publicKey = p.text("public_key").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let info = SSHKeys.describe(publicKey) {
+            field("Type", info, symbol: "key")
+        }
+        if let fingerprint = SSHKeys.fingerprint(publicKey) {
+            field("Fingerprint", fingerprint, symbol: "touchid", monospaced: true)
+        }
+        HStack(spacing: Space.sm) {
+            if !publicKey.isEmpty {
+                ShareLink(item: publicKey) {
+                    Label("Share Public Key", systemImage: "square.and.arrow.up")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(PassColors.current(scheme).text)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: ControlSize.large)
+                        .passPill()
+                }
+                .buttonStyle(.plain)
+            }
+            if !p.text("private_key").isEmpty {
+                SecondaryButton(title: "Save Private Key", symbol: "square.and.arrow.down") { confirmingKeyExport = true }
+            }
+        }
     }
 
     @ViewBuilder
