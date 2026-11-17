@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 /// Form fields that can be moved between with Return.
 enum FormField: Hashable { case email, password, confirmation }
 
-/// A labelled text or secure field on Liquid Glass.
-struct GlassField: View {
+/// Standalone pill field with its label above (sign-in / settings), matching Android PassField.
+struct PassField: View {
     let title: String
     @Binding var text: String
     var secure = false
@@ -14,30 +14,76 @@ struct GlassField: View {
     var symbol: String?
     var focus: FocusState<FormField?>.Binding?
     var field: FormField?
+    var monospace = false
+
+    @State private var reveal = false
+    @FocusState private var localFocus: Bool
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 12) {
-            if let symbol {
-                Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 22)
-            }
-            Group {
+        let p = PassColors.current(scheme)
+        let focused = localFocus || (focus != nil && field != nil && focus?.wrappedValue == field)
+        VStack(alignment: .leading, spacing: Space.sm) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(focused ? p.text : p.muted)
+                .padding(.leading, Space.lg)
+            HStack(spacing: Space.md) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .foregroundStyle(focused ? p.text : p.muted)
+                        .frame(width: 22)
+                }
+                Group {
+                    if secure && !reveal {
+                        SecureField("", text: $text, prompt: Text(title).foregroundStyle(p.faint))
+                    } else {
+                        TextField("", text: $text, prompt: Text(title).foregroundStyle(p.faint))
+                            .keyboardType(keyboard)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(monospace || (secure && reveal) ? .body.monospaced() : .body)
+                    }
+                }
+                .textContentType(content)
+                .foregroundStyle(p.text)
+                .modifier(FocusIfBound(focus: focus, field: field))
+                .focused($localFocus)
                 if secure {
-                    SecureField(title, text: $text)
-                } else {
-                    TextField(title, text: $text)
-                        .keyboardType(keyboard)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                    Button {
+                        reveal.toggle()
+                    } label: {
+                        Image(systemName: reveal ? "eye.slash" : "eye")
+                            .foregroundStyle(p.muted)
+                            .frame(width: ControlSize.medium, height: ControlSize.medium)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(reveal ? "Hide" : "Show")
                 }
             }
-            .textContentType(content)
-            .modifier(FocusIfBound(focus: focus, field: field))
+            .padding(.leading, 18)
+            .padding(.trailing, secure ? 6 : 18)
+            .frame(height: ControlSize.large)
+            .background(p.surface, in: Capsule(style: .continuous))
+            .overlay {
+                Capsule(style: .continuous)
+                    .strokeBorder(
+                        focused
+                            ? AnyShapeStyle(p.accent)
+                            : (p.dark
+                               ? AnyShapeStyle(LinearGradient(
+                                   colors: [Color.white.opacity(0.10), Color.white.opacity(0.02)],
+                                   startPoint: .top, endPoint: .bottom))
+                               : AnyShapeStyle(p.outline)),
+                        lineWidth: focused ? 1.5 : 1
+                    )
+            }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 16)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
     }
 }
+
+/// Back-compat alias while screens migrate.
+typealias GlassField = PassField
 
 private struct FocusIfBound: ViewModifier {
     let focus: FocusState<FormField?>.Binding?
@@ -48,27 +94,67 @@ private struct FocusIfBound: ViewModifier {
     }
 }
 
-/// Full-width prominent glass button with a progress state.
+/// Full-width Ember gradient pill button with a progress state.
 struct PrimaryButton: View {
     let title: String
     var working = false
     var workingTitle: String?
+    var enabled = true
+    var color: Color?
     let action: () -> Void
 
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
+        let p = PassColors.current(scheme)
+        let active = enabled && !working
+        let content = color != nil ? Color.white : p.onAccent
         Button(action: action) {
             HStack(spacing: 10) {
-                if working { ProgressView().tint(.white) }
-                Text(working ? (workingTitle ?? title) : title).fontWeight(.semibold)
+                if working { ProgressView().tint(content) }
+                Text(working ? (workingTitle ?? title) : title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(active || working ? content : p.faint)
             }
-            .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
+            .frame(height: ControlSize.large)
+            .background {
+                if !(active || working) {
+                    Capsule().fill(p.raised)
+                } else if let color {
+                    Capsule().fill(color)
+                } else {
+                    Capsule().fill(BrandGradient.fill)
+                }
+            }
         }
-        .buttonStyle(.glassProminent)
-        .controlSize(.large)
+        .buttonStyle(.plain)
         .keyboardShortcut(.defaultAction)
-        .disabled(working)
+        .disabled(!active)
+    }
+}
+
+/// Secondary solid pill with a lit edge.
+struct SecondaryButton: View {
+    let title: String
+    var symbol: String?
+    let action: () -> Void
+
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        Button(action: action) {
+            HStack(spacing: Space.sm) {
+                if let symbol { Image(systemName: symbol) }
+                Text(title).font(.body.weight(.semibold))
+            }
+            .foregroundStyle(p.text)
+            .frame(maxWidth: .infinity)
+            .frame(height: ControlSize.large)
+            .passPill()
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -80,7 +166,7 @@ struct ErrorText: View {
         if let message {
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)
-                .foregroundStyle(.red)
+                .foregroundStyle(Danger)
                 .transition(.opacity)
         }
     }
@@ -145,7 +231,14 @@ nonisolated enum Strength: Int, Comparable {
     }
 
     var label: String { ["Weak", "Fair", "Good", "Strong"][rawValue] }
-    var color: Color { [Color.red, .orange, .yellow, .green][rawValue] }
+    var color: Color {
+        switch self {
+        case .weak: Color(red: 1, green: 0x5A / 255, blue: 0x5F / 255)
+        case .fair: Color(red: 1, green: 0xB0 / 255, blue: 0x20 / 255)
+        case .good: .yellow
+        case .strong: Color(red: 0x34 / 255, green: 0xD3 / 255, blue: 0x99 / 255)
+        }
+    }
 }
 
 /// Small coloured meter under a new password.

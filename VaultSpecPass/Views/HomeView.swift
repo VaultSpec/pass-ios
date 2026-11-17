@@ -1,212 +1,294 @@
 import SwiftUI
 
-enum ItemFilter: Hashable {
-    case all, logins, notes, favorites, vault(String)
-
-    var title: String {
-        switch self {
-        case .all: "All Items"
-        case .logins: "Logins"
-        case .notes: "Secure Notes"
-        case .favorites: "Favorites"
-        case .vault: "Vault"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .all: "square.grid.2x2"
-        case .logins: "person.badge.key"
-        case .notes: "note.text"
-        case .favorites: "star"
-        case .vault: "lock.rectangle.stack"
-        }
-    }
-
-    func matches(_ item: Item) -> Bool {
-        switch self {
-        case .all: true
-        case .logins: item.payload.kind == .login
-        case .notes: item.payload.kind == .note
-        case .favorites: item.payload.favorite
-        case .vault(let id): item.vaultID == id
-        }
-    }
-}
-
-/// Sidebar · list · detail. Collapses to a single stack on iPhone, starting at the list.
+/// Unlocked shell: layout-tiered nav matching Android `VaultHome`.
 struct HomeView: View {
     @Environment(PassStore.self) private var store
-    @State private var filter: ItemFilter? = .all
-    @State private var selection: Item.ID?
-    @State private var column = NavigationSplitViewColumn.content
-    @State private var showingSettings = false
-    @State private var showingGenerator = false
-    @State private var newItem: ItemPayload.Kind?
+    @State private var tab: VaultTab = .vault
+    @State private var selectedId: Item.ID?
+    @State private var filter: VaultFilter = .all
+    @State private var search = ""
+    @State private var creating = false
+    @State private var editing: EditRequest?
+    @State private var showingFilter = false
+
+    private struct EditRequest: Identifiable {
+        let id = UUID()
+        let item: Item?
+        let kind: ItemType
+    }
 
     var body: some View {
-        NavigationSplitView(preferredCompactColumn: $column) {
-            List(selection: $filter) {
-                Section {
-                    ForEach([ItemFilter.all, .logins, .notes, .favorites], id: \.self) { f in
-                        Label(f.title, systemImage: f.symbol)
-                            .badge(store.items.filter(f.matches).count)
-                            .tag(f)
+        GeometryReader { geo in
+            let layout = VaultLayout.of(width: geo.size.width)
+            let detailOpen = layout == .compact && tab == .vault && selectedId != nil
+            ZStack {
+                Backdrop()
+                switch layout {
+                case .compact:
+                    // safeAreaInset keeps list/settings/generator clear of the floating nav
+                    // so favourites and last rows are not clipped under the bar.
+                    tabContent(layout: layout, showListHeader: true)
+                        .environment(\.navClearance, 0)
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            if !detailOpen {
+                                FloatingNav(tab: $tab, onNew: openNew)
+                                    .padding(.top, Space.sm)
+                                    .padding(.bottom, Space.sm)
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }
+                        }
+                case .medium:
+                    HStack(spacing: 0) {
+                        VerticalNav(tab: $tab, onNew: openNew)
+                        tabContent(layout: layout, showListHeader: true)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                case .expanded:
+                    HStack(spacing: 0) {
+                        VaultSidebar(tab: $tab, filter: $filter, onNew: openNew)
+                        tabContent(layout: layout, showListHeader: false)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                Section("Vaults") {
-                    ForEach(store.vaults) { vault in
-                        Label(vault.name, systemImage: vault.role == "owner" ? "lock.rectangle.stack" : "person.2")
-                            .badge(store.items.filter { $0.vaultID == vault.id }.count)
-                            .tag(ItemFilter.vault(vault.id))
-                    }
-                }
             }
-            .navigationTitle("VaultSpec Pass")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Lock", systemImage: "lock") { store.lock() }.keyboardShortcut("l", modifiers: [.command, .control])
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Settings", systemImage: "gearshape") { showingSettings = true }.keyboardShortcut(",")
-                }
-            }
-        } content: {
-            ItemListView(filter: filter ?? .all, selection: $selection, newItem: $newItem,
-                         showingGenerator: $showingGenerator, showingSettings: $showingSettings)
-        } detail: {
-            if let id = selection, let item = store.items.first(where: { $0.id == id }) {
-                ItemDetailView(item: item)
-            } else {
-                ContentUnavailableView("No Item Selected", systemImage: "key.viewfinder",
-                                       description: Text("Choose an item to see its details."))
-                    .background { Backdrop() }
+            .animation(.snappy(duration: 0.2), value: detailOpen)
+        }
+        .sheet(isPresented: $creating) {
+            NewItemSheet { type in
+                creating = false
+                editing = EditRequest(item: nil, kind: type)
             }
         }
-        .sheet(isPresented: $showingSettings) { SettingsView() }
-        .sheet(isPresented: $showingGenerator) { GeneratorView() }
-        .sheet(item: $newItem) { kind in
-            ItemEditView(item: nil, kind: kind, defaultVault: filterVault) { saved in selection = saved.id }
+        .sheet(item: $editing) { req in
+            ItemEditView(item: req.item, kind: req.kind, defaultVault: nil) { saved in
+                selectedId = saved.id
+                tab = .vault
+            }
         }
-        .onChange(of: selection) { _, value in if value != nil { column = .detail } }
-        .refreshable { await store.sync() }
+        .sheet(isPresented: $showingFilter) {
+            FilterSheet(filter: filter) { picked in
+                filter = picked
+                showingFilter = false
+            }
+        }
     }
 
-    private var filterVault: String? {
-        if case .vault(let id) = filter { return id }
-        return nil
+    @ViewBuilder
+    private func tabContent(layout: VaultLayout, showListHeader: Bool) -> some View {
+        switch tab {
+        case .generator:
+            GeneratorView(embedded: true)
+        case .settings:
+            SettingsView(embedded: true)
+        case .vault:
+            VaultPane(
+                filter: $filter,
+                search: $search,
+                selectedId: $selectedId,
+                showListHeader: showListHeader,
+                showingFilter: $showingFilter,
+                onEdit: { item in editing = EditRequest(item: item, kind: item.payload.type) }
+            )
+        }
+    }
+
+    private func openNew() {
+        tab = .vault
+        creating = true
     }
 }
 
-extension ItemPayload.Kind: Identifiable {
-    var id: String { rawValue }
-}
+// MARK: - Vault pane
 
-struct ItemListView: View {
+private struct VaultPane: View {
     @Environment(PassStore.self) private var store
-    let filter: ItemFilter
-    @Binding var selection: Item.ID?
-    @Binding var newItem: ItemPayload.Kind?
-    @Binding var showingGenerator: Bool
-    @Binding var showingSettings: Bool
-    @State private var search = ""
+    @Binding var filter: VaultFilter
+    @Binding var search: String
+    @Binding var selectedId: Item.ID?
+    var showListHeader: Bool
+    @Binding var showingFilter: Bool
+    var onEdit: (Item) -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            let wide = geo.size.width >= 680
+            let roomy = geo.size.width >= 1000
+            let selected = store.items.first { $0.id == selectedId }
+            if wide {
+                HStack(spacing: 0) {
+                    ItemListPane(
+                        filter: $filter,
+                        search: $search,
+                        selectedId: wide ? selectedId : nil,
+                        showListHeader: showListHeader,
+                        showingFilter: $showingFilter,
+                        onSelect: { selectedId = $0.id }
+                    )
+                    .frame(width: roomy ? 420 : 360)
+                    .frame(maxHeight: .infinity)
+                    Group {
+                        if let selected {
+                            ItemDetailView(item: selected, wide: true, onBack: { selectedId = nil }, onEdit: { onEdit(selected) })
+                        } else {
+                            EmptyState(symbol: "shield", title: "Nothing selected",
+                                       message: "Pick an item to see its details.")
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
+                    .padding(Space.md)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .passCard(radius: Radius.large)
+                    .padding(.trailing, Space.md)
+                    .padding(.vertical, Space.md)
+                }
+            } else if let selected {
+                ItemDetailView(item: selected, wide: false, onBack: { selectedId = nil }, onEdit: { onEdit(selected) })
+                    .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                            removal: .opacity))
+            } else {
+                ItemListPane(
+                    filter: $filter,
+                    search: $search,
+                    selectedId: nil,
+                    showListHeader: showListHeader,
+                    showingFilter: $showingFilter,
+                    onSelect: { selectedId = $0.id }
+                )
+            }
+        }
+    }
+}
+
+private struct ItemListPane: View {
+    @Environment(PassStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.navClearance) private var clearance
+    @Binding var filter: VaultFilter
+    @Binding var search: String
+    var selectedId: Item.ID?
+    var showListHeader: Bool
+    @Binding var showingFilter: Bool
+    var onSelect: (Item) -> Void
     @State private var toast: String?
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var visible: [Item] {
-        store.items.filter { item in
-            filter.matches(item) && (search.isEmpty
-                || item.payload.displayTitle.localizedCaseInsensitiveContains(search)
-                || item.payload.username.localizedCaseInsensitiveContains(search)
-                || item.payload.urls.contains { $0.localizedCaseInsensitiveContains(search) })
-        }
+        store.items
+            .sorted { $0.payload.displayTitle.localizedCaseInsensitiveCompare($1.payload.displayTitle) == .orderedAscending }
+            .filter { filter.matches($0) && $0.payload.matches(search) }
     }
 
-    private var title: String {
-        if case .vault(let id) = filter { return store.vaults.first { $0.id == id }?.name ?? "Vault" }
-        return filter.title
-    }
+    private var home: Bool { filter == .all && search.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
-        List(selection: $selection) {
-            if let error = store.lastSyncError {
-                Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.orange)
-            }
-            ForEach(visible) { item in
-                ItemRow(item: item, selected: selection == item.id)
-                    .tag(item.id)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                    .swipeActions(edge: .leading) {
-                        if !item.payload.password.isEmpty {
-                            Button("Password", systemImage: "key") { copy(item.payload.password, "Password") }.tint(.blue)
+        let p = PassColors.current(scheme)
+        ZStack(alignment: .bottom) {
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    if showListHeader {
+                        HStack(spacing: Space.sm) {
+                            LogoCircle(size: 36)
+                            Text("VaultSpec Pass")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(p.text)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 4)
+                            if store.isSyncing {
+                                ProgressView().tint(p.text).frame(width: ControlSize.medium, height: ControlSize.medium)
+                            } else {
+                                RoundAction(symbol: "arrow.triangle.2.circlepath", label: "Sync now", glass: true) {
+                                    Task { await store.sync() }
+                                }
+                            }
+                            RoundAction(symbol: "lock", label: "Lock", glass: true) { store.lock() }
                         }
-                        if !item.payload.username.isEmpty {
-                            Button("Username", systemImage: "person") { copy(item.payload.username, "Username") }.tint(.indigo)
+                        .frame(height: 72)
+                    }
+
+                    SearchPill(text: $search, results: visible.count, filterActive: filter != .all) {
+                        showingFilter = true
+                    }
+
+                    if filter != .all {
+                        HStack {
+                            Button {
+                                filter = .all
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text(filter.heading).font(.caption.weight(.semibold))
+                                    Image(systemName: "xmark").font(.caption.weight(.bold))
+                                }
+                                .foregroundStyle(p.onAccent)
+                                .padding(.leading, 14)
+                                .padding(.trailing, 10)
+                                .frame(height: 36)
+                                .background(p.accent, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            Spacer()
                         }
                     }
-                    .contextMenu {
-                        if !item.payload.username.isEmpty { Button("Copy Username", systemImage: "person") { copy(item.payload.username, "Username") } }
-                        if !item.payload.password.isEmpty { Button("Copy Password", systemImage: "key") { copy(item.payload.password, "Password") } }
+
+                    if let error = store.lastSyncError {
+                        HStack(spacing: Space.md) {
+                            Image(systemName: "icloud.slash").foregroundStyle(Warning)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Working offline").font(.subheadline.weight(.semibold)).foregroundStyle(p.text)
+                                Text(error).font(.caption).foregroundStyle(p.muted)
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, Space.lg)
+                        .padding(.vertical, Space.md)
+                        .passCard(radius: Radius.medium)
                     }
-            }
-        }
-        .overlay {
-            if visible.isEmpty {
-                ContentUnavailableView {
-                    Label(search.isEmpty ? "Nothing Here Yet" : "No Matches",
-                          systemImage: search.isEmpty ? "key.viewfinder" : "magnifyingglass")
-                } description: {
-                    Text(search.isEmpty ? "Add a login or secure note. It's encrypted before it leaves this device." : "Try a different search.")
-                } actions: {
-                    if search.isEmpty {
-                        Button("New Login", systemImage: "plus") { newItem = .login }.buttonStyle(.glassProminent)
+
+                    if visible.isEmpty {
+                        EmptyState(
+                            symbol: search.isEmpty ? "shield" : "magnifyingglass",
+                            title: search.isEmpty ? "Nothing here yet" : "No matches",
+                            message: search.isEmpty
+                                ? "Tap + to add a login, card, API key or note. It's encrypted on this device before it's synced."
+                                : "Try a different search."
+                        )
+                        .padding(.top, Space.lg)
+                    } else {
+                        let favorites = visible.filter(\.payload.favorite)
+                        if home, !favorites.isEmpty {
+                            SectionTitle(title: "Favorites",
+                                         action: favorites.count > 3 ? "See All" : nil,
+                                         onAction: favorites.count > 3 ? { filter = .favorites } : nil)
+                            .padding(.top, Space.sm)
+                            // Prefixed ids so the same item can appear under Favorites and All Items
+                            // (LazyVStack collapses duplicate ForEach identities otherwise).
+                            ForEach(favorites.prefix(3).map { ListRow(id: "fav-\($0.id)", item: $0) }) { row in
+                                ItemCard(item: row.item, selected: row.item.id == selectedId, onCopy: copy,
+                                         onSelect: { onSelect(row.item) })
+                            }
+                        }
+                        SectionTitle(title: home ? "All Items" : filter.heading, action: "\(visible.count)")
+                            .padding(.top, Space.sm)
+                        ForEach(visible.map { ListRow(id: "all-\($0.id)", item: $0) }) { row in
+                            ItemCard(item: row.item, selected: row.item.id == selectedId, onCopy: copy,
+                                     onSelect: { onSelect(row.item) })
+                        }
                     }
                 }
+                .padding(.horizontal, Space.lg)
+                .padding(.bottom, max(clearance, Space.xl))
             }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background { Backdrop() }
-        .navigationTitle(title)
-        .searchable(text: $search, prompt: "Search")
-        .toolbar {
-            if horizontalSizeClass == .compact {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Settings", systemImage: "gearshape") { showingSettings = true }
-                        Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { Task { await store.sync() } }
-                        Button("Lock", systemImage: "lock") { store.lock() }
-                    } label: {
-                        Label("More", systemImage: "ellipsis")
-                    }
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Generator", systemImage: "dice") { showingGenerator = true }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("New Login", systemImage: "person.badge.key") { newItem = .login }.keyboardShortcut("n")
-                    Button("New Secure Note", systemImage: "note.text") { newItem = .note }
-                } label: {
-                    Label("New Item", systemImage: "plus")
-                }
-                .buttonStyle(.glassProminent)
-            }
-        }
-        .overlay(alignment: .bottom) {
+            .scrollDismissesKeyboard(.interactively)
+
             if let toast {
-                Toast(message: toast, symbol: "checkmark.circle.fill").padding(.bottom, 24)
+                Toast(message: toast, symbol: "checkmark.circle.fill")
+                    .padding(.bottom, max(clearance, Space.lg))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
     }
 
-    private func copy(_ text: String, _ what: String) {
-        Clipboard.copy(text)
-        withAnimation(.snappy) { toast = "\(what) copied" }
+    private func copy(_ label: String, _ value: String) {
+        Clipboard.copy(value)
+        withAnimation(.snappy) { toast = "\(label) copied" }
         Task {
             try? await Task.sleep(for: .seconds(1.6))
             withAnimation(.snappy) { toast = nil }
@@ -214,83 +296,261 @@ struct ItemListView: View {
     }
 }
 
-struct ItemRow: View {
+/// Unique row identity for LazyVStack when an item is listed in more than one section.
+private struct ListRow: Identifiable {
+    let id: String
+    let item: Item
+}
+
+struct ItemCard: View {
     let item: Item
     var selected = false
+    var onCopy: (String, String) -> Void
+    var onSelect: () -> Void
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 14) {
-            if item.payload.kind == .note {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.yellow.gradient)
-                    .frame(width: 40, height: 40)
-                    .overlay { Image(systemName: "note.text").foregroundStyle(.white).font(.headline) }
-            } else {
-                ServiceMonogram(name: item.payload.displayTitle, size: 40)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(item.payload.displayTitle).font(.headline).lineLimit(1)
-                    if item.payload.favorite { Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow) }
+        let p = PassColors.current(scheme)
+        let pl = item.payload
+        Button(action: onSelect) {
+            HStack(spacing: 14) {
+                ItemIcon(payload: pl, size: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(pl.displayTitle)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(p.text)
+                            .lineLimit(1)
+                        if pl.favorite {
+                            Image(systemName: "star.fill").font(.caption2).foregroundStyle(Favorite)
+                        }
+                    }
+                    Text(pl.subtitle.isEmpty ? pl.type.label : pl.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(p.muted)
+                        .lineLimit(1)
                 }
-                if !item.payload.subtitle.isEmpty {
-                    Text(item.payload.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 0)
+                if pl.oneTimeSetup != nil {
+                    RoundAction(symbol: "clock", label: "Copy one-time code", tint: p.text) {
+                        if let setup = pl.oneTimeSetup, let code = OneTimeCode(setup) {
+                            onCopy("One-time code", code.code())
+                        }
+                    }
+                }
+                if let secret = pl.primarySecret {
+                    RoundAction(symbol: "doc.on.doc", label: "Copy \(secret.0.label)", tint: p.text) {
+                        onCopy(secret.0.label, secret.1)
+                    }
                 }
             }
-            Spacer(minLength: 0)
+            .padding(.leading, 14)
+            .padding(.trailing, Space.sm)
+            .padding(.vertical, 14)
+            .passCard(radius: Radius.medium, selected: selected)
         }
-        .padding(12)
-        .glassEffect(selected ? .regular.tint(.accentColor.opacity(0.35)).interactive() : .regular.interactive(),
-                     in: .rect(cornerRadius: 20))
+        .buttonStyle(.plain)
     }
 }
 
-/// One item's fields, each with copy; passwords hidden until revealed; live one-time codes.
+// MARK: - Sheets
+
+struct FilterSheet: View {
+    @Environment(PassStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    let filter: VaultFilter
+    var onPick: (VaultFilter) -> Void
+
+    private var types: [ItemType] {
+        ItemType.creatable.filter { t in store.items.contains { $0.payload.type == t } }
+    }
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: Space.xs) {
+                    sheetRow("All Items", "\(store.items.count)", selected: filter == .all, symbol: "square.grid.2x2") {
+                        onPick(.all)
+                    }
+                    let fav = store.items.filter(\.payload.favorite).count
+                    if fav > 0 {
+                        sheetRow("Favorites", "\(fav)", selected: filter == .favorites, symbol: "star.fill", tint: Favorite) {
+                            onPick(.favorites)
+                        }
+                    }
+                    ForEach(types) { t in
+                        let count = store.items.filter { $0.payload.type == t }.count
+                        Button {
+                            onPick(.type(t))
+                        } label: {
+                            HStack(spacing: Space.md) {
+                                TypeTile(type: t, size: 44)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(t.plural).font(.body.weight(.semibold)).foregroundStyle(p.text)
+                                    Text("\(count)").font(.caption).foregroundStyle(p.muted)
+                                }
+                                Spacer()
+                                if filter == .type(t) {
+                                    Image(systemName: "checkmark").foregroundStyle(p.text)
+                                }
+                            }
+                            .padding(.horizontal, Space.lg)
+                            .padding(.vertical, Space.md)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(Space.lg)
+            }
+            .background { Backdrop() }
+            .navigationTitle("Filter")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+            .safeAreaInset(edge: .top) {
+                Text("Show one kind of item.")
+                    .font(.footnote)
+                    .foregroundStyle(p.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Space.lg)
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func sheetRow(_ title: String, _ subtitle: String, selected: Bool, symbol: String, tint: Color? = nil,
+                          action: @escaping () -> Void) -> some View {
+        let p = PassColors.current(scheme)
+        return Button(action: action) {
+            HStack(spacing: Space.md) {
+                Image(systemName: symbol)
+                    .foregroundStyle(tint ?? p.text)
+                    .frame(width: 44, height: 44)
+                    .background(p.well, in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body.weight(.semibold)).foregroundStyle(p.text)
+                    Text(subtitle).font(.caption).foregroundStyle(p.muted)
+                }
+                Spacer()
+                if selected { Image(systemName: "checkmark").foregroundStyle(p.text) }
+            }
+            .padding(.horizontal, Space.lg)
+            .padding(.vertical, Space.md)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct NewItemSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    var onPick: (ItemType) -> Void
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.lg) {
+                    ForEach(newItemGroups, id: \.0) { group, types in
+                        Text(group)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(p.muted)
+                            .padding(.horizontal, Space.lg)
+                        VStack(spacing: 0) {
+                            ForEach(types) { type in
+                                Button {
+                                    onPick(type)
+                                    dismiss()
+                                } label: {
+                                    HStack(spacing: Space.md) {
+                                        TypeTile(type: type, size: 44)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(type.label).font(.body.weight(.semibold)).foregroundStyle(p.text)
+                                            Text(type.blurb).font(.caption).foregroundStyle(p.muted).lineLimit(2)
+                                        }
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, Space.lg)
+                                    .padding(.vertical, Space.md)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .passCard(radius: Radius.medium)
+                        .padding(.horizontal, Space.lg)
+                    }
+                }
+                .padding(.vertical, Space.lg)
+            }
+            .background { Backdrop() }
+            .navigationTitle("New item")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+            .safeAreaInset(edge: .top) {
+                Text("Choose what you're saving. Any item can hold extra fields and sections.")
+                    .font(.footnote)
+                    .foregroundStyle(p.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Space.lg)
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+// MARK: - Detail
+
 struct ItemDetailView: View {
     @Environment(PassStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
     let item: Item
-    @State private var revealed = false
-    @State private var editing = false
+    var wide = false
+    var onBack: (() -> Void)?
+    var onEdit: (() -> Void)?
+    @State private var revealed: Set<String> = []
     @State private var toast: String?
 
     private var vault: VaultInfo? { store.vaults.first { $0.id == item.vaultID } }
 
     var body: some View {
         let p = item.payload
-        ScrollView {
-            VStack(spacing: 18) {
-                VStack(spacing: 12) {
-                    if p.kind == .note {
-                        Image(systemName: "note.text").font(.system(size: 30)).foregroundStyle(.white)
-                            .frame(width: 72, height: 72)
-                            .background(.yellow.gradient, in: .rect(cornerRadius: 22, style: .continuous))
-                    } else {
-                        ServiceMonogram(name: p.displayTitle, size: 72)
-                    }
-                    Text(p.displayTitle).font(.title.weight(.bold)).multilineTextAlignment(.center)
-                    if let vault { Label(vault.name, systemImage: "lock.rectangle.stack").font(.footnote).foregroundStyle(.secondary) }
+        let colors = PassColors.current(scheme)
+        VStack(spacing: 0) {
+            HStack(spacing: Space.sm) {
+                if let onBack, !wide {
+                    RoundAction(symbol: "chevron.left", label: "Back", glass: true, action: onBack)
                 }
-                .padding(.top, 12)
+                Spacer()
+                if vault?.canEdit == true {
+                    RoundAction(symbol: "pencil", label: "Edit", glass: true) { onEdit?() }
+                }
+            }
+            .padding(.horizontal, Space.lg)
+            .frame(height: 56)
 
-                GlassEffectContainer(spacing: 12) {
+            ScrollView {
+                VStack(spacing: 18) {
                     VStack(spacing: 12) {
-                        if !p.username.isEmpty { field("Username", p.username, symbol: "person") }
-                        if !p.password.isEmpty {
-                            field("Password", revealed ? p.password : String(repeating: "•", count: 12), symbol: "key",
-                                  copyValue: p.password, monospaced: revealed) {
-                                Button(revealed ? "Hide" : "Show", systemImage: revealed ? "eye.slash" : "eye") {
-                                    revealed.toggle()
-                                }
-                                .labelStyle(.iconOnly)
-                            }
+                        ItemIcon(payload: p, size: 72)
+                        Text(p.displayTitle).font(.title.weight(.bold)).foregroundStyle(colors.text).multilineTextAlignment(.center)
+                        if let vault {
+                            Text(vault.name).font(.footnote).foregroundStyle(colors.muted)
                         }
-                        if let code = OneTimeCode(p.totp) {
-                            TimelineView(.periodic(from: .now, by: 1)) { context in
-                                let current = code.code(at: context.date)
-                                field("One-Time Code", OneTimeCode.formatted(current), symbol: "clock", copyValue: current,
-                                      monospaced: true) {
-                                    CountdownRing(remaining: code.secondsRemaining(at: context.date), period: code.period, size: 30)
-                                }
-                            }
+                    }
+                    .padding(.top, 8)
+
+                    VStack(spacing: 12) {
+                        ForEach(Array(p.filledFields.enumerated()), id: \.offset) { _, pair in
+                            detailField(spec: pair.0, value: pair.1)
                         }
                         ForEach(p.urls, id: \.self) { url in
                             field("Website", url, symbol: "globe") {
@@ -299,51 +559,116 @@ struct ItemDetailView: View {
                                 }
                             }
                         }
+                        ForEach(Array(p.customSections.enumerated()), id: \.offset) { _, section in
+                            let (name, fields) = section
+                            if !name.isEmpty {
+                                Text(name)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(colors.muted)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.top, 4)
+                            }
+                            ForEach(fields) { custom in
+                                detailCustom(custom)
+                            }
+                        }
                         if !p.notes.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
-                                Label("Notes", systemImage: "text.alignleft").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                Text(p.notes).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                                Text("Notes").font(.caption.weight(.semibold)).foregroundStyle(colors.muted)
+                                Text(p.notes).textSelection(.enabled).foregroundStyle(colors.text)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .padding(18)
-                            .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                            .passCard(radius: 22)
                         }
                     }
                 }
-            }
-            .padding(20)
-            .frame(maxWidth: 640)
-            .frame(maxWidth: .infinity)
-        }
-        .background { Backdrop() }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if vault?.canEdit == true {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Edit") { editing = true }.keyboardShortcut("e")
-                }
+                .padding(20)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
         }
-        .sheet(isPresented: $editing) { ItemEditView(item: item, kind: item.payload.kind, defaultVault: item.vaultID) }
+        .background { if !wide { Backdrop() } }
         .overlay(alignment: .bottom) {
             if let toast {
                 Toast(message: toast, symbol: "checkmark.circle.fill").padding(.bottom, 24)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .onChange(of: item.id) { revealed = false }
+        .onChange(of: item.id) { revealed = [] }
+    }
+
+    @ViewBuilder
+    private func detailField(spec: FieldSpec, value: String) -> some View {
+        switch spec.kind {
+        case .totp:
+            if let code = OneTimeCode(value) {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let current = code.code(at: context.date)
+                    field(spec.label, OneTimeCode.formatted(current), symbol: "clock", copyValue: current, monospaced: true) {
+                        CountdownRing(remaining: code.secondsRemaining(at: context.date), period: code.period, size: 30)
+                    }
+                }
+            } else {
+                field(spec.label, value, symbol: spec.kind.symbol)
+            }
+        case .concealed, .concealedMultiline:
+            let show = revealed.contains(spec.key)
+            let display = show ? (spec.key == "number" ? ItemPayload.groupCardNumber(value) : value)
+                : String(repeating: "•", count: min(12, max(8, value.count)))
+            field(spec.label, display, symbol: spec.kind.symbol, copyValue: value, monospaced: show) {
+                RoundAction(symbol: show ? "eye.slash" : "eye", label: show ? "Hide" : "Show") {
+                    if show { revealed.remove(spec.key) } else { revealed.insert(spec.key) }
+                }
+            }
+        default:
+            field(spec.label, value, symbol: spec.kind.symbol, monospaced: spec.kind == .number)
+        }
+    }
+
+    @ViewBuilder
+    private func detailCustom(_ custom: CustomField) -> some View {
+        switch custom.kind {
+        case .totp:
+            if let code = OneTimeCode(custom.value) {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let current = code.code(at: context.date)
+                    field(custom.label, OneTimeCode.formatted(current), symbol: "clock", copyValue: current, monospaced: true) {
+                        CountdownRing(remaining: code.secondsRemaining(at: context.date), period: code.period, size: 30)
+                    }
+                }
+            } else {
+                field(custom.label, custom.value, symbol: custom.kind.symbol)
+            }
+        case .concealed, .concealedMultiline:
+            let key = "custom:\(custom.id)"
+            let show = revealed.contains(key)
+            field(custom.label, show ? custom.value : String(repeating: "•", count: 12),
+                  symbol: custom.kind.symbol, copyValue: custom.value, monospaced: show) {
+                RoundAction(symbol: show ? "eye.slash" : "eye", label: show ? "Hide" : "Show") {
+                    if show { revealed.remove(key) } else { revealed.insert(key) }
+                }
+            }
+        default:
+            field(custom.label, custom.value, symbol: custom.kind.symbol)
+        }
     }
 
     private func field(_ label: String, _ value: String, symbol: String, copyValue: String? = nil, monospaced: Bool = false,
                        @ViewBuilder accessory: () -> some View = { EmptyView() }) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 22)
+        let colors = PassColors.current(scheme)
+        return HStack(spacing: 14) {
+            Image(systemName: symbol).foregroundStyle(colors.muted).frame(width: 22)
             VStack(alignment: .leading, spacing: 3) {
-                Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text(value).font(monospaced ? .body.monospaced() : .body).lineLimit(2).textSelection(.enabled)
+                Text(label).font(.caption.weight(.semibold)).foregroundStyle(colors.muted)
+                Text(value)
+                    .font(monospaced ? .body.monospaced() : .body)
+                    .foregroundStyle(colors.text)
+                    .lineLimit(4)
+                    .textSelection(.enabled)
             }
             Spacer(minLength: 8)
             accessory()
-            Button("Copy \(label)", systemImage: "doc.on.doc") {
+            RoundAction(symbol: "doc.on.doc", label: "Copy \(label)", tint: colors.accentText) {
                 Clipboard.copy(copyValue ?? value)
                 withAnimation(.snappy) { toast = "\(label) copied" }
                 Task {
@@ -351,11 +676,9 @@ struct ItemDetailView: View {
                     withAnimation(.snappy) { toast = nil }
                 }
             }
-            .labelStyle(.iconOnly)
         }
-        .buttonStyle(.borderless)
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .passCard(radius: 22)
     }
 }

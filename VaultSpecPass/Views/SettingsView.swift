@@ -3,6 +3,9 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(PassStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.navClearance) private var clearance
+    var embedded = false
     @AppStorage(AutoLock.key) private var autoLock = AutoLock.default
     @State private var showingPassword = false
     @State private var showingDelete = false
@@ -14,84 +17,244 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Account") {
-                    LabeledContent("Email", value: store.email)
-                    LabeledContent("Key fingerprint") {
-                        Text(store.fingerprint).font(.caption.monospaced()).multilineTextAlignment(.trailing)
-                    }
+        let p = PassColors.current(scheme)
+        VStack(spacing: 0) {
+            HStack {
+                Text("Settings")
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(p.text)
+                Spacer()
+                RoundAction(symbol: "lock", label: "Lock now", glass: true) {
+                    if !embedded { dismiss() }
+                    store.lock()
                 }
+            }
+            .padding(.horizontal, Space.lg)
+            .frame(height: 64)
 
-                Section {
-                    if let biometry = store.biometryName {
-                        Toggle(isOn: Binding(
-                            get: { store.biometricsEnabled },
-                            set: { on in do { try store.setBiometrics(enabled: on) } catch { self.error = error.localizedDescription } }
-                        )) {
-                            Label("Unlock with \(biometry)", systemImage: store.biometrySymbol)
+            ScrollView {
+                VStack(spacing: Space.xl) {
+                    HStack(spacing: Space.lg) {
+                        Text(String(store.email.prefix(1)).uppercased())
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(p.onAccent)
+                            .frame(width: 56, height: 56)
+                            .background(BrandGradient.fill, in: Circle())
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(store.email).font(.body.weight(.semibold)).foregroundStyle(p.text)
+                            Text("\(store.vaults.count) vault\(store.vaults.count == 1 ? "" : "s") · \(store.items.count) item\(store.items.count == 1 ? "" : "s")")
+                                .font(.caption).foregroundStyle(p.muted)
+                        }
+                        Spacer()
+                    }
+                    .padding(Space.lg)
+                    .passCard(radius: Radius.large)
+
+                    settingsGroup("Security") {
+                        if let biometry = store.biometryName {
+                            settingsToggle(
+                                "Unlock with \(biometry)",
+                                symbol: store.biometrySymbol,
+                                isOn: Binding(
+                                    get: { store.biometricsEnabled },
+                                    set: { on in
+                                        do { try store.setBiometrics(enabled: on) }
+                                        catch { self.error = error.localizedDescription }
+                                    }
+                                )
+                            )
+                            Divider().overlay(p.outline)
+                        }
+                        VStack(alignment: .leading, spacing: Space.md) {
+                            HStack(spacing: Space.md) {
+                                settingsIcon("timer")
+                                Text("Lock after leaving the app").font(.body).foregroundStyle(p.text)
+                            }
+                            SegmentedPills(
+                                choices: AutoLock.choices.map { ($0, AutoLock.shortLabel($0)) },
+                                selection: $autoLock
+                            )
+                        }
+                        .padding(Space.lg)
+                        Divider().overlay(p.outline)
+                        settingsAction("Change Password", symbol: "key") { showingPassword = true }
+                        Divider().overlay(p.outline)
+                        settingsAction("Lock Now", symbol: "lock") {
+                            if !embedded { dismiss() }
+                            store.lock()
                         }
                     }
-                    Picker(selection: $autoLock) {
-                        ForEach(AutoLock.choices, id: \.self) { Text(AutoLock.label($0)).tag($0) }
-                    } label: {
-                        Label("Lock After", systemImage: "timer")
-                    }
-                    Button("Change Password", systemImage: "key") { showingPassword = true }
-                    Button("Lock Now", systemImage: "lock") { dismiss(); store.lock() }
-                } header: {
-                    Text("Security")
-                } footer: {
-                    Text("VaultSpec Pass locks when it's been in the background for this long.")
-                }
 
-                Section {
-                    LabeledContent("Vaults", value: "\(store.vaults.count)")
-                    LabeledContent("Items", value: "\(store.items.count)")
-                    Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { Task { await store.sync() } }
-                        .disabled(store.isSyncing)
-                    if let error = store.lastSyncError {
-                        Text(error).font(.footnote).foregroundStyle(.orange)
+                    settingsGroup("Encryption") {
+                        Button {
+                            Clipboard.copy(store.fingerprint)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Key fingerprint").font(.body.weight(.semibold)).foregroundStyle(p.text)
+                                    Text(store.fingerprint)
+                                        .font(.caption.monospaced())
+                                        .foregroundStyle(p.muted)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer()
+                            }
+                            .padding(Space.lg)
+                        }
+                        .buttonStyle(.plain)
+                        Divider().overlay(p.outline)
+                        Text("Items are encrypted with AES-256-GCM on this device. Vault keys use X-Wing (ML-KEM-768 + X25519).")
+                            .font(.caption)
+                            .foregroundStyle(p.muted)
+                            .padding(Space.lg)
                     }
-                } header: {
-                    Text("Vault")
-                } footer: {
-                    Text("Items are encrypted with AES-256-GCM on this device. Vault keys are protected with X-Wing (ML-KEM-768 + X25519), so data stays safe against future quantum computers.")
-                }
 
-                Section("About") {
-                    LabeledContent("Version", value: version)
-                    Link(destination: URL(string: "https://www.vaultspec.in/privacy")!) {
-                        Label("Privacy Policy", systemImage: "hand.raised")
+                    settingsGroup("Vault") {
+                        settingsLabeled("Sync Now", value: store.isSyncing ? "…" : "") {
+                            Task { await store.sync() }
+                        }
+                        if let error = store.lastSyncError {
+                            Text(error).font(.caption).foregroundStyle(Warning).padding(.horizontal, Space.lg).padding(.bottom, Space.md)
+                        }
+                    }
+
+                    settingsGroup("About") {
+                        settingsLabeled("Version", value: version)
+                        Link(destination: URL(string: "https://www.vaultspec.in/privacy")!) {
+                            HStack {
+                                Text("Privacy Policy").foregroundStyle(p.text)
+                                Spacer()
+                                Image(systemName: "arrow.up.right").foregroundStyle(p.muted)
+                            }
+                            .padding(Space.lg)
+                        }
+                    }
+
+                    settingsGroup(nil) {
+                        settingsAction("Sign Out", symbol: "rectangle.portrait.and.arrow.right") { confirmingSignOut = true }
+                        Divider().overlay(p.outline)
+                        Button {
+                            showingDelete = true
+                        } label: {
+                            HStack(spacing: Space.md) {
+                                settingsIcon("person.crop.circle.badge.xmark", tint: Danger)
+                                Text("Delete Account").foregroundStyle(Danger)
+                                Spacer()
+                            }
+                            .padding(Space.lg)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if let error {
+                        ErrorText(message: error)
                     }
                 }
-
-                Section {
-                    Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") { confirmingSignOut = true }
-                    Button("Delete Account", systemImage: "person.crop.circle.badge.xmark", role: .destructive) {
-                        showingDelete = true
-                    }
-                }
-
-                if let error {
-                    Section { ErrorText(message: error) }
-                }
+                .padding(.horizontal, Space.lg)
+                .padding(.bottom, clearance + Space.xxl)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
             }
-            .scrollContentBackground(.hidden)
-            .background { Backdrop() }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", systemImage: "checkmark") { dismiss() }
-                }
+        }
+        .background { if !embedded { Backdrop() } }
+        .sheet(isPresented: $showingPassword) { ChangePasswordView() }
+        .sheet(isPresented: $showingDelete) { DeleteAccountView() }
+        .confirmationDialog("Sign out of VaultSpec Pass?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
+            Button("Sign Out", role: .destructive) {
+                if !embedded { dismiss() }
+                Task { await store.signOut() }
             }
-            .sheet(isPresented: $showingPassword) { ChangePasswordView() }
-            .sheet(isPresented: $showingDelete) { DeleteAccountView() }
-            .confirmationDialog("Sign out of VaultSpec Pass?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
-                Button("Sign Out", role: .destructive) { dismiss(); Task { await store.signOut() } }
-            } message: {
-                Text("Everything is removed from this device. Your vault stays in your account.")
+        } message: {
+            Text("Everything is removed from this device. Your vault stays in your account.")
+        }
+    }
+
+    @ViewBuilder
+    private func settingsGroup(_ title: String?, @ViewBuilder content: () -> some View) -> some View {
+        let p = PassColors.current(scheme)
+        VStack(alignment: .leading, spacing: Space.sm) {
+            if let title {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(p.muted)
+                    .padding(.leading, Space.lg)
+            }
+            VStack(spacing: 0) { content() }
+                .passCard(radius: Radius.medium)
+        }
+    }
+
+    private func settingsIcon(_ symbol: String, tint: Color? = nil) -> some View {
+        let p = PassColors.current(scheme)
+        return Image(systemName: symbol)
+            .foregroundStyle(tint ?? p.text)
+            .frame(width: 28, height: 28)
+            .background(p.raised, in: Circle())
+    }
+
+    private func settingsAction(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        let p = PassColors.current(scheme)
+        return Button(action: action) {
+            HStack(spacing: Space.md) {
+                settingsIcon(symbol)
+                Text(title).foregroundStyle(p.text)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(p.muted)
+            }
+            .padding(Space.lg)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func settingsToggle(_ title: String, symbol: String, isOn: Binding<Bool>) -> some View {
+        let p = PassColors.current(scheme)
+        return Toggle(isOn: isOn) {
+            HStack(spacing: Space.md) {
+                settingsIcon(symbol)
+                Text(title).foregroundStyle(p.text)
+            }
+        }
+        .tint(p.accent)
+        .padding(Space.lg)
+    }
+
+    private func settingsLabeled(_ title: String, value: String, action: (() -> Void)? = nil) -> some View {
+        let p = PassColors.current(scheme)
+        let row = HStack {
+            Text(title).foregroundStyle(p.text)
+            Spacer()
+            if !value.isEmpty {
+                Text(value).foregroundStyle(p.muted)
+            }
+        }
+        .padding(Space.lg)
+        if let action {
+            return AnyView(Button(action: action) { row }.buttonStyle(.plain))
+        }
+        return AnyView(row)
+    }
+}
+
+struct SegmentedPills<T: Hashable>: View {
+    let choices: [(T, String)]
+    @Binding var selection: T
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        HStack(spacing: 6) {
+            ForEach(choices, id: \.0) { value, label in
+                Button {
+                    selection = value
+                } label: {
+                    Text(label)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(selection == value ? p.onAccent : p.text)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(selection == value ? p.accent : p.raised, in: Capsule())
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -109,11 +272,23 @@ enum AutoLock {
         default: "\(seconds / 60) minute\(seconds == 60 ? "" : "s")"
         }
     }
+
+    static func shortLabel(_ seconds: Int) -> String {
+        switch seconds {
+        case 0: "Now"
+        case 60: "1m"
+        case 300: "5m"
+        case 900: "15m"
+        case 3600: "1h"
+        default: "\(seconds / 60)m"
+        }
+    }
 }
 
 private struct ChangePasswordView: View {
     @Environment(PassStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @State private var current = ""
     @State private var new = ""
     @State private var confirmation = ""
@@ -121,44 +296,28 @@ private struct ChangePasswordView: View {
     @State private var error: String?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    SecureField("Current password", text: $current).textContentType(.password)
-                }
-                Section {
-                    SecureField("New password", text: $new).textContentType(.newPassword)
-                    SecureField("Confirm new password", text: $confirmation).textContentType(.newPassword)
-                    StrengthMeter(password: new)
-                } footer: {
-                    Text("Your vault isn't re-encrypted; only the key that opens it changes. Other devices are signed out.")
-                }
-                if let error { Section { ErrorText(message: error) } }
+        FormPage(title: "Change Password", onClose: { dismiss() }) {
+            FormCard {
+                FormRow(label: "Current password", text: $current, secret: true)
+                Divider().padding(.leading, Space.lg)
+                FormRow(label: "New password", text: $new, secret: true)
+                Divider().padding(.leading, Space.lg)
+                FormRow(label: "Confirm new password", text: $confirmation, secret: true)
             }
-            .scrollContentBackground(.hidden)
-            .background { Backdrop() }
-            .navigationTitle("Change Password")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if working { ProgressView() } else {
-                        Button("Save", systemImage: "checkmark") {
-                            working = true
-                            error = nil
-                            Task {
-                                defer { working = false }
-                                do {
-                                    try await store.changePassword(current: current, new: new, confirmation: confirmation)
-                                    dismiss()
-                                } catch { self.error = error.localizedDescription }
-                            }
-                        }
-                        .buttonStyle(.glassProminent)
-                        .disabled(current.isEmpty || new.isEmpty)
-                    }
+            StrengthMeter(password: new)
+            Text("Your vault isn't re-encrypted; only the key that opens it changes. Other devices are signed out.")
+                .font(.footnote)
+                .foregroundStyle(PassColors.current(scheme).muted)
+            if let error { ErrorText(message: error) }
+            PrimaryButton(title: "Save", working: working, enabled: !current.isEmpty && !new.isEmpty) {
+                working = true
+                error = nil
+                Task {
+                    defer { working = false }
+                    do {
+                        try await store.changePassword(current: current, new: new, confirmation: confirmation)
+                        dismiss()
+                    } catch { self.error = error.localizedDescription }
                 }
             }
         }
@@ -168,41 +327,27 @@ private struct ChangePasswordView: View {
 private struct DeleteAccountView: View {
     @Environment(PassStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @State private var password = ""
     @State private var working = false
     @State private var error: String?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    SecureField("Password", text: $password).textContentType(.password)
-                } footer: {
-                    Text("Deletes your account, every vault you own and everything in them. People you shared with lose access. This can't be undone.")
-                }
-                Section {
-                    Button(role: .destructive) {
-                        working = true
-                        error = nil
-                        Task {
-                            defer { working = false }
-                            do { try await store.deleteAccount(password: password); dismiss() }
-                            catch { self.error = error.localizedDescription }
-                        }
-                    } label: {
-                        HStack { Text("Delete Account"); Spacer(); if working { ProgressView() } }
-                    }
-                    .disabled(password.isEmpty || working)
-                }
-                if let error { Section { ErrorText(message: error) } }
+        FormPage(title: "Delete Account", onClose: { dismiss() }) {
+            FormCard {
+                FormRow(label: "Password", text: $password, secret: true)
             }
-            .scrollContentBackground(.hidden)
-            .background { Backdrop() }
-            .navigationTitle("Delete Account")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
+            Text("Deletes your account, every vault you own and everything in them. This can't be undone.")
+                .font(.footnote)
+                .foregroundStyle(PassColors.current(scheme).muted)
+            if let error { ErrorText(message: error) }
+            PrimaryButton(title: "Delete Account", working: working, enabled: !password.isEmpty, color: Danger) {
+                working = true
+                error = nil
+                Task {
+                    defer { working = false }
+                    do { try await store.deleteAccount(password: password); dismiss() }
+                    catch { self.error = error.localizedDescription }
                 }
             }
         }

@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The VaultSpec mark: twelve rounded bars with the Pass keyhole cut out, same geometry as the Android app and
-/// brand/render-icons.swift.
+/// The VaultSpec mark: twelve rounded bars with the Pass keyhole cut out, same geometry as Android.
 struct LogoMark: View {
     var keyhole = true
 
@@ -34,35 +33,216 @@ struct LogoMark: View {
     }
 }
 
-/// Rounded tile with the service's initial, coloured consistently from its name.
-struct ServiceMonogram: View {
-    let name: String
-    var size: CGFloat = 46
+/// White mark on the Ember→Magenta tile (app icon in miniature; same geometry as Android `LogoBadge`).
+struct LogoBadge: View {
+    var size: CGFloat = 48
 
     var body: some View {
-        let hue = Double(abs(name.lowercased().hashValueStable) % 360) / 360
-        RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-            .fill(
-                LinearGradient(
-                    colors: [Color(hue: hue, saturation: 0.62, brightness: 0.95), Color(hue: hue, saturation: 0.78, brightness: 0.72)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing
-                )
-            )
-            .overlay {
-                Text(String(name.prefix(1)).uppercased())
-                    .font(.system(size: size * 0.46, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-            }
+        LogoMark()
+            .foregroundStyle(.white)
+            .frame(width: size * 0.66, height: size * 0.66)
             .frame(width: size, height: size)
+            .background(LogoGradient.fill, in: RoundedRectangle(cornerRadius: size * 0.225, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+extension ItemType {
+    var symbol: String {
+        switch self {
+        case .login: "key.fill"
+        case .password: "lock.fill"
+        case .note: "note.text"
+        case .apiCredential: "network"
+        case .card: "creditcard.fill"
+        case .identity: "person.text.rectangle"
+        case .bankAccount: "building.columns.fill"
+        case .wifi: "wifi"
+        case .sshKey: "terminal"
+        case .database: "externaldrive.fill"
+        case .server: "server.rack"
+        case .softwareLicense: "rosette"
+        case .cryptoWallet: "bitcoinsign.circle.fill"
+        case .emailAccount: "at"
+        case .passport: "airplane"
+        case .driverLicense: "car.fill"
+        case .membership: "person.crop.circle.badge.checkmark"
+        case .other: "square.grid.2x2"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .login: Color(hex: 0x6EA8FF)
+        case .password: Color(hex: 0x2DD4BF)
+        case .note: Color(hex: 0xFBBF24)
+        case .apiCredential: Color(hex: 0x34D399)
+        case .card: Color(hex: 0xF472B6)
+        case .identity: Color(hex: 0xA78BFA)
+        case .bankAccount: Color(hex: 0xFB923C)
+        case .wifi: Color(hex: 0x22D3EE)
+        case .sshKey: Color(hex: 0xA3E635)
+        case .database: Color(hex: 0xF87171)
+        case .server: Color(hex: 0x818CF8)
+        case .softwareLicense: Color(hex: 0xFACC15)
+        case .cryptoWallet: Color(hex: 0xF59E0B)
+        case .emailAccount: Color(hex: 0x38BDF8)
+        case .passport: Color(hex: 0xC084FC)
+        case .driverLicense: Color(hex: 0x4ADE80)
+        case .membership: Color(hex: 0xFB7185)
+        case .other: Color(hex: 0xA1A1AA)
+        }
+    }
+
+    var blurb: String {
+        switch self {
+        case .login: "Username, password and one-time codes for a site"
+        case .password: "A single password, nothing else"
+        case .note: "Encrypted free-form text"
+        case .apiCredential: "Keys and tokens for an API or service"
+        case .card: "Number, expiry and security code"
+        case .identity: "Name, address and contact details"
+        case .bankAccount: "Account, routing and SWIFT numbers"
+        case .wifi: "Network name and password"
+        case .sshKey: "Private key, public key and passphrase"
+        case .database: "Host, port and credentials"
+        case .server: "Admin URL and credentials"
+        case .softwareLicense: "License key and registration details"
+        case .cryptoWallet: "Recovery phrase and wallet address"
+        case .emailAccount: "Mailbox login and server settings"
+        case .passport: "Passport number and dates"
+        case .driverLicense: "License number, class and expiry"
+        case .membership: "Loyalty, gym or club membership"
+        case .other: ""
+        }
+    }
+}
+
+/// Dark disc holding the type's coloured icon.
+struct TypeTile: View {
+    let type: ItemType
+    var size: CGFloat = 48
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        Image(systemName: type.symbol)
+            .font(.system(size: size * 0.38, weight: .semibold))
+            .foregroundStyle(type.tint)
+            .frame(width: size, height: size)
+            .background(p.well, in: Circle())
+            .overlay { Circle().strokeBorder(edgeStroke(p), lineWidth: 1) }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Logins show a brand logo (or monogram); everything else its type disc.
+struct ItemIcon: View {
+    let payload: ItemPayload
+    var size: CGFloat = 48
+
+    var body: some View {
+        if payload.type == .login {
+            ServiceIcon(queries: payload.urls + [payload.title], size: size) {
+                ServiceMonogram(name: payload.displayTitle, size: size)
+            }
+        } else {
+            TypeTile(type: payload.type, size: size)
+        }
+    }
+}
+
+/// First bundled brand logo matching any of the queries, on a dark disc.
+struct ServiceIcon<Fallback: View>: View {
+    let queries: [String]
+    var size: CGFloat = 48
+    @ViewBuilder var fallback: () -> Fallback
+
+    @State private var icon: BrandIcon?
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let keys = queries.map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.count >= 2 }
+        Group {
+            if let icon {
+                BrandDisc(icon: icon, size: size)
+            } else {
+                fallback()
+            }
+        }
+        .task(id: keys.joined(separator: "|")) {
+            if let cached = keys.compactMap(BrandIconPack.cached).first {
+                icon = cached
+                return
+            }
+            // Index/path reads are cheap; keep on the main actor to avoid Sendable friction with CGPath.
+            icon = keys.lazy.compactMap(BrandIconPack.find).first
+        }
+    }
+}
+
+private struct BrandDisc: View {
+    let icon: BrandIcon
+    var size: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        let lum = icon.color.luminance
+        let glyph: Color = {
+            if p.dark && lum < 0.08 { return p.text }
+            if !p.dark && lum > 0.8 { return p.text }
+            return icon.color
+        }()
+        Canvas { context, canvasSize in
+            let scale = canvasSize.width / BrandIconPack.viewport
+            var transform = CGAffineTransform(scaleX: scale, y: scale)
+            if let scaled = icon.path.copy(using: &transform) {
+                context.fill(Path(scaled), with: .color(glyph))
+            }
+        }
+        .frame(width: size * 0.5, height: size * 0.5)
+        .frame(width: size, height: size)
+        .background(p.well, in: Circle())
+        .overlay { Circle().strokeBorder(edgeStroke(p), lineWidth: 1) }
+        .accessibilityLabel(icon.slug)
+    }
+}
+
+/// Dark disc with the item's initial; hash matches Android so fallbacks align across devices.
+struct ServiceMonogram: View {
+    let name: String
+    var size: CGFloat = 48
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        let hue = Double(abs(name.lowercased().hashValueStable) % 360)
+        let letter = Color(hue: hue / 360, saturation: p.dark ? 0.55 : 0.7, brightness: p.dark ? 1 : 0.65)
+        Text(String(name.prefix(1)).uppercased())
+            .font(.system(size: size * 0.44, weight: .bold, design: .rounded))
+            .foregroundStyle(letter)
+            .frame(width: size, height: size)
+            .background(p.well, in: Circle())
+            .overlay { Circle().strokeBorder(edgeStroke(p), lineWidth: 1) }
             .accessibilityHidden(true)
     }
 }
 
 private extension String {
-    /// Stable across launches (Swift's hashValue is randomised per process).
+    /// Stable across launches (Swift's hashValue is randomised per process). Same 5381*33 as Android.
     var hashValueStable: Int {
         unicodeScalars.reduce(5381) { ($0 &* 33) &+ Int($1.value) }
     }
+}
+
+private func edgeStroke(_ p: PassColors.Palette) -> some ShapeStyle {
+    if p.dark {
+        return AnyShapeStyle(LinearGradient(
+            colors: [Color.white.opacity(0.10), Color.white.opacity(0.02)],
+            startPoint: .top, endPoint: .bottom))
+    }
+    return AnyShapeStyle(p.outline)
 }
 
 /// Ring that empties as the current code ages; turns orange then red near the end.
@@ -73,9 +253,9 @@ struct CountdownRing: View {
 
     private var tint: Color {
         switch remaining {
-        case ...5: .red
-        case ...10: .orange
-        default: .accentColor
+        case ...5: Danger
+        case ...10: Warning
+        default: Accent.text(.dark)
         }
     }
 
@@ -98,22 +278,24 @@ struct CountdownRing: View {
     }
 }
 
-/// Glass capsule shown briefly at the bottom of the screen.
+/// Solid capsule toast at the bottom of the screen.
 struct Toast: View {
     let message: String
     let symbol: String
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let p = PassColors.current(scheme)
         Label(message, systemImage: symbol)
             .font(.subheadline.weight(.semibold))
+            .foregroundStyle(p.text)
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
-            .glassEffect(.regular, in: .capsule)
+            .passPill()
     }
 }
 
-/// Lays its children out side by side when the screen is short and wide (an iPhone turned to
-/// landscape) and stacked otherwise. Rotating animates between the two.
+/// Lays children side by side when the screen is short and wide; stacked otherwise.
 struct AdaptiveStack<Content: View>: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     var spacing: CGFloat = 28
@@ -128,7 +310,7 @@ struct AdaptiveStack<Content: View>: View {
     }
 }
 
-/// Centres short content vertically and scrolls it when the screen is too short.
+/// Centres short content vertically and scrolls when the screen is too short.
 struct CenteredScroll<Content: View>: View {
     @ViewBuilder var content: Content
 

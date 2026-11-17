@@ -1,19 +1,20 @@
 import SwiftUI
 
-/// First screen for someone without an account on this device.
+/// First screen for someone without an account on this device. Logo + title only (no marketing headline).
 struct WelcomeView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let p = PassColors.current(scheme)
         NavigationStack {
             CenteredScroll {
                 AdaptiveStack(spacing: 36) {
                     VStack(spacing: 16) {
-                        LogoMark().frame(width: 96, height: 96)
-                        Text("VaultSpec Pass").font(.largeTitle.weight(.bold))
-                        Text("Every password, end-to-end encrypted with post-quantum keys. Only you can open your vault.")
-                            .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                        LogoBadge(size: 96)
+                        Text("VaultSpec Pass")
+                            .font(.largeTitle.weight(.bold))
+                            .foregroundStyle(p.text)
                     }
                     .frame(maxWidth: .infinity)
 
@@ -21,17 +22,26 @@ struct WelcomeView: View {
                         NavigationLink {
                             SignUpView()
                         } label: {
-                            Text("Create Account").fontWeight(.semibold).foregroundStyle(.white)
-                                .frame(maxWidth: .infinity).padding(.vertical, 6)
+                            Text("Create Account")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(p.onAccent)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: ControlSize.large)
+                                .background(BrandGradient.fill, in: Capsule())
                         }
-                        .buttonStyle(.glassProminent).controlSize(.large)
+                        .buttonStyle(.plain)
 
                         NavigationLink {
                             SignInView()
                         } label: {
-                            Text("Sign In").fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 6)
+                            Text("Sign In")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(p.text)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: ControlSize.large)
+                                .passPill()
                         }
-                        .buttonStyle(.glass).controlSize(.large)
+                        .buttonStyle(.plain)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -45,6 +55,7 @@ struct WelcomeView: View {
 
 struct SignUpView: View {
     @Environment(PassStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
     @State private var email = ""
     @State private var password = ""
     @State private var confirmation = ""
@@ -53,30 +64,29 @@ struct SignUpView: View {
     @FocusState private var focus: FormField?
 
     var body: some View {
+        let p = PassColors.current(scheme)
         CenteredScroll {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
-                    Text("Create Your Account").font(.title.weight(.bold))
+                    Text("Create Your Account").font(.title.weight(.bold)).foregroundStyle(p.text)
                     Text("Your password encrypts your vault on this device. VaultSpec never sees it and can't reset it.")
-                        .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                GlassEffectContainer(spacing: 12) {
-                    VStack(spacing: 12) {
-                        GlassField(title: "Email", text: $email, content: .username, keyboard: .emailAddress, symbol: "envelope",
-                                   focus: $focus, field: .email)
-                            .submitLabel(.next).onSubmit { focus = .password }
-                        GlassField(title: "Password", text: $password, secure: true, content: .newPassword, symbol: "key",
-                                   focus: $focus, field: .password)
-                            .submitLabel(.next).onSubmit { focus = .confirmation }
-                        GlassField(title: "Confirm password", text: $confirmation, secure: true, content: .newPassword,
-                                   symbol: "checkmark.shield", focus: $focus, field: .confirmation)
-                            .submitLabel(.go).onSubmit(submit)
-                    }
+                VStack(spacing: 12) {
+                    PassField(title: "Email", text: $email, content: .username, keyboard: .emailAddress, symbol: "envelope",
+                              focus: $focus, field: .email)
+                        .submitLabel(.next).onSubmit { focus = .password }
+                    PassField(title: "Password", text: $password, secure: true, content: .newPassword, symbol: "key",
+                              focus: $focus, field: .password)
+                        .submitLabel(.next).onSubmit { focus = .confirmation }
+                    PassField(title: "Confirm password", text: $confirmation, secure: true, content: .newPassword,
+                              symbol: "checkmark.shield", focus: $focus, field: .confirmation)
+                        .submitLabel(.go).onSubmit(submit)
                 }
                 StrengthMeter(password: password).padding(.horizontal, 6)
                 Text("At least \(PassStore.minimumPasswordLength) characters. A few unrelated words make a strong, memorable password.")
-                    .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    .font(.footnote).foregroundStyle(p.muted).frame(maxWidth: .infinity, alignment: .leading)
                 ErrorText(message: error)
                 PrimaryButton(title: "Continue", working: working, workingTitle: "Creating your keys…", action: submit)
                     .disabled(email.isEmpty || password.isEmpty)
@@ -105,6 +115,7 @@ struct SignUpView: View {
 /// Shown once, before the account exists: the only way back in if the password is forgotten.
 struct RecoveryKitView: View {
     @Environment(PassStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
     @State private var saved = false
     @State private var working = false
     @State private var copied = false
@@ -112,13 +123,14 @@ struct RecoveryKitView: View {
 
     var body: some View {
         let key = store.pendingRecoveryKey ?? ""
+        let p = PassColors.current(scheme)
         CenteredScroll {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
-                    Image(systemName: "lifepreserver").font(.system(size: 44, weight: .medium)).foregroundStyle(.tint)
-                    Text("Save Your Recovery Key").font(.title.weight(.bold))
+                    Image(systemName: "lifepreserver").font(.system(size: 44, weight: .medium)).foregroundStyle(p.accentText)
+                    Text("Save Your Recovery Key").font(.title.weight(.bold)).foregroundStyle(p.text)
                     Text("If you forget your password, this key and access to \(store.email) are the only way back in. VaultSpec can't recover your vault for you.")
-                        .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -128,25 +140,35 @@ struct RecoveryKitView: View {
                         .multilineTextAlignment(.center)
                         .textSelection(.enabled)
                         .privacySensitive()
+                        .foregroundStyle(p.text)
                         .padding(20)
                         .frame(maxWidth: .infinity)
-                        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+                        .passCard(radius: Radius.medium)
                     HStack(spacing: 12) {
-                        Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                        Button {
                             Clipboard.copy(key)
                             copied = true
+                        } label: {
+                            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                                .frame(maxWidth: .infinity)
+                                .frame(height: ControlSize.medium)
                         }
                         ShareLink(item: "VaultSpec Pass recovery key for \(store.email)\n\(key)") {
                             Label("Save or Print", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity)
+                                .frame(height: ControlSize.medium)
                         }
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(p.text)
+                    .passPill()
                 }
 
                 Toggle("I've stored my recovery key somewhere safe, away from this device.", isOn: $saved)
                     .font(.callout)
+                    .foregroundStyle(p.text)
                     .padding(16)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                    .passCard(radius: Radius.medium)
                 ErrorText(message: error)
                 PrimaryButton(title: "Create Account", working: working) {
                     working = true
@@ -157,7 +179,7 @@ struct RecoveryKitView: View {
                     }
                 }
                 .disabled(!saved)
-                Button("Cancel", role: .cancel) { store.cancelSignUp() }.buttonStyle(.plain).foregroundStyle(.secondary)
+                Button("Cancel", role: .cancel) { store.cancelSignUp() }.buttonStyle(.plain).foregroundStyle(p.muted)
             }
             .padding(24)
             .frame(maxWidth: 560)
@@ -168,6 +190,7 @@ struct RecoveryKitView: View {
 
 struct VerifyEmailView: View {
     @Environment(PassStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
     let email: String
     @State private var code = ""
     @State private var working = false
@@ -176,13 +199,14 @@ struct VerifyEmailView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
+        let p = PassColors.current(scheme)
         CenteredScroll {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
-                    Image(systemName: "envelope.badge").font(.system(size: 44, weight: .medium)).foregroundStyle(.tint)
-                    Text("Check Your Email").font(.title.weight(.bold))
+                    Image(systemName: "envelope.badge").font(.system(size: 44, weight: .medium)).foregroundStyle(p.accentText)
+                    Text("Check Your Email").font(.title.weight(.bold)).foregroundStyle(p.text)
                     Text("Enter the 6-digit code we sent to \(email).")
-                        .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 TextField("000000", text: $code)
@@ -191,15 +215,16 @@ struct VerifyEmailView: View {
                     .keyboardType(.numberPad)
                     .textContentType(.oneTimeCode)
                     .focused($focused)
+                    .foregroundStyle(p.text)
                     .padding(18)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 24))
+                    .passCard(radius: Radius.medium)
                     .onChange(of: code) { _, value in
                         let digits = String(value.filter(\.isNumber).prefix(6))
                         if digits != value { code = digits; return }
                         if digits.count == 6 { submit(digits) }
                     }
                 ErrorText(message: error)
-                if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
+                if let notice { Text(notice).font(.footnote).foregroundStyle(p.muted) }
                 PrimaryButton(title: "Verify", working: working) { submit(code) }.disabled(code.count != 6)
                 HStack(spacing: 20) {
                     Button("Send a New Code") {
@@ -208,10 +233,11 @@ struct VerifyEmailView: View {
                             catch { self.error = error.localizedDescription }
                         }
                     }
-                    Button("Cancel", role: .cancel) { store.cancelSignUp() }.foregroundStyle(.secondary)
+                    Button("Cancel", role: .cancel) { store.cancelSignUp() }.foregroundStyle(p.muted)
                 }
                 .buttonStyle(.plain)
                 .font(.callout)
+                .foregroundStyle(p.accentText)
             }
             .padding(24)
             .frame(maxWidth: 480)
@@ -233,6 +259,7 @@ struct VerifyEmailView: View {
 
 struct SignInView: View {
     @Environment(PassStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
     @State private var email = ""
     @State private var password = ""
     @State private var working = false
@@ -240,21 +267,20 @@ struct SignInView: View {
     @FocusState private var focus: FormField?
 
     var body: some View {
+        let p = PassColors.current(scheme)
         CenteredScroll {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
-                    LogoMark().frame(width: 64, height: 64)
-                    Text("Sign In").font(.title.weight(.bold))
+                    LogoBadge(size: 64)
+                    Text("Sign In").font(.title.weight(.bold)).foregroundStyle(p.text)
                 }
-                GlassEffectContainer(spacing: 12) {
-                    VStack(spacing: 12) {
-                        GlassField(title: "Email", text: $email, content: .username, keyboard: .emailAddress, symbol: "envelope",
-                                   focus: $focus, field: .email)
-                            .submitLabel(.next).onSubmit { focus = .password }
-                        GlassField(title: "Password", text: $password, secure: true, content: .password, symbol: "key",
-                                   focus: $focus, field: .password)
-                            .submitLabel(.go).onSubmit(submit)
-                    }
+                VStack(spacing: 12) {
+                    PassField(title: "Email", text: $email, content: .username, keyboard: .emailAddress, symbol: "envelope",
+                              focus: $focus, field: .email)
+                        .submitLabel(.next).onSubmit { focus = .password }
+                    PassField(title: "Password", text: $password, secure: true, content: .password, symbol: "key",
+                              focus: $focus, field: .password)
+                        .submitLabel(.go).onSubmit(submit)
                 }
                 ErrorText(message: error)
                 PrimaryButton(title: "Sign In", working: working, workingTitle: "Unlocking…", action: submit)
@@ -283,6 +309,7 @@ struct SignInView: View {
 struct LockView: View {
     @Environment(PassStore.self) private var store
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.colorScheme) private var scheme
     @State private var password = ""
     @State private var working = false
     @State private var error: String?
@@ -291,19 +318,20 @@ struct LockView: View {
     @FocusState private var focus: FormField?
 
     var body: some View {
+        let p = PassColors.current(scheme)
         CenteredScroll {
             AdaptiveStack(spacing: 32) {
                 VStack(spacing: 14) {
-                    LogoMark().frame(width: 88, height: 88)
-                    Text("VaultSpec Pass").font(.largeTitle.weight(.bold))
-                    Text(store.email).font(.callout).foregroundStyle(.secondary)
+                    LogoBadge(size: 88)
+                    Text("VaultSpec Pass").font(.largeTitle.weight(.bold)).foregroundStyle(p.text)
+                    Text(store.email).font(.callout).foregroundStyle(p.muted)
                 }
                 .frame(maxWidth: .infinity)
 
                 VStack(spacing: 16) {
                     HStack(spacing: 12) {
-                        GlassField(title: "Password", text: $password, secure: true, content: .password, symbol: "lock.fill",
-                                   focus: $focus, field: .password)
+                        PassField(title: "Password", text: $password, secure: true, content: .password, symbol: "lock.fill",
+                                  focus: $focus, field: .password)
                             .submitLabel(.go)
                             .onSubmit(unlock)
                             .phaseAnimator([0, 1, 0], trigger: attempts) { content, phase in
@@ -311,9 +339,13 @@ struct LockView: View {
                             } animation: { _ in .spring(duration: 0.12) }
                         if store.biometricsEnabled, store.biometryName != nil {
                             Button(action: unlockWithBiometrics) {
-                                Image(systemName: store.biometrySymbol).font(.title2).frame(width: 34, height: 34)
+                                Image(systemName: store.biometrySymbol)
+                                    .font(.title2)
+                                    .foregroundStyle(p.text)
+                                    .frame(width: ControlSize.large, height: ControlSize.large)
+                                    .passPill()
                             }
-                            .buttonStyle(.glass)
+                            .buttonStyle(.plain)
                             .accessibilityLabel("Unlock with \(store.biometryName ?? "biometrics")")
                         }
                     }
@@ -321,7 +353,7 @@ struct LockView: View {
                     PrimaryButton(title: "Unlock", working: working, workingTitle: "Unlocking…", action: unlock)
                         .disabled(password.isEmpty)
                     Button("Not you? Sign out") { confirmingSignOut = true }
-                        .buttonStyle(.plain).font(.footnote).foregroundStyle(.secondary)
+                        .buttonStyle(.plain).font(.footnote).foregroundStyle(p.muted)
                 }
                 .frame(maxWidth: .infinity)
             }

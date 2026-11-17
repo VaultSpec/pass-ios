@@ -1,142 +1,360 @@
 import SwiftUI
 
-/// Create or edit a login or secure note. Fields this version doesn't know about are kept.
+/// Create or edit any protocol item type using FormPage cards (no system Form).
 struct ItemEditView: View {
     @Environment(PassStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     let item: Item?
-    let kind: ItemPayload.Kind
+    let kind: ItemType
     var defaultVault: String?
     var onSaved: (Item) -> Void = { _ in }
 
-    @State private var payload: ItemPayload
-    @State private var urlText = ""
+    @State private var title: String
+    @State private var values: [String: String]
+    @State private var urls: [String]
+    @State private var notes: String
+    @State private var favorite: Bool
+    @State private var customFields: [CustomField]
     @State private var vaultID = ""
-    @State private var showPassword = false
+    @State private var showPasswordKeys: Set<String> = []
+    @State private var generatorKey: String?
     @State private var showingGenerator = false
     @State private var confirmingDelete = false
     @State private var working = false
     @State private var error: String?
+    @State private var addingSection = false
+    @State private var newSectionName = ""
 
-    init(item: Item?, kind: ItemPayload.Kind, defaultVault: String?, onSaved: @escaping (Item) -> Void = { _ in }) {
+    init(item: Item?, kind: ItemType, defaultVault: String?, onSaved: @escaping (Item) -> Void = { _ in }) {
         self.item = item
         self.kind = kind
         self.defaultVault = defaultVault
         self.onSaved = onSaved
-        let payload = item?.payload ?? ItemPayload(kind: kind)
-        _payload = State(initialValue: payload)
-        _urlText = State(initialValue: payload.urls.joined(separator: "\n"))
+        let payload = item?.payload ?? ItemPayload(type: kind)
+        _title = State(initialValue: payload.title)
+        let fieldType = ItemType.of(payload.typeWire.isEmpty ? kind.wire : payload.typeWire)
+        var initial: [String: String] = [:]
+        for spec in fieldType.fields {
+            initial[spec.key] = payload.text(spec.key)
+        }
+        _values = State(initialValue: initial)
+        _urls = State(initialValue: payload.urls.isEmpty ? [""] : payload.urls)
+        _notes = State(initialValue: payload.notes)
+        _favorite = State(initialValue: payload.favorite)
+        _customFields = State(initialValue: payload.customFields)
     }
 
     private var editableVaults: [VaultInfo] { store.vaults.filter(\.canEdit) }
+    private var editType: ItemType {
+        let wire = item?.payload.typeWire ?? kind.wire
+        return ItemType.of(wire.isEmpty ? kind.wire : wire)
+    }
+
+    private var sectionNames: [String] {
+        var seen: [String] = [""]
+        for field in customFields where !field.section.isEmpty && !seen.contains(field.section) {
+            seen.append(field.section)
+        }
+        return seen
+    }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField(kind == .login ? "Title (e.g. GitHub)" : "Title", text: $payload.title)
-                    Toggle("Favorite", systemImage: "star", isOn: $payload.favorite)
+        let p = PassColors.current(scheme)
+        VStack(spacing: 0) {
+            HStack {
+                RoundAction(symbol: "xmark", label: "Cancel", bordered: true) { dismiss() }
+                Text(item == nil ? "New \(kind.label)" : "Edit")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(p.text)
+                    .frame(maxWidth: .infinity)
+                if working {
+                    ProgressView().frame(width: ControlSize.medium, height: ControlSize.medium)
+                } else {
+                    RoundAction(symbol: "checkmark", label: "Save", filled: true, action: save)
+                        .disabled(cannotSave)
+                        .opacity(cannotSave ? 0.4 : 1)
                 }
+            }
+            .padding(.horizontal, Space.lg)
+            .frame(height: 64)
 
-                if kind == .login {
-                    Section("Sign-in") {
-                        TextField("Username or email", text: $payload.username)
-                            .textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        HStack {
-                            Group {
-                                if showPassword {
-                                    TextField("Password", text: $payload.password).font(.body.monospaced())
-                                } else {
-                                    SecureField("Password", text: $payload.password)
+            ScrollView {
+                VStack(spacing: Space.lg) {
+                    FormCard {
+                        HStack(spacing: 14) {
+                            if editType == .login {
+                                ServiceIcon(queries: urls + [title], size: 56) {
+                                    ServiceMonogram(name: title.isEmpty ? "L" : title, size: 56)
                                 }
+                            } else {
+                                TypeTile(type: editType == .other ? kind : editType, size: 56)
                             }
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            Button(showPassword ? "Hide" : "Show", systemImage: showPassword ? "eye.slash" : "eye") {
-                                showPassword.toggle()
+                            TextField(editType == .login ? "Title (e.g. GitHub)" : "Title", text: $title)
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(p.text)
+                        }
+                        .padding(Space.lg)
+                        Divider().padding(.leading, Space.lg)
+                        Toggle(isOn: $favorite) {
+                            Label("Favorite", systemImage: "star")
+                        }
+                        .tint(p.accent)
+                        .padding(Space.lg)
+                    }
+
+                    if !editType.fields.isEmpty {
+                        formSection(editType.label) {
+                            ForEach(Array(editType.fields.enumerated()), id: \.element.key) { index, spec in
+                                if index > 0 { Divider().padding(.leading, Space.lg) }
+                                builtinRow(spec)
                             }
-                            .labelStyle(.iconOnly).buttonStyle(.borderless)
-                        }
-                        if !payload.password.isEmpty { StrengthMeter(password: payload.password) }
-                        Button("Generate Password", systemImage: "dice") { showingGenerator = true }
-                    }
-                    Section {
-                        TextField("Website address", text: $urlText, axis: .vertical)
-                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .lineLimit(1...4)
-                    } header: { Text("Websites") } footer: { Text("One per line.") }
-                    Section {
-                        TextField("Setup key or otpauth:// link", text: $payload.totp)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled().font(.body.monospaced())
-                        if !payload.totp.isEmpty, OneTimeCode(payload.totp) == nil {
-                            Text("That isn't a valid setup key.").font(.footnote).foregroundStyle(.red)
-                        }
-                    } header: { Text("One-Time Code") } footer: {
-                        Text("Optional. VaultSpec Pass then shows the two-factor code next to the password.")
-                    }
-                }
-
-                Section("Notes") {
-                    TextField("Notes", text: $payload.notes, axis: .vertical).lineLimit(3...12)
-                }
-
-                if item == nil, editableVaults.count > 1 {
-                    Section("Vault") {
-                        Picker("Save in", selection: $vaultID) {
-                            ForEach(editableVaults) { Text($0.name).tag($0.id) }
                         }
                     }
-                }
 
-                if let error {
-                    Section { ErrorText(message: error) }
-                }
+                    if editType == .login {
+                        formSection("Websites") {
+                            ForEach(urls.indices, id: \.self) { i in
+                                if i > 0 { Divider().padding(.leading, Space.lg) }
+                                FormRow(label: "Website", text: $urls[i], keyboard: .URL)
+                            }
+                            FormAddRow(label: "Add Website") { urls.append("") }
+                        }
+                    }
 
-                if item != nil {
-                    Section {
-                        Button("Delete Item", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    ForEach(sectionNames, id: \.self) { section in
+                        formSection(section.isEmpty ? "Custom Fields" : section) {
+                            let indices = customFields.indices.filter { customFields[$0].section == section }
+                            ForEach(Array(indices.enumerated()), id: \.element) { offset, i in
+                                if offset > 0 { Divider().padding(.leading, Space.lg) }
+                                customRow(i)
+                            }
+                            Menu {
+                                ForEach(FieldKind.custom, id: \.self) { fieldKind in
+                                    Button(fieldKind.label, systemImage: fieldKind.symbol) {
+                                        customFields.append(CustomField.new(kind: fieldKind, section: section))
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: Space.md) {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(p.onAccent)
+                                        .frame(width: 28, height: 28)
+                                        .background(p.accent, in: Circle())
+                                    Text("Add Field")
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(p.text)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, Space.lg)
+                                .padding(.vertical, Space.md)
+                            }
+                        }
+                    }
+
+                    FormAddRow(label: "Add Section") {
+                        addingSection = true
+                        newSectionName = ""
+                    }
+                    .passCard(radius: Radius.medium)
+
+                    formSection("Notes") {
+                        FormRow(label: "Notes", text: $notes, multiline: true)
+                    }
+
+                    if item == nil, editableVaults.count > 1 {
+                        formSection("Vault") {
+                            Picker("Save in", selection: $vaultID) {
+                                ForEach(editableVaults) { Text($0.name).tag($0.id) }
+                            }
+                            .pickerStyle(.menu)
+                            .tint(p.accentText)
+                            .padding(Space.lg)
+                        }
+                    }
+
+                    if let error { ErrorText(message: error) }
+
+                    if item != nil {
+                        Button(role: .destructive) { confirmingDelete = true } label: {
+                            Label("Delete Item", systemImage: "trash")
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, Space.md)
+                        }
+                        .passCard(radius: Radius.medium)
+                    }
+                }
+                .padding(Space.lg)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background { Backdrop() }
+        .sheet(isPresented: $showingGenerator) {
+            GeneratorView { password in
+                if let key = generatorKey {
+                    values[key] = password
+                    showPasswordKeys.insert(key)
+                }
+            }
+        }
+        .alert("New Section", isPresented: $addingSection) {
+            TextField("Section name", text: $newSectionName)
+            Button("Cancel", role: .cancel) {}
+            Button("Add") {
+                let name = newSectionName.trimmingCharacters(in: .whitespaces)
+                guard !name.isEmpty else { return }
+                customFields.append(CustomField.new(kind: .text, section: name))
+            }
+        } message: {
+            Text("Fields you add will appear under this heading.")
+        }
+        .confirmationDialog("Delete \(displayTitle)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive, action: delete)
+        } message: {
+            Text("It's removed from every device that can see this vault.")
+        }
+        .onAppear {
+            vaultID = item?.vaultID ?? defaultVault.flatMap { id in editableVaults.first { $0.id == id }?.id }
+                ?? editableVaults.first?.id ?? ""
+        }
+        .tint(p.accentText)
+    }
+
+    private var cannotSave: Bool {
+        title.trimmingCharacters(in: .whitespaces).isEmpty
+            && urls.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+            && values.values.allSatisfy(\.isEmpty)
+            && notes.isEmpty
+    }
+
+    private var displayTitle: String {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        if !t.isEmpty { return t }
+        return ItemPayload.host(urls.first ?? "") ?? kind.label
+    }
+
+    @ViewBuilder
+    private func formSection(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        let p = PassColors.current(scheme)
+        VStack(alignment: .leading, spacing: Space.sm) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(p.muted)
+                .padding(.leading, Space.lg)
+            FormCard { content() }
+        }
+    }
+
+    @ViewBuilder
+    private func builtinRow(_ spec: FieldSpec) -> some View {
+        let binding = Binding(
+            get: { values[spec.key] ?? "" },
+            set: { values[spec.key] = $0 }
+        )
+        switch spec.kind {
+        case .concealed, .concealedMultiline:
+            FormRow(label: spec.label, text: binding, secret: true, multiline: spec.kind == .concealedMultiline, monospace: true) {
+                if spec.kind == .concealed {
+                    RoundAction(symbol: "dice", label: "Generate") {
+                        generatorKey = spec.key
+                        showingGenerator = true
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background { Backdrop() }
-            .navigationTitle(item == nil ? (kind == .login ? "New Login" : "New Secure Note") : "Edit")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if working {
-                        ProgressView()
-                    } else {
-                        Button("Save", systemImage: "checkmark", action: save)
-                            .buttonStyle(.glassProminent)
-                            .disabled(payload.title.trimmingCharacters(in: .whitespaces).isEmpty && urlText.isEmpty)
-                    }
-                }
+            if spec.kind == .concealed, !(values[spec.key] ?? "").isEmpty {
+                StrengthMeter(password: values[spec.key] ?? "")
+                    .padding(.horizontal, Space.lg)
+                    .padding(.bottom, Space.md)
             }
-            .sheet(isPresented: $showingGenerator) {
-                GeneratorView { payload.password = $0; showPassword = true }
+        case .totp:
+            FormRow(label: spec.label, text: binding, monospace: true)
+            if !(values[spec.key] ?? "").isEmpty, OneTimeCode(values[spec.key] ?? "") == nil {
+                Text("That isn't a valid setup key.")
+                    .font(.footnote).foregroundStyle(Danger)
+                    .padding(.horizontal, Space.lg)
+                    .padding(.bottom, Space.sm)
             }
-            .confirmationDialog("Delete \(payload.displayTitle)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive, action: delete)
-            } message: {
-                Text("It's removed from every device that can see this vault.")
+        case .multiline:
+            FormRow(label: spec.label, text: binding, multiline: true)
+        case .monthYear:
+            MonthYearPicker(label: spec.label, value: binding)
+                .padding(.horizontal, Space.lg)
+                .padding(.vertical, Space.md)
+        case .email:
+            FormRow(label: spec.label, text: binding, keyboard: .emailAddress)
+        case .url:
+            FormRow(label: spec.label, text: binding, keyboard: .URL)
+        case .phone:
+            FormRow(label: spec.label, text: binding, keyboard: .phonePad)
+        case .number:
+            FormRow(label: spec.label, text: binding, monospace: true, keyboard: .numberPad)
+        case .date:
+            FormRow(label: spec.label, text: binding)
+        case .text:
+            FormRow(label: spec.label, text: binding)
+        }
+    }
+
+    @ViewBuilder
+    private func customRow(_ index: Int) -> some View {
+        let kind = customFields[index].kind
+        VStack(alignment: .leading, spacing: 0) {
+            FormRow(label: "Label", text: Binding(
+                get: { customFields[index].label },
+                set: { customFields[index].label = $0 }
+            ))
+            Divider().padding(.leading, Space.lg)
+            switch kind {
+            case .concealed, .concealedMultiline:
+                FormRow(label: "Value", text: Binding(
+                    get: { customFields[index].value },
+                    set: { customFields[index].value = $0 }
+                ), secret: true, multiline: kind == .concealedMultiline, monospace: true)
+            case .monthYear:
+                MonthYearPicker(label: "Value", value: Binding(
+                    get: { customFields[index].value },
+                    set: { customFields[index].value = $0 }
+                ))
+                .padding(.horizontal, Space.lg)
+                .padding(.vertical, Space.md)
+            case .multiline:
+                FormRow(label: "Value", text: Binding(
+                    get: { customFields[index].value },
+                    set: { customFields[index].value = $0 }
+                ), multiline: true)
+            default:
+                FormRow(label: "Value", text: Binding(
+                    get: { customFields[index].value },
+                    set: { customFields[index].value = $0 }
+                ))
             }
-            .onAppear {
-                vaultID = item?.vaultID ?? defaultVault.flatMap { id in editableVaults.first { $0.id == id }?.id }
-                    ?? editableVaults.first?.id ?? ""
+            Button("Remove", role: .destructive) {
+                customFields.remove(at: index)
             }
+            .font(.caption)
+            .padding(.horizontal, Space.lg)
+            .padding(.bottom, Space.md)
         }
     }
 
     private func save() {
-        payload.urls = urlText.split(whereSeparator: \.isNewline).map(String.init)
         working = true
         error = nil
         Task {
             defer { working = false }
             do {
+                let base = item?.payload ?? ItemPayload(type: kind)
+                let payload = base.edited(
+                    title: title,
+                    values: values,
+                    urls: editType == .login ? urls : [],
+                    notes: notes,
+                    favorite: favorite,
+                    customFields: customFields
+                )
                 let saved = try await store.save(payload, existing: item, vaultID: vaultID)
                 onSaved(saved)
                 dismiss()
@@ -156,9 +374,55 @@ struct ItemEditView: View {
     }
 }
 
-/// Password generator. With `onUse`, a "Use Password" button hands the result back.
+/// Month & year stored as "YYYY-MM".
+struct MonthYearPicker: View {
+    let label: String
+    @Binding var value: String
+    @Environment(\.colorScheme) private var scheme
+
+    private var date: Binding<Date> {
+        Binding(
+            get: {
+                let parts = value.split(separator: "-")
+                if parts.count == 2, let y = Int(parts[0]), let m = Int(parts[1]) {
+                    return Calendar.current.date(from: DateComponents(year: y, month: m, day: 1)) ?? .now
+                }
+                return .now
+            },
+            set: {
+                let comps = Calendar.current.dateComponents([.year, .month], from: $0)
+                if let y = comps.year, let m = comps.month {
+                    value = String(format: "%04d-%02d", y, m)
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(label).font(.caption.weight(.semibold)).foregroundStyle(p.muted)
+            DatePicker("", selection: date, displayedComponents: [.date])
+                .labelsHidden()
+                .tint(p.accentText)
+        }
+        .onAppear {
+            if value.isEmpty {
+                let comps = Calendar.current.dateComponents([.year, .month], from: .now)
+                if let y = comps.year, let m = comps.month {
+                    value = String(format: "%04d-%02d", y, m)
+                }
+            }
+        }
+    }
+}
+
+/// Password generator as a tab or sheet picker.
 struct GeneratorView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.navClearance) private var clearance
+    var embedded = false
     var onUse: ((String) -> Void)?
     @AppStorage("generator.length") private var length = 20.0
     @AppStorage("generator.symbols") private var symbols = true
@@ -174,59 +438,101 @@ struct GeneratorView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Text(password)
-                        .font(.system(.title3, design: .monospaced).weight(.semibold))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, minHeight: 60)
-                        .multilineTextAlignment(.center)
-                        .contentTransition(.numericText())
-                    StrengthMeter(password: password)
-                    HStack {
-                        Button("Regenerate", systemImage: "arrow.clockwise", action: regenerate)
-                        Spacer()
-                        Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
-                            Clipboard.copy(password)
-                            copied = true
-                        }
-                    }
-                    .buttonStyle(.borderless)
-                } footer: {
-                    Text("\(Int(generator.entropy)) bits of entropy.")
+        let p = PassColors.current(scheme)
+        VStack(spacing: 0) {
+            HStack {
+                if !embedded || onUse != nil {
+                    RoundAction(symbol: "xmark", label: "Close", bordered: true) { dismiss() }
                 }
-                Section("Options") {
-                    LabeledContent("Length") {
-                        HStack {
-                            Slider(value: $length, in: 8...64, step: 1)
-                            Text("\(Int(length))").monospacedDigit().frame(width: 30)
-                        }
-                    }
-                    Toggle("Uppercase", isOn: $uppercase)
-                    Toggle("Numbers", isOn: $digits)
-                    Toggle("Symbols", isOn: $symbols)
-                    Toggle("Avoid look-alikes (0 O 1 l I)", isOn: $avoidAmbiguous)
+                VStack(spacing: 2) {
+                    Text("Generator").font(.title3.weight(.semibold)).foregroundStyle(p.text)
+                    Text(onUse != nil ? "Fill a field" : "Strong, unique secrets")
+                        .font(.caption).foregroundStyle(p.muted)
+                }
+                .frame(maxWidth: .infinity)
+                if !embedded || onUse != nil {
+                    Color.clear.frame(width: ControlSize.medium, height: ControlSize.medium)
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background { Backdrop() }
-            .navigationTitle("Generator")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
-                }
-                if let onUse {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Use Password", systemImage: "checkmark") { onUse(password); dismiss() }
-                            .buttonStyle(.glassProminent)
+            .padding(.horizontal, Space.lg)
+            .frame(height: 64)
+
+            ScrollView {
+                VStack(spacing: Space.lg) {
+                    VStack(spacing: Space.lg) {
+                        Text(password)
+                            .font(.system(.title3, design: .monospaced).weight(.semibold))
+                            .foregroundStyle(p.text)
+                            .multilineTextAlignment(.center)
+                            .textSelection(.enabled)
+                            .padding(.horizontal, Space.xl)
+                            .padding(.top, Space.xl)
+                            .contentTransition(.numericText())
+                        VStack(spacing: Space.sm) {
+                            StrengthMeter(password: password)
+                            Text("\(Int(generator.entropy)) bits of entropy")
+                                .font(.caption).foregroundStyle(p.muted)
+                        }
+                        .padding(.horizontal, Space.xl)
+                        HStack(spacing: Space.sm) {
+                            SecondaryButton(title: "Regenerate", symbol: "arrow.clockwise", action: regenerate)
+                            SecondaryButton(title: copied ? "Copied" : "Copy", symbol: copied ? "checkmark" : "doc.on.doc") {
+                                Clipboard.copy(password)
+                                copied = true
+                            }
+                        }
+                        .padding([.horizontal, .bottom], Space.md)
+                    }
+                    .passCard(radius: Radius.large)
+
+                    if let onUse {
+                        PrimaryButton(title: "Use This Password") {
+                            onUse(password)
+                            dismiss()
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: Space.sm) {
+                        Text("Options")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(p.muted)
+                            .padding(.leading, Space.lg)
+                        FormCard {
+                            VStack(spacing: Space.md) {
+                                HStack {
+                                    Text("Length").foregroundStyle(p.text)
+                                    Spacer()
+                                    RoundAction(symbol: "minus", label: "Shorter", bordered: true) {
+                                        length = max(8, length - 1)
+                                    }
+                                    Text("\(Int(length))")
+                                        .font(.title3.weight(.semibold).monospacedDigit())
+                                        .foregroundStyle(p.accentText)
+                                        .frame(width: 36)
+                                    RoundAction(symbol: "plus", label: "Longer", bordered: true) {
+                                        length = min(64, length + 1)
+                                    }
+                                }
+                                Slider(value: $length, in: 8...64, step: 1).tint(p.accent)
+                                Toggle("Uppercase", isOn: $uppercase).tint(p.accent)
+                                Toggle("Numbers", isOn: $digits).tint(p.accent)
+                                Toggle("Symbols", isOn: $symbols).tint(p.accent)
+                                Toggle("Avoid look-alikes (0 O 1 l I)", isOn: $avoidAmbiguous).tint(p.accent)
+                            }
+                            .padding(Space.lg)
+                            .foregroundStyle(p.text)
+                        }
                     }
                 }
+                .padding(.horizontal, Space.lg)
+                .padding(.bottom, clearance + Space.xxl)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
-            .onAppear(perform: regenerate)
-            .onChange(of: generator) { regenerate() }
         }
+        .background { if !embedded || onUse != nil { Backdrop() } }
+        .onAppear(perform: regenerate)
+        .onChange(of: generator) { regenerate() }
     }
 
     private func regenerate() {

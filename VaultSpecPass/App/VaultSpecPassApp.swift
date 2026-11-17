@@ -71,10 +71,13 @@ struct RootView: View {
 }
 
 private struct PrivacyCover: View {
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
+        let p = PassColors.current(scheme)
         ZStack {
-            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
-            LogoMark().frame(width: 72, height: 72)
+            p.background.ignoresSafeArea()
+            LogoBadge(size: 88)
         }
     }
 }
