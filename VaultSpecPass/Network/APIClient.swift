@@ -1,6 +1,7 @@
 import Foundation
 
-/// Client for the VaultSpec Pass API (FE/spec/api.md). Refreshes the access token once on 401.
+/// Client for the VaultSpec Pass API (FE/spec/api.md), plus the VaultSpec Cloud calls Pass needs
+/// (accounts live there). Refreshes the Pass access token once on 401.
 actor APIClient {
     nonisolated struct Failure: LocalizedError, Sendable {
         let status: Int
@@ -17,17 +18,19 @@ actor APIClient {
 
     // MARK: Response bodies
 
-    nonisolated struct Prelogin: Decodable, Sendable { let kdf: VSP.KdfParams; let salt: String }
-
     nonisolated struct AccountKeys: Codable, Sendable {
         let user_id: String
         let email: String
-        let kdf: VSP.KdfParams
-        let salt: String
+        var kdf: VSP.KdfParams
+        var salt: String
         let public_keys: VSP.PublicKeys
-        let account_key_password: VSP.Envelope
+        var account_key_password: VSP.Envelope
         let private_keys: VSP.Envelope
         let key_version: Int
+        /// "account": the VaultSpec account password unlocks the vault; "second_password": a separate one does.
+        var unlock_mode: String? = "account"
+
+        var usesSecondPassword: Bool { unlock_mode == "second_password" }
     }
 
     nonisolated struct Session: Decodable, Sendable {
@@ -37,6 +40,16 @@ actor APIClient {
     }
 
     nonisolated struct Tokens: Decodable, Sendable { let access_token: String; let refresh_token: String }
+
+    /// A VaultSpec Cloud sign-in (email + account password + emailed code).
+    nonisolated struct CloudTokens: Decodable, Sendable { let accessToken: String; let refreshToken: String }
+
+    /// Pass's answer to a Cloud sign-in: a session, or "setup_required" the first time this account uses Pass.
+    nonisolated struct CloudSignIn: Decodable, Sendable {
+        let status: String
+        let email: String
+        let session: Session?
+    }
 
     nonisolated struct UserKeys: Decodable, Sendable {
         let user_id: String
@@ -88,15 +101,32 @@ actor APIClient {
         #endif
     }()
 
+    /// VaultSpec Cloud, where accounts live. In debug builds: `-cloudBaseURL`, else port 8080 on the API's host.
+    nonisolated static let defaultCloudURL: URL = {
+        #if DEBUG
+        if let override = UserDefaults.standard.string(forKey: "cloudBaseURL"), let url = URL(string: override) {
+            return url
+        }
+        var parts = URLComponents(url: defaultBaseURL, resolvingAgainstBaseURL: false)!
+        parts.port = 8080
+        parts.path = ""
+        return parts.url!
+        #else
+        return URL(string: "https://api.vaultspec.in")!
+        #endif
+    }()
+
     private let baseURL: URL
+    private let cloudURL: URL
     private let urlSession: URLSession
     private var accessToken: String?
     private var refreshToken: String?
     /// Called with the new refresh token whenever it rotates, so it can be saved to the Keychain.
     private var onRefreshTokenChange: (@Sendable (String?) -> Void)?
 
-    init(baseURL: URL = APIClient.defaultBaseURL) {
+    init(baseURL: URL = APIClient.defaultBaseURL, cloudURL: URL = APIClient.defaultCloudURL) {
         self.baseURL = baseURL
+        self.cloudURL = cloudURL
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 30
         urlSession = URLSession(configuration: configuration)
@@ -124,26 +154,59 @@ actor APIClient {
         onRefreshTokenChange?(token)
     }
 
-    // MARK: Accounts
+    // MARK: VaultSpec Cloud (accounts)
 
-    func prelogin(email: String) async throws -> Prelogin {
-        try await call("POST", "/auth/prelogin", body: ["email": email])
+    func cloudRegister(email: String, password: String) async throws {
+        let _: Empty = try await cloud("POST", "/v1/auth/register", body: ["email": email, "password": password])
     }
 
-    func register(_ registration: VSP.Registration) async throws {
-        let _: Empty = try await call("POST", "/auth/register", body: registration)
+    /// Checks the account password and emails a code.
+    func cloudLogin(email: String, password: String) async throws {
+        let _: Empty = try await cloud("POST", "/v1/auth/login", body: ["email": email, "password": password])
     }
 
-    func resendCode(email: String) async throws {
-        let _: Empty = try await call("POST", "/auth/resend-code", body: ["email": email])
+    func cloudVerify(email: String, password: String, code: String) async throws -> CloudTokens {
+        try await cloud("POST", "/v1/auth/login/verify", body: ["email": email, "password": password, "code": code])
     }
 
-    func verifyEmail(email: String, code: String, device: String) async throws -> Session {
-        try await call("POST", "/auth/verify-email", body: ["email": email, "code": code, "device_name": device])
+    func cloudRefresh(_ refreshToken: String) async throws -> CloudTokens {
+        try await cloud("POST", "/v1/auth/refresh", body: ["refreshToken": refreshToken])
     }
 
-    func login(email: String, authKey: Data, device: String) async throws -> Session {
-        try await call("POST", "/auth/login", body: ["email": email, "auth_key": authKey.base64URL, "device_name": device])
+    func cloudLogout(_ refreshToken: String) async {
+        _ = try? await (cloud("POST", "/v1/auth/logout", body: ["refreshToken": refreshToken]) as Empty)
+    }
+
+    func cloudVerifyPassword(accessToken: String, password: String) async throws {
+        let _: Empty = try await cloud("POST", "/v1/account/verify-password", body: ["password": password], token: accessToken)
+    }
+
+    func cloudChangePassword(accessToken: String, current: String, new: String) async throws -> CloudTokens {
+        try await cloud("POST", "/v1/account/password", body: ["currentPassword": current, "newPassword": new], token: accessToken)
+    }
+
+    private func cloud<T: Decodable>(_ method: String, _ path: String, body: some Encodable, token: String? = nil) async throws -> T {
+        try await send(method, path, json: try json(body), token: token, base: cloudURL)
+    }
+
+    // MARK: Pass accounts
+
+    /// Exchanges a Cloud access token for a Pass session (or "setup_required").
+    func signIn(cloudToken: String, device: String) async throws -> CloudSignIn {
+        try await call("POST", "/auth/cloud", body: ["cloud_token": cloudToken, "device_name": device])
+    }
+
+    /// First use of Pass by a Cloud account: uploads the keys made on this device.
+    func setup(cloudToken: String, device: String, registration r: VSP.Registration) async throws -> Session {
+        struct Body: Encodable {
+            let cloud_token: String, device_name: String, kdf: VSP.KdfParams, salt: String, auth_key: String
+            let recovery_auth_key: String, public_keys: VSP.PublicKeys, public_keys_signature: VSP.Signature
+            let account_key_password: VSP.Envelope, account_key_recovery: VSP.Envelope, private_keys: VSP.Envelope
+        }
+        return try await call("POST", "/auth/setup", body: Body(
+            cloud_token: cloudToken, device_name: device, kdf: r.kdf, salt: r.salt, auth_key: r.auth_key,
+            recovery_auth_key: r.recovery_auth_key, public_keys: r.public_keys, public_keys_signature: r.public_keys_signature,
+            account_key_password: r.account_key_password, account_key_recovery: r.account_key_recovery, private_keys: r.private_keys))
     }
 
     func logout() async {
@@ -151,9 +214,11 @@ actor APIClient {
         clearTokens()
     }
 
-    func changePassword(currentAuthKey: Data, new: VSP.NewCredentials) async throws {
-        struct Body: Encodable { let current_auth_key: String; let new: VSP.NewCredentials }
-        let _: Empty = try await authorized("POST", "/auth/password", body: Body(current_auth_key: currentAuthKey.base64URL, new: new))
+    /// Re-seals the account key under a new unlock password; `unlockMode` says which password that is.
+    func changePassword(currentAuthKey: Data, new: VSP.NewCredentials, unlockMode: String) async throws {
+        struct Body: Encodable { let current_auth_key: String; let new: VSP.NewCredentials; let unlock_mode: String }
+        let _: Empty = try await authorized("POST", "/auth/password",
+                                            body: Body(current_auth_key: currentAuthKey.base64URL, new: new, unlock_mode: unlockMode))
     }
 
     func deleteAccount(authKey: Data) async throws {
@@ -222,8 +287,8 @@ actor APIClient {
         }
     }
 
-    private func send<T: Decodable>(_ method: String, _ path: String, json: Data?, token: String?) async throws -> T {
-        var request = URLRequest(url: URL(string: path, relativeTo: baseURL)!)
+    private func send<T: Decodable>(_ method: String, _ path: String, json: Data?, token: String?, base: URL? = nil) async throws -> T {
+        var request = URLRequest(url: URL(string: path, relativeTo: base ?? baseURL)!)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }

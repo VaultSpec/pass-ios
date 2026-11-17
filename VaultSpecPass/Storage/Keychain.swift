@@ -7,6 +7,8 @@ nonisolated enum Keychain {
     enum Item: String {
         /// Refresh token for the signed-in session.
         case refreshToken = "session.refresh-token"
+        /// VaultSpec Cloud refresh token: needed to change the account password from Settings.
+        case cloudRefreshToken = "cloud.refresh-token"
         /// accountKey, readable only after Face ID / Touch ID (quick unlock).
         case biometricAccountKey = "account.biometric-key"
     }

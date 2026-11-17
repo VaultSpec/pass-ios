@@ -4,7 +4,7 @@ The exact request and response schemas are in `openapi.json`, generated from the
 `BE/scripts/gen-openapi.py`. This page explains the flows and rules. Crypto terms (authKey,
 envelope, wrapped key, …) are defined in `protocol.md`.
 
-**Base URL:** production TBD. Locally, `http://localhost:8000` (nginx in front of the API).
+**Base URL:** production `https://pass-api.vaultspec.in`. Locally, `http://localhost:8000` (nginx in front of the API).
 
 **Errors** are always `{"error": "<code>", "message": "<text for people>"}`. Apps branch on `error`
 and may show `message`.
@@ -12,8 +12,9 @@ and may show `message`.
 | HTTP | `error` codes |
 |---|---|
 | 400 | `invalid_signature` |
-| 401 | `unauthorized` (sign in again), `invalid_credentials`, `invalid_code`, `code_expired` |
+| 401 | `unauthorized` (sign in again; on `/auth/cloud`, the Cloud token was refused), `invalid_credentials`, `invalid_code`, `code_expired` |
 | 403 | `email_not_verified`, `forbidden`, `invalid_signature` |
+| 503 | `cloud_unavailable` (couldn't reach VaultSpec Cloud; try again) |
 | 404 | `not_found` (also for vaults you can't access) |
 | 409 | `version_conflict` (header `X-Current-Version`), `exists`, `vault_keys_mismatch` |
 | 422 | `invalid_request` |
@@ -23,35 +24,53 @@ and may show `message`.
 - Access tokens last 15 minutes.
 - On a 401 `unauthorized`, call `/auth/refresh` once and retry. If that also fails, sign out locally.
 
-## Sign up
+## Accounts: VaultSpec Cloud
 
-1. Make keys on the device with `create_account` (`protocol.md` §2–5).
-2. `POST /auth/register` with
-   `{email, kdf, salt, auth_key, recovery_auth_key, public_keys, public_keys_signature, account_key_password, account_key_recovery, private_keys}`.
-   - Always returns 202 `{"status": "verification_sent"}`, even if the email is taken.
-3. The user types the 6-digit emailed code: `POST /auth/verify-email {email, code, device_name}`.
-   This returns a **session**.
-4. `POST /auth/resend-code {email}` sends another code (always 202).
+People use their VaultSpec account (the one the authenticator uses), at VaultSpec Cloud
+(`https://api.vaultspec.in/v1`, `CLOUD_BASE_URL` in the apps):
 
-Show the recovery kit (`recovery_key_to_text`) before step 2 and make the user confirm they saved it.
+| Cloud call | Does |
+|---|---|
+| `POST /auth/register {email, password}` | New account; emails a 6-digit code. Always 202. |
+| `POST /auth/login {email, password}` | Checks the password; emails a 6-digit code. No tokens. |
+| `POST /auth/login/verify {email, password, code}` | `{email, accessToken, refreshToken}`. Also confirms a new account. |
+| `POST /auth/refresh {refreshToken}` | New Cloud pair (single use). |
+| `POST /account/password {currentPassword, newPassword}` | Changes the account password; signs out other Cloud sessions; returns a new pair. |
+| `POST /account/verify-password {password}` | 204 if it's the account password (no code sent). |
+
+Cloud errors look the same (`{error, message}`): `invalid_credentials`, `invalid_code`, `code_expired`,
+`too_many_codes`, `invalid_request`.
 
 ## Sign in
 
-1. `POST /auth/prelogin {email}` → `{kdf, salt}`. Unknown emails get a stable fake salt, so continue
-   normally.
-2. On the device: masterKey → authKey.
-3. `POST /auth/login {email, auth_key, device_name}` → **session**.
-   - 401 `invalid_credentials`: wrong email or password; the two look identical.
-   - 403 `email_not_verified`: a new code was sent; go to the code screen.
-4. Unlock: encKey opens `account.account_key_password` → accountKey, which opens
-   `account.private_keys`.
+1. Cloud: `/auth/login`, then `/auth/login/verify` with the emailed code → Cloud tokens.
+   Keep the Cloud refresh token in the Keychain / Keystore (needed to change the account password).
+2. Pass: `POST /auth/cloud {cloud_token, device_name}` →
+   - `{"status": "signed_in", "email", "session": {…}}`, or
+   - `{"status": "setup_required", "email"}`: first use of Pass, see **Set up**.
+3. Unlock with the password `session.account.unlock_mode` names:
+   - `account`: the account password just typed (no second prompt).
+   - `second_password`: ask for the second password.
 
-A **session** is `{access_token, refresh_token, expires_in, account: {user_id, email, kdf, salt, public_keys, account_key_password, private_keys, key_version}}`.
+   masterKey from that password with `account.kdf` and `account.salt` → encKey opens
+   `account.account_key_password` → accountKey, which opens `account.private_keys`.
+   If the account password doesn't open it (it was reset by email), say so and offer the
+   recovery key.
+
+A **session** is `{access_token, refresh_token, expires_in, account: {user_id, email, kdf, salt, public_keys, account_key_password, private_keys, key_version, unlock_mode}}`.
+
+## Set up (first use of Pass)
+
+1. Make keys on the device with `create_account(account password)` (`protocol.md` §2–5).
+2. Show the recovery kit (`recovery_key_to_text`) and make the user confirm they saved it.
+3. `POST /auth/setup` with
+   `{cloud_token, device_name, kdf, salt, auth_key, recovery_auth_key, public_keys, public_keys_signature, account_key_password, account_key_recovery, private_keys}`
+   → **session**. 409 `exists` if Pass is already set up for this account.
 
 **Storage:**
-- Keep the refresh token and accountKey in the Keychain / Keystore. They can sit behind biometrics
-  for quick unlock.
-- Never store the password, masterKey or encKey.
+- Keep the Pass refresh token, the Cloud refresh token and accountKey in the Keychain / Keystore.
+  They can sit behind biometrics for quick unlock.
+- Never store a password, masterKey or encKey.
 
 ## Session management
 
@@ -64,16 +83,30 @@ A **session** is `{access_token, refresh_token, expires_in, account: {user_id, e
 
 ## Password, recovery, deletion
 
-- **Change password:** `POST /auth/password {current_auth_key, new: {kdf, salt, auth_key, account_key_password}}`.
-  - `new.account_key_password` is the **same** accountKey sealed with the new encKey.
-  - Other devices are signed out. Vault data is untouched.
+Every unlock password change goes through `POST /auth/password {current_auth_key, unlock_mode, new: {kdf, salt, auth_key, account_key_password}}`.
+`new.account_key_password` is the **same** accountKey sealed with the new encKey. Other Pass devices are
+signed out. Vault data is untouched.
+
+- **Change account password** (Settings → Account password):
+  1. Cloud `POST /account/password {currentPassword, newPassword}` (refresh the Cloud token first).
+  2. If `unlock_mode` is `account`: Pass `/auth/password` with `unlock_mode: "account"`, sealed with
+     the new account password. `current_auth_key` comes from the old one.
+- **Add a second password** (Settings → Extra security): `/auth/password` with
+  `unlock_mode: "second_password"`, sealed with the second password; `current_auth_key` from the
+  account password.
+- **Change the second password:** the same, with `current_auth_key` from the old second password.
+- **Remove the second password:** first Cloud `/account/verify-password` with the account password
+  (so the vault is never sealed with a mistyped one), then `unlock_mode: "account"`, sealed with the
+  account password; `current_auth_key` from the second password.
 - **Recover with the recovery key:**
   1. `POST /auth/recover/start {email, recovery_auth_key}` → `{account_key_recovery}` and an emailed
      code.
   2. Open it with the recovery key to get accountKey.
   3. `POST /auth/recover/finish {email, recovery_auth_key, code, new: {…}, device_name}` →
      **session**. Every other device is signed out.
-- **Delete account:** `DELETE /auth/account {auth_key}`.
+- Recovery (below) is for the web app's "Recover account", later. The apps don't call it yet.
+- **Delete account:** `DELETE /auth/account {auth_key}` (from the current unlock password). Deletes
+  the Pass account only; the VaultSpec account stays.
   - Erases the account and the items of every vault it owns.
   - Other members see those vaults as deleted on their next sync.
 

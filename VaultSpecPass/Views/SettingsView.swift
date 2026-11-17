@@ -8,6 +8,7 @@ struct SettingsView: View {
     var embedded = false
     @AppStorage(AutoLock.key) private var autoLock = AutoLock.default
     @State private var showingPassword = false
+    @State private var showingExtraSecurity = false
     @State private var showingDelete = false
     @State private var confirmingSignOut = false
     @State private var error: String?
@@ -77,7 +78,10 @@ struct SettingsView: View {
                         }
                         .padding(Space.lg)
                         Divider().overlay(p.outline)
-                        settingsAction("Change Password", symbol: "key") { showingPassword = true }
+                        settingsAction("Account Password", symbol: "key") { showingPassword = true }
+                        Divider().overlay(p.outline)
+                        settingsAction("Extra Security", symbol: "lock.shield",
+                                       detail: store.usesSecondPassword ? "On" : "Off") { showingExtraSecurity = true }
                         Divider().overlay(p.outline)
                         settingsAction("Lock Now", symbol: "lock") {
                             if !embedded { dismiss() }
@@ -138,7 +142,7 @@ struct SettingsView: View {
                         } label: {
                             HStack(spacing: Space.md) {
                                 settingsIcon("person.crop.circle.badge.xmark", tint: Danger)
-                                Text("Delete Account").foregroundStyle(Danger)
+                                Text("Delete Pass Data").foregroundStyle(Danger)
                                 Spacer()
                             }
                             .padding(Space.lg)
@@ -158,6 +162,7 @@ struct SettingsView: View {
         }
         .background { if !embedded { Backdrop() } }
         .sheet(isPresented: $showingPassword) { ChangePasswordView() }
+        .sheet(isPresented: $showingExtraSecurity) { ExtraSecurityView() }
         .sheet(isPresented: $showingDelete) { DeleteAccountView() }
         .confirmationDialog("Sign out of VaultSpec Pass?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("Sign Out", role: .destructive) {
@@ -192,13 +197,14 @@ struct SettingsView: View {
             .background(p.raised, in: Circle())
     }
 
-    private func settingsAction(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+    private func settingsAction(_ title: String, symbol: String, detail: String? = nil, action: @escaping () -> Void) -> some View {
         let p = PassColors.current(scheme)
         return Button(action: action) {
             HStack(spacing: Space.md) {
                 settingsIcon(symbol)
                 Text(title).foregroundStyle(p.text)
                 Spacer()
+                if let detail { Text(detail).font(.callout).foregroundStyle(p.muted) }
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(p.muted)
             }
             .padding(Space.lg)
@@ -296,16 +302,18 @@ private struct ChangePasswordView: View {
     @State private var error: String?
 
     var body: some View {
-        FormPage(title: "Change Password", onClose: { dismiss() }) {
+        FormPage(title: "Account Password", onClose: { dismiss() }) {
             FormCard {
-                FormRow(label: "Current password", text: $current, secret: true)
+                FormRow(label: "Current account password", text: $current, secret: true)
                 Divider().padding(.leading, Space.lg)
-                FormRow(label: "New password", text: $new, secret: true)
+                FormRow(label: "New account password", text: $new, secret: true)
                 Divider().padding(.leading, Space.lg)
                 FormRow(label: "Confirm new password", text: $confirmation, secret: true)
             }
             StrengthMeter(password: new)
-            Text("Your vault isn't re-encrypted; only the key that opens it changes. Other devices are signed out.")
+            Text(store.usesSecondPassword
+                 ? "The password of your VaultSpec account, also used by VaultSpec Authenticator. Your vault keeps unlocking with your second password. Other devices are signed out."
+                 : "The password of your VaultSpec account, also used by VaultSpec Authenticator. It unlocks your vault too, so the vault is re-sealed with the new one (not re-encrypted). Other devices are signed out.")
                 .font(.footnote)
                 .foregroundStyle(PassColors.current(scheme).muted)
             if let error { ErrorText(message: error) }
@@ -315,12 +323,87 @@ private struct ChangePasswordView: View {
                 Task {
                     defer { working = false }
                     do {
-                        try await store.changePassword(current: current, new: new, confirmation: confirmation)
+                        try await store.changeAccountPassword(current: current, new: new, confirmation: confirmation)
                         dismiss()
                     } catch { self.error = error.localizedDescription }
                 }
             }
         }
+    }
+}
+
+/// Extra security: a second password that alone unlocks the vault.
+private struct ExtraSecurityView: View {
+    enum Mode: Hashable { case add, change, remove }
+
+    @Environment(PassStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State private var mode: Mode = .add
+    @State private var first = ""
+    @State private var new = ""
+    @State private var confirmation = ""
+    @State private var working = false
+    @State private var error: String?
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        FormPage(title: "Extra Security", onClose: { dismiss() }) {
+            Text("With a second password, your account password signs you in but can't open your vault. Even someone with your account password, or VaultSpec's servers, can't read it. If you forget the second password, only your recovery key gets you back in.")
+                .font(.footnote).foregroundStyle(p.muted)
+            if store.usesSecondPassword {
+                Picker("Action", selection: $mode) {
+                    Text("Change").tag(Mode.change)
+                    Text("Turn Off").tag(Mode.remove)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: mode) { first = ""; new = ""; confirmation = ""; error = nil }
+            }
+            FormCard {
+                switch mode {
+                case .add:
+                    FormRow(label: "Account password", text: $first, secret: true)
+                    Divider().padding(.leading, Space.lg)
+                    FormRow(label: "Second password", text: $new, secret: true)
+                    Divider().padding(.leading, Space.lg)
+                    FormRow(label: "Confirm second password", text: $confirmation, secret: true)
+                case .change:
+                    FormRow(label: "Current second password", text: $first, secret: true)
+                    Divider().padding(.leading, Space.lg)
+                    FormRow(label: "New second password", text: $new, secret: true)
+                    Divider().padding(.leading, Space.lg)
+                    FormRow(label: "Confirm new second password", text: $confirmation, secret: true)
+                case .remove:
+                    FormRow(label: "Second password", text: $first, secret: true)
+                    Divider().padding(.leading, Space.lg)
+                    FormRow(label: "Account password", text: $new, secret: true)
+                }
+            }
+            if mode == .remove {
+                Text("Your account password will unlock your vault again.").font(.footnote).foregroundStyle(p.muted)
+            } else {
+                StrengthMeter(password: new)
+            }
+            if let error { ErrorText(message: error) }
+            PrimaryButton(title: mode == .add ? "Turn On" : mode == .change ? "Save" : "Turn Off", working: working,
+                          enabled: !first.isEmpty && !new.isEmpty, color: mode == .remove ? Danger : nil) {
+                working = true
+                error = nil
+                Task {
+                    defer { working = false }
+                    do {
+                        switch mode {
+                        case .add: try await store.addSecondPassword(accountPassword: first, new: new, confirmation: confirmation)
+                        case .change: try await store.changeSecondPassword(current: first, new: new, confirmation: confirmation)
+                        case .remove: try await store.removeSecondPassword(secondPassword: first, accountPassword: new)
+                        }
+                        dismiss()
+                    } catch { self.error = error.localizedDescription }
+                }
+            }
+            Text("Other devices are signed out.").font(.caption).foregroundStyle(p.muted)
+        }
+        .onAppear { mode = store.usesSecondPassword ? .change : .add }
     }
 }
 
@@ -333,15 +416,15 @@ private struct DeleteAccountView: View {
     @State private var error: String?
 
     var body: some View {
-        FormPage(title: "Delete Account", onClose: { dismiss() }) {
+        FormPage(title: "Delete Pass Data", onClose: { dismiss() }) {
             FormCard {
-                FormRow(label: "Password", text: $password, secret: true)
+                FormRow(label: store.usesSecondPassword ? "Second password" : "Account password", text: $password, secret: true)
             }
-            Text("Deletes your account, every vault you own and everything in them. This can't be undone.")
+            Text("Deletes your Pass vaults and everything in them. Your VaultSpec account and Authenticator backups stay. This can't be undone.")
                 .font(.footnote)
                 .foregroundStyle(PassColors.current(scheme).muted)
             if let error { ErrorText(message: error) }
-            PrimaryButton(title: "Delete Account", working: working, enabled: !password.isEmpty, color: Danger) {
+            PrimaryButton(title: "Delete Pass Data", working: working, enabled: !password.isEmpty, color: Danger) {
                 working = true
                 error = nil
                 Task {

@@ -20,9 +20,9 @@ struct WelcomeView: View {
 
                     VStack(spacing: 14) {
                         NavigationLink {
-                            SignUpView()
+                            SignInView()
                         } label: {
-                            Text("Create Account")
+                            Text("Sign In")
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(p.onAccent)
                                 .frame(maxWidth: .infinity)
@@ -32,9 +32,9 @@ struct WelcomeView: View {
                         .buttonStyle(.plain)
 
                         NavigationLink {
-                            SignInView()
+                            SignUpView()
                         } label: {
-                            Text("Sign In")
+                            Text("Create Account")
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(p.text)
                                 .frame(maxWidth: .infinity)
@@ -42,6 +42,9 @@ struct WelcomeView: View {
                                 .passPill()
                         }
                         .buttonStyle(.plain)
+
+                        Text("Use your VaultSpec account, the same one as VaultSpec Authenticator.")
+                            .font(.footnote).foregroundStyle(p.muted).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -69,7 +72,7 @@ struct SignUpView: View {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
                     Text("Create Your Account").font(.title.weight(.bold)).foregroundStyle(p.text)
-                    Text("Your password encrypts your vault on this device. VaultSpec never sees it and can't reset it.")
+                    Text("One VaultSpec account for Pass and Authenticator. Its password also unlocks your vault, which is encrypted on this device.")
                         .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -88,7 +91,7 @@ struct SignUpView: View {
                 Text("At least \(PassStore.minimumPasswordLength) characters. A few unrelated words make a strong, memorable password.")
                     .font(.footnote).foregroundStyle(p.muted).frame(maxWidth: .infinity, alignment: .leading)
                 ErrorText(message: error)
-                PrimaryButton(title: "Continue", working: working, workingTitle: "Creating your keys…", action: submit)
+                PrimaryButton(title: "Continue", working: working, workingTitle: "Creating your account…", action: submit)
                     .disabled(email.isEmpty || password.isEmpty)
             }
             .padding(24)
@@ -106,7 +109,7 @@ struct SignUpView: View {
         error = nil
         Task {
             defer { working = false }
-            do { try await store.beginSignUp(email: email, password: password, confirmation: confirmation) }
+            do { try await store.signUp(email: email, password: password, confirmation: confirmation) }
             catch { self.error = error.localizedDescription }
         }
     }
@@ -129,7 +132,7 @@ struct RecoveryKitView: View {
                 VStack(spacing: 10) {
                     Image(systemName: "lifepreserver").font(.system(size: 44, weight: .medium)).foregroundStyle(p.accentText)
                     Text("Save Your Recovery Key").font(.title.weight(.bold)).foregroundStyle(p.text)
-                    Text("If you forget your password, this key and access to \(store.email) are the only way back in. VaultSpec can't recover your vault for you.")
+                    Text("Your vault is encrypted with your password. If it's ever reset and you've forgotten the old one, this key is the only way back in. VaultSpec can't recover your vault for you.")
                         .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -170,7 +173,7 @@ struct RecoveryKitView: View {
                     .padding(16)
                     .passCard(radius: Radius.medium)
                 ErrorText(message: error)
-                PrimaryButton(title: "Create Account", working: working) {
+                PrimaryButton(title: "Set Up Pass", working: working) {
                     working = true
                     error = nil
                     Task {
@@ -273,17 +276,20 @@ struct SignInView: View {
                 VStack(spacing: 10) {
                     LogoBadge(size: 64)
                     Text("Sign In").font(.title.weight(.bold)).foregroundStyle(p.text)
+                    Text("Use your VaultSpec account, the same one as VaultSpec Authenticator. We'll email you a code.")
+                        .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(spacing: 12) {
                     PassField(title: "Email", text: $email, content: .username, keyboard: .emailAddress, symbol: "envelope",
                               focus: $focus, field: .email)
                         .submitLabel(.next).onSubmit { focus = .password }
-                    PassField(title: "Password", text: $password, secure: true, content: .password, symbol: "key",
+                    PassField(title: "Account password", text: $password, secure: true, content: .password, symbol: "key",
                               focus: $focus, field: .password)
                         .submitLabel(.go).onSubmit(submit)
                 }
                 ErrorText(message: error)
-                PrimaryButton(title: "Sign In", working: working, workingTitle: "Unlocking…", action: submit)
+                PrimaryButton(title: "Continue", working: working, workingTitle: "Checking…", action: submit)
                     .disabled(email.isEmpty || password.isEmpty)
             }
             .padding(24)
@@ -330,8 +336,8 @@ struct LockView: View {
 
                 VStack(spacing: 16) {
                     HStack(spacing: 12) {
-                        PassField(title: "Password", text: $password, secure: true, content: .password, symbol: "lock.fill",
-                                  focus: $focus, field: .password)
+                        PassField(title: store.usesSecondPassword ? "Second password" : "Account password", text: $password,
+                                  secure: true, content: .password, symbol: "lock.fill", focus: $focus, field: .password)
                             .submitLabel(.go)
                             .onSubmit(unlock)
                             .phaseAnimator([0, 1, 0], trigger: attempts) { content, phase in
@@ -386,6 +392,58 @@ struct LockView: View {
     private func unlockWithBiometrics() {
         Task {
             do { try await store.unlockWithBiometrics() } catch { focus = .password }
+        }
+    }
+}
+
+/// After signing in: the second password, or the account password from before a reset.
+struct UnlockPasswordView: View {
+    @Environment(PassStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
+    let previous: Bool
+    @State private var password = ""
+    @State private var working = false
+    @State private var error: String?
+    @FocusState private var focus: FormField?
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        CenteredScroll {
+            VStack(spacing: 22) {
+                VStack(spacing: 10) {
+                    Image(systemName: previous ? "key.horizontal" : "lock.shield")
+                        .font(.system(size: 44, weight: .medium)).foregroundStyle(p.accentText)
+                    Text(previous ? "Enter Your Previous Password" : "Enter Your Second Password")
+                        .font(.title.weight(.bold)).foregroundStyle(p.text).multilineTextAlignment(.center)
+                    Text(previous
+                         ? "Your account password was changed by email, but your vault is still sealed with the old one. Enter it once and Pass will switch to your new password."
+                         : "Extra security is on: a second password, separate from your account password, unlocks your vault.")
+                        .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                PassField(title: previous ? "Previous account password" : "Second password", text: $password, secure: true,
+                          content: .password, symbol: "lock.fill", focus: $focus, field: .password)
+                    .submitLabel(.go).onSubmit(submit)
+                ErrorText(message: error)
+                PrimaryButton(title: "Unlock", working: working, workingTitle: "Unlocking…", action: submit)
+                    .disabled(password.isEmpty)
+                Button("Cancel", role: .cancel) { store.cancelSignUp() }.buttonStyle(.plain).foregroundStyle(p.muted)
+            }
+            .padding(24)
+            .frame(maxWidth: 480)
+        }
+        .background { Backdrop() }
+        .onAppear { focus = .password }
+    }
+
+    private func submit() {
+        guard !password.isEmpty, !working else { return }
+        working = true
+        error = nil
+        Task {
+            defer { working = false }
+            do { try await store.unlockSignedIn(password: password) }
+            catch { self.error = error.localizedDescription; password = "" }
         }
     }
 }

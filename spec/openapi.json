@@ -5,19 +5,19 @@
     "version": "2.0.0"
   },
   "paths": {
-    "/auth/prelogin": {
+    "/auth/cloud": {
       "post": {
         "tags": [
           "auth"
         ],
-        "summary": "Prelogin",
-        "description": "KDF parameters and salt for an email. Unknown emails get a stable fake salt, so this can't enumerate.",
-        "operationId": "prelogin_auth_prelogin_post",
+        "summary": "Cloud Sign In",
+        "description": "Turns a Cloud access token (email + account password + emailed code, done at Cloud) into a Pass\nsession. A Cloud account that hasn't used Pass yet gets `setup_required` and calls /auth/setup.",
+        "operationId": "cloud_sign_in_auth_cloud_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PreloginRequest"
+                "$ref": "#/components/schemas/CloudSignInRequest"
               }
             }
           },
@@ -29,7 +29,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PreloginResponse"
+                  "$ref": "#/components/schemas/CloudSignInResponse"
                 }
               }
             }
@@ -47,147 +47,19 @@
         }
       }
     },
-    "/auth/register": {
+    "/auth/setup": {
       "post": {
         "tags": [
           "auth"
         ],
-        "summary": "Register",
-        "description": "Creates the account and emails a code. The response is the same whether or not the email is\ntaken. A verified account is never changed; an unverified one is replaced (it holds no data yet).",
-        "operationId": "register_auth_register_post",
+        "summary": "Setup",
+        "description": "Creates the Pass account of a Cloud account, from keys made on the device. Once only.",
+        "operationId": "setup_auth_setup_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RegisterRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Register Auth Register Post"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/auth/resend-code": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Resend Code",
-        "operationId": "resend_code_auth_resend_code_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResendCodeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Resend Code Auth Resend Code Post"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/auth/verify-email": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Verify Email",
-        "description": "Confirms the address with the emailed code and signs the new account in.",
-        "operationId": "verify_email_auth_verify_email_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VerifyEmailRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/auth/login": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Login",
-        "operationId": "login_auth_login_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LoginRequest"
+                "$ref": "#/components/schemas/SetupRequest"
               }
             }
           },
@@ -356,7 +228,7 @@
           "auth"
         ],
         "summary": "Change Password",
-        "description": "Re-seals the password slot of accountKey. Other devices are signed out.",
+        "description": "Re-seals the password slot of accountKey: after the Cloud account password changed, or to add,\nchange or remove a second password. Other devices are signed out.",
         "operationId": "change_password_auth_password_post",
         "requestBody": {
           "content": {
@@ -1251,6 +1123,14 @@
           "key_version": {
             "type": "integer",
             "title": "Key Version"
+          },
+          "unlock_mode": {
+            "type": "string",
+            "enum": [
+              "account",
+              "second_password"
+            ],
+            "title": "Unlock Mode"
           }
         },
         "type": "object",
@@ -1262,7 +1142,8 @@
           "public_keys",
           "account_key_password",
           "private_keys",
-          "key_version"
+          "key_version",
+          "unlock_mode"
         ],
         "title": "AccountKeys",
         "description": "Everything a signed-in client needs to unlock: see protocol.unlock_account."
@@ -1306,6 +1187,15 @@
           },
           "new": {
             "$ref": "#/components/schemas/Credentials"
+          },
+          "unlock_mode": {
+            "type": "string",
+            "enum": [
+              "account",
+              "second_password"
+            ],
+            "title": "Unlock Mode",
+            "default": "account"
           }
         },
         "additionalProperties": false,
@@ -1314,7 +1204,70 @@
           "current_auth_key",
           "new"
         ],
-        "title": "ChangePasswordRequest"
+        "title": "ChangePasswordRequest",
+        "description": "Re-seals accountKey under a new unlock password: the new Cloud account password\n(unlock_mode \"account\") or a second password (\"second_password\")."
+      },
+      "CloudSignInRequest": {
+        "properties": {
+          "cloud_token": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 20,
+            "title": "Cloud Token"
+          },
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cloud_token"
+        ],
+        "title": "CloudSignInRequest",
+        "description": "A VaultSpec Cloud access token, from Cloud's email + password + code sign-in."
+      },
+      "CloudSignInResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "signed_in",
+              "setup_required"
+            ],
+            "title": "Status"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "email"
+        ],
+        "title": "CloudSignInResponse",
+        "description": "`signed_in` with a session, or `setup_required` when this Cloud account hasn't used Pass yet."
       },
       "CreateVaultRequest": {
         "properties": {
@@ -1517,40 +1470,6 @@
         ],
         "title": "Kdf"
       },
-      "LoginRequest": {
-        "properties": {
-          "email": {
-            "type": "string",
-            "format": "email",
-            "title": "Email"
-          },
-          "auth_key": {
-            "type": "string",
-            "maxLength": 8192,
-            "pattern": "^[A-Za-z0-9_-]*$",
-            "title": "Auth Key"
-          },
-          "device_name": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 80
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Device Name"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "email",
-          "auth_key"
-        ],
-        "title": "LoginRequest"
-      },
       "LookupRequest": {
         "properties": {
           "email": {
@@ -1599,40 +1518,6 @@
           "added_by"
         ],
         "title": "MemberOut"
-      },
-      "PreloginRequest": {
-        "properties": {
-          "email": {
-            "type": "string",
-            "format": "email",
-            "title": "Email"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "email"
-        ],
-        "title": "PreloginRequest"
-      },
-      "PreloginResponse": {
-        "properties": {
-          "kdf": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Kdf"
-          },
-          "salt": {
-            "type": "string",
-            "title": "Salt"
-          }
-        },
-        "type": "object",
-        "required": [
-          "kdf",
-          "salt"
-        ],
-        "title": "PreloginResponse"
       },
       "PublicKeys": {
         "properties": {
@@ -1710,6 +1595,15 @@
           "new": {
             "$ref": "#/components/schemas/Credentials"
           },
+          "unlock_mode": {
+            "type": "string",
+            "enum": [
+              "account",
+              "second_password"
+            ],
+            "title": "Unlock Mode",
+            "default": "account"
+          },
           "device_name": {
             "anyOf": [
               {
@@ -1785,81 +1679,6 @@
         ],
         "title": "RefreshRequest"
       },
-      "RegisterRequest": {
-        "properties": {
-          "kdf": {
-            "$ref": "#/components/schemas/Kdf"
-          },
-          "salt": {
-            "type": "string",
-            "maxLength": 8192,
-            "pattern": "^[A-Za-z0-9_-]*$",
-            "title": "Salt"
-          },
-          "auth_key": {
-            "type": "string",
-            "maxLength": 8192,
-            "pattern": "^[A-Za-z0-9_-]*$",
-            "title": "Auth Key"
-          },
-          "account_key_password": {
-            "$ref": "#/components/schemas/Envelope"
-          },
-          "email": {
-            "type": "string",
-            "format": "email",
-            "title": "Email"
-          },
-          "recovery_auth_key": {
-            "type": "string",
-            "maxLength": 8192,
-            "pattern": "^[A-Za-z0-9_-]*$",
-            "title": "Recovery Auth Key"
-          },
-          "public_keys": {
-            "$ref": "#/components/schemas/PublicKeys"
-          },
-          "public_keys_signature": {
-            "$ref": "#/components/schemas/Signature"
-          },
-          "account_key_recovery": {
-            "$ref": "#/components/schemas/Envelope"
-          },
-          "private_keys": {
-            "$ref": "#/components/schemas/Envelope"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "kdf",
-          "salt",
-          "auth_key",
-          "account_key_password",
-          "email",
-          "recovery_auth_key",
-          "public_keys",
-          "public_keys_signature",
-          "account_key_recovery",
-          "private_keys"
-        ],
-        "title": "RegisterRequest"
-      },
-      "ResendCodeRequest": {
-        "properties": {
-          "email": {
-            "type": "string",
-            "format": "email",
-            "title": "Email"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "email"
-        ],
-        "title": "ResendCodeRequest"
-      },
       "RotateKeysRequest": {
         "properties": {
           "public_keys": {
@@ -1922,6 +1741,80 @@
           "account"
         ],
         "title": "SessionResponse"
+      },
+      "SetupRequest": {
+        "properties": {
+          "kdf": {
+            "$ref": "#/components/schemas/Kdf"
+          },
+          "salt": {
+            "type": "string",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Salt"
+          },
+          "auth_key": {
+            "type": "string",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Auth Key"
+          },
+          "account_key_password": {
+            "$ref": "#/components/schemas/Envelope"
+          },
+          "cloud_token": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 20,
+            "title": "Cloud Token"
+          },
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Name"
+          },
+          "recovery_auth_key": {
+            "type": "string",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Recovery Auth Key"
+          },
+          "public_keys": {
+            "$ref": "#/components/schemas/PublicKeys"
+          },
+          "public_keys_signature": {
+            "$ref": "#/components/schemas/Signature"
+          },
+          "account_key_recovery": {
+            "$ref": "#/components/schemas/Envelope"
+          },
+          "private_keys": {
+            "$ref": "#/components/schemas/Envelope"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kdf",
+          "salt",
+          "auth_key",
+          "account_key_password",
+          "cloud_token",
+          "recovery_auth_key",
+          "public_keys",
+          "public_keys_signature",
+          "account_key_recovery",
+          "private_keys"
+        ],
+        "title": "SetupRequest",
+        "description": "First use of Pass by a Cloud account: the keys made on the device (protocol.create_account)."
       },
       "Signature": {
         "properties": {
@@ -2175,39 +2068,6 @@
           "deleted"
         ],
         "title": "VaultOut"
-      },
-      "VerifyEmailRequest": {
-        "properties": {
-          "email": {
-            "type": "string",
-            "format": "email",
-            "title": "Email"
-          },
-          "code": {
-            "type": "string",
-            "pattern": "^\\d{6}$",
-            "title": "Code"
-          },
-          "device_name": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 80
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Device Name"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "email",
-          "code"
-        ],
-        "title": "VerifyEmailRequest"
       },
       "WrappedKey": {
         "properties": {

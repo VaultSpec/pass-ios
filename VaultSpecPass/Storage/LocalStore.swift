@@ -64,6 +64,7 @@ nonisolated enum LocalStore {
     static func eraseAll() {
         try? FileManager.default.removeItem(at: directory)
         Keychain.delete(.refreshToken)
+        Keychain.delete(.cloudRefreshToken)
         Keychain.delete(.biometricAccountKey)
     }
 }
