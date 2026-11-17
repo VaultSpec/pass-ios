@@ -94,6 +94,29 @@ nonisolated enum VSP {
         static func vaultKey(vault: String, user: String) -> String { "vsp:v1:vault-key:\(vault):\(user)" }
         static func vault(_ id: String) -> String { "vsp:v1:vault:\(id)" }
         static func item(vault: String, item: String) -> String { "vsp:v1:item:\(vault):\(item)" }
+        static func attachment(_ id: String) -> String { "vsp:v1:attachment:\(id)" }
+    }
+
+    // MARK: Attachments (protocol §6): 0x01 ‖ nonce ‖ AES-256-GCM(fileKey, bytes, "vsp:v1:attachment:<id>")
+
+    static let attachmentOverhead = 1 + 12 + 16
+    static let attachmentMaxBytes = 25 * 1024 * 1024
+
+    static func encryptAttachment(_ fileKey: Data, _ data: Data, id: String, nonce: Data? = nil) throws -> Data {
+        let nonce = try AES.GCM.Nonce(data: nonce ?? Data.random(12))
+        let box = try AES.GCM.seal(data, using: SymmetricKey(data: fileKey), nonce: nonce, authenticating: Data(AAD.attachment(id).utf8))
+        return Data([1]) + Data(nonce) + box.ciphertext + box.tag
+    }
+
+    static func decryptAttachment(_ fileKey: Data, _ blob: Data, id: String) throws -> Data {
+        let bytes = Data(blob)
+        guard bytes.count >= attachmentOverhead, bytes.first == 1 else { throw Failure.unsupported }
+        guard let nonce = try? AES.GCM.Nonce(data: bytes.subdata(in: 1..<13)),
+              let box = try? AES.GCM.SealedBox(nonce: nonce, ciphertext: bytes.subdata(in: 13..<(bytes.count - 16)),
+                                               tag: bytes.suffix(16)),
+              let plain = try? AES.GCM.open(box, using: SymmetricKey(data: fileKey), authenticating: Data(AAD.attachment(id).utf8))
+        else { throw Failure.decryption }
+        return plain
     }
 
     // MARK: User keys

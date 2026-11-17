@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var showingPassword = false
     @State private var showingExtraSecurity = false
     @State private var showingDelete = false
+    @State private var showingVaults = false
     @State private var confirmingSignOut = false
     @State private var error: String?
 
@@ -50,6 +51,11 @@ struct SettingsView: View {
                     }
                     .padding(Space.lg)
                     .passCard(radius: Radius.large)
+
+                    settingsGroup("Vaults") {
+                        settingsAction("Vaults & File Storage", symbol: "square.stack.3d.up",
+                                       detail: "\(store.vaults.count)") { showingVaults = true }
+                    }
 
                     settingsGroup("Security") {
                         if let biometry = store.biometryName {
@@ -163,6 +169,7 @@ struct SettingsView: View {
         .background { if !embedded { Backdrop() } }
         .sheet(isPresented: $showingPassword) { ChangePasswordView() }
         .sheet(isPresented: $showingExtraSecurity) { ExtraSecurityView() }
+        .sheet(isPresented: $showingVaults) { VaultsView() }
         .sheet(isPresented: $showingDelete) { DeleteAccountView() }
         .confirmationDialog("Sign out of VaultSpec Pass?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("Sign Out", role: .destructive) {

@@ -246,10 +246,11 @@ struct VaultSidebar: View {
     @Binding var tab: VaultTab
     @Binding var filter: VaultFilter
     let onNew: () -> Void
+    var onManageVaults: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
 
     private var typesWithItems: [ItemType] {
-        ItemType.creatable.filter { t in store.items.contains { $0.payload.type == t } }
+        ItemType.creatable.filter { t in store.visibleItems.contains { $0.payload.type == t } }
     }
 
     var body: some View {
@@ -281,6 +282,32 @@ struct VaultSidebar: View {
                         }
                     }
 
+                    HStack {
+                        Text("Vaults")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(p.muted)
+                        Spacer()
+                        Button("Manage", action: onManageVaults)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(p.text)
+                    }
+                    .padding(.leading, Space.lg)
+                    .padding(.trailing, Space.sm)
+                    .padding(.top, Space.xl)
+                    .padding(.bottom, Space.sm)
+                    SidebarItem(label: "All Vaults", symbol: "square.grid.2x2", count: store.items.count,
+                                selected: tab == .vault && store.selectedVaultID == nil) {
+                        tab = .vault
+                        store.selectVault(nil)
+                    }
+                    ForEach(store.vaults) { v in
+                        SidebarItem(label: v.name, symbol: VaultIcon.symbol(v.icon), count: store.items.filter { $0.vaultID == v.id }.count,
+                                    selected: tab == .vault && store.selectedVaultID == v.id) {
+                            tab = .vault
+                            store.selectVault(v.id)
+                        }
+                    }
+
                     Text("Categories")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(p.muted)
@@ -289,7 +316,7 @@ struct VaultSidebar: View {
                         .padding(.top, Space.xl)
                         .padding(.bottom, Space.sm)
 
-                    let fav = store.items.filter(\.payload.favorite).count
+                    let fav = store.visibleItems.filter(\.payload.favorite).count
                     if fav > 0 {
                         SidebarItem(label: "Favorites", symbol: "star.fill", count: fav,
                                     selected: tab == .vault && filter == .favorites, tint: Favorite) {
@@ -298,7 +325,7 @@ struct VaultSidebar: View {
                         }
                     }
                     ForEach(typesWithItems) { t in
-                        let count = store.items.filter { $0.payload.type == t }.count
+                        let count = store.visibleItems.filter { $0.payload.type == t }.count
                         SidebarItem(label: t.plural, symbol: t.symbol, count: count,
                                     selected: tab == .vault && filter == .type(t), tint: t.tint) {
                             tab = .vault

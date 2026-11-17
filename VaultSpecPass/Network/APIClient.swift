@@ -76,6 +76,26 @@ actor APIClient {
         let deleted: Bool
     }
 
+    nonisolated struct AttachmentUpload: Decodable, Sendable {
+        let id: String
+        let upload_url: String
+        let upload_headers: [String: String]?
+        let expires_in: Int
+    }
+
+    nonisolated struct AttachmentDownload: Decodable, Sendable {
+        let id: String
+        let download_url: String
+        let size: Int
+        let expires_in: Int
+    }
+
+    nonisolated struct StorageUsage: Decodable, Sendable {
+        let used: Int
+        let limit: Int
+        let max_file_size: Int
+    }
+
     nonisolated struct SyncResult: Codable, Sendable {
         let revision: Int
         let full: Bool
@@ -122,6 +142,8 @@ actor APIClient {
     private let baseURL: URL
     private let cloudURL: URL
     private let urlSession: URLSession
+    /// Files go straight to and from the storage bucket; they can take a while on a phone connection.
+    private let fileSession: URLSession
     private var accessToken: String?
     private var refreshToken: String?
     /// Called with the new refresh token whenever it rotates, so it can be saved to the Keychain.
@@ -133,6 +155,10 @@ actor APIClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 30
         urlSession = URLSession(configuration: configuration)
+        let files = URLSessionConfiguration.ephemeral
+        files.timeoutIntervalForRequest = 60
+        files.timeoutIntervalForResource = 300
+        fileSession = URLSession(configuration: files)
     }
 
     func configure(refreshToken: String?, onChange: @escaping @Sendable (String?) -> Void) {
@@ -247,6 +273,71 @@ actor APIClient {
 
     func deleteItem(vault: String, item: String, expectedVersion: Int) async throws {
         let _: Empty = try await authorized("DELETE", "/vaults/\(vault)/items/\(item)?expected_version=\(expectedVersion)")
+    }
+
+    func updateVault(id: String, metadata: VSP.Envelope) async throws {
+        struct Body: Encodable { let metadata: VSP.Envelope }
+        let _: Empty = try await authorized("PATCH", "/vaults/\(id)", body: Body(metadata: metadata))
+    }
+
+    func deleteVault(id: String) async throws {
+        let _: Empty = try await authorized("DELETE", "/vaults/\(id)")
+    }
+
+    /// Moves an item to another vault: deleted here, created there as `toItem` (sealed for that vault).
+    func moveItem(vault: String, item: String, expectedVersion: Int, toVault: String, toItem: String,
+                  data: VSP.Envelope) async throws -> RemoteItem {
+        struct Body: Encodable { let expected_version: Int; let to_vault_id: String; let to_item_id: String; let data: VSP.Envelope }
+        return try await authorized("POST", "/vaults/\(vault)/items/\(item)/move",
+                                    body: Body(expected_version: expectedVersion, to_vault_id: toVault, to_item_id: toItem, data: data))
+    }
+
+    // MARK: Attachments
+
+    func newAttachment(vault: String, item: String, id: String, size: Int) async throws -> AttachmentUpload {
+        struct Body: Encodable { let id: String; let size: Int }
+        return try await authorized("POST", "/vaults/\(vault)/items/\(item)/attachments", body: Body(id: id, size: size))
+    }
+
+    func completeAttachment(vault: String, id: String) async throws {
+        let _: Empty = try await authorized("POST", "/vaults/\(vault)/attachments/\(id)/complete")
+    }
+
+    func attachmentDownload(vault: String, id: String) async throws -> AttachmentDownload {
+        try await authorized("GET", "/vaults/\(vault)/attachments/\(id)")
+    }
+
+    func deleteAttachment(vault: String, id: String) async throws {
+        let _: Empty = try await authorized("DELETE", "/vaults/\(vault)/attachments/\(id)")
+    }
+
+    func storageUsage() async throws -> StorageUsage {
+        try await authorized("GET", "/attachments/usage")
+    }
+
+    /// PUTs encrypted bytes to a presigned bucket URL with exactly the headers the API gave. No Authorization.
+    func upload(to url: String, headers: [String: String], blob: Data) async throws {
+        guard let target = URL(string: url) else { throw Failure(status: 0, code: "bad_response", message: "Bad upload address.") }
+        var request = URLRequest(url: target)
+        request.httpMethod = "PUT"
+        headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
+        let response: URLResponse
+        do { (_, response) = try await fileSession.upload(for: request, from: blob) } catch { throw Failure.offline }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw Failure(status: status, code: "upload_failed", message: "The file couldn't be uploaded (\(status)). Try again.")
+        }
+    }
+
+    func download(from url: String) async throws -> Data {
+        guard let target = URL(string: url) else { throw Failure(status: 0, code: "bad_response", message: "Bad download address.") }
+        let data: Data, response: URLResponse
+        do { (data, response) = try await fileSession.data(from: target) } catch { throw Failure.offline }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw Failure(status: status, code: "download_failed", message: "The file couldn't be downloaded (\(status)). Try again.")
+        }
+        return data
     }
 
     // MARK: Transport

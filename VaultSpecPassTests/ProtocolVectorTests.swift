@@ -63,6 +63,18 @@ struct ProtocolVectorTests {
         }
     }
 
+    @Test func attachmentsAreByteExact() throws {
+        let vectors = try #require(try load("test-vectors.json")["attachments"] as? [[String: Any]])
+        #expect(!vectors.isEmpty)
+        for v in vectors {
+            let key = try hex(v["file_key"]), plain = try hex(v["plaintext"]), blob = try hex(v["blob"])
+            let id = try #require(v["attachment_id"] as? String)
+            #expect(try VSP.encryptAttachment(key, plain, id: id, nonce: try hex(v["nonce"])) == blob)
+            #expect(try VSP.decryptAttachment(key, blob, id: id) == plain)
+            #expect(throws: (any Error).self) { try VSP.decryptAttachment(key, blob, id: String(id.dropLast()) + "9") }
+        }
+    }
+
     @Test func accountUnlocksAndVaultOpens() throws {
         let accounts = try #require(try load("test-vectors.json")["accounts"] as? [[String: Any]])
         for v in accounts {

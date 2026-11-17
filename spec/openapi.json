@@ -640,7 +640,7 @@
           "vaults"
         ],
         "summary": "Delete Vault",
-        "description": "Removes the vault for everyone. Items are erased; the vault stays as a tombstone for sync.",
+        "description": "Removes the vault for everyone. Items and files are erased; the vault stays as a tombstone for sync.",
         "operationId": "delete_vault_vaults__vault_id__delete",
         "security": [
           {
@@ -980,6 +980,7 @@
           "vaults"
         ],
         "summary": "Delete Item",
+        "description": "Deletes the item and its files.",
         "operationId": "delete_item_vaults__vault_id__items__item_id__delete",
         "security": [
           {
@@ -1020,6 +1021,75 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vaults/{vault_id}/items/{item_id}/move": {
+      "post": {
+        "tags": [
+          "vaults"
+        ],
+        "summary": "Move Item",
+        "description": "Moves an item to another vault in one step: the item is deleted here (a tombstone, so this vault's\nmembers drop it) and created in the target under `to_item_id`, re-sealed by the client for that vault.\nIts files move with it without being re-uploaded (they have their own keys).",
+        "operationId": "move_item_vaults__vault_id__items__item_id__move_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "vault_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Vault Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveItemRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemOut"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -1081,6 +1151,266 @@
             }
           }
         }
+      }
+    },
+    "/vaults/{vault_id}/items/{item_id}/attachments": {
+      "post": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "New Attachment",
+        "operationId": "new_attachment_vaults__vault_id__items__item_id__attachments_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "vault_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Vault Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAttachmentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vaults/{vault_id}/attachments/{attachment_id}/complete": {
+      "post": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Complete Attachment",
+        "description": "Confirms the upload. If the stored object isn't exactly the declared size, it's deleted.",
+        "operationId": "complete_attachment_vaults__vault_id__attachments__attachment_id__complete_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "vault_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Vault Id"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vaults/{vault_id}/attachments/{attachment_id}": {
+      "get": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Download Attachment",
+        "operationId": "download_attachment_vaults__vault_id__attachments__attachment_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "vault_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Vault Id"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Delete Attachment",
+        "operationId": "delete_attachment_vaults__vault_id__attachments__attachment_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "vault_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Vault Id"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/attachments/usage": {
+      "get": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Usage",
+        "operationId": "usage_attachments_usage_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUsageOut"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     }
   },
@@ -1176,6 +1506,34 @@
           "wrapped_key"
         ],
         "title": "AddMemberRequest"
+      },
+      "AttachmentOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "vault_id": {
+            "type": "string",
+            "title": "Vault Id"
+          },
+          "item_id": {
+            "type": "string",
+            "title": "Item Id"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "vault_id",
+          "item_id",
+          "size"
+        ],
+        "title": "AttachmentOut"
       },
       "ChangePasswordRequest": {
         "properties": {
@@ -1339,6 +1697,34 @@
           "auth_key"
         ],
         "title": "DeleteAccountRequest"
+      },
+      "DownloadOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "download_url": {
+            "type": "string",
+            "title": "Download Url"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "download_url",
+          "size",
+          "expires_in"
+        ],
+        "title": "DownloadOut"
       },
       "Envelope": {
         "properties": {
@@ -1518,6 +1904,59 @@
           "added_by"
         ],
         "title": "MemberOut"
+      },
+      "MoveItemRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "to_vault_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "To Vault Id"
+          },
+          "to_item_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "To Item Id"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Envelope"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "to_vault_id",
+          "to_item_id",
+          "data"
+        ],
+        "title": "MoveItemRequest",
+        "description": "Moves an item to another vault: re-sealed for the target (new id, so the AAD changes) in one step."
+      },
+      "NewAttachmentRequest": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 29.0,
+            "title": "Size"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "size"
+        ],
+        "title": "NewAttachmentRequest"
       },
       "PublicKeys": {
         "properties": {
@@ -1845,6 +2284,29 @@
         ],
         "title": "Signature"
       },
+      "StorageUsageOut": {
+        "properties": {
+          "used": {
+            "type": "integer",
+            "title": "Used"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "max_file_size": {
+            "type": "integer",
+            "title": "Max File Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "used",
+          "limit",
+          "max_file_size"
+        ],
+        "title": "StorageUsageOut"
+      },
       "SyncResponse": {
         "properties": {
           "revision": {
@@ -1933,6 +2395,37 @@
           "metadata"
         ],
         "title": "UpdateVaultRequest"
+      },
+      "UploadOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "upload_url": {
+            "type": "string",
+            "title": "Upload Url"
+          },
+          "upload_headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Upload Headers"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "upload_url",
+          "upload_headers",
+          "expires_in"
+        ],
+        "title": "UploadOut"
       },
       "UserKeys": {
         "properties": {

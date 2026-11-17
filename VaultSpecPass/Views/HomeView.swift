@@ -1,4 +1,5 @@
 import SwiftUI
+import QuickLook
 import UniformTypeIdentifiers
 
 /// Unlocked shell: layout-tiered nav matching Android `VaultHome`.
@@ -11,6 +12,9 @@ struct HomeView: View {
     @State private var creating = false
     @State private var editing: EditRequest?
     @State private var showingFilter = false
+    @State private var pickingVault = false
+    @State private var managingVaults = false
+    @State private var manageAfterPicker = false
 
     private struct EditRequest: Identifiable {
         let id = UUID()
@@ -46,7 +50,7 @@ struct HomeView: View {
                     }
                 case .expanded:
                     HStack(spacing: 0) {
-                        VaultSidebar(tab: $tab, filter: $filter, onNew: openNew)
+                        VaultSidebar(tab: $tab, filter: $filter, onNew: openNew, onManageVaults: { managingVaults = true })
                         tabContent(layout: layout, showListHeader: false)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -61,7 +65,7 @@ struct HomeView: View {
             }
         }
         .sheet(item: $editing) { req in
-            ItemEditView(item: req.item, kind: req.kind, defaultVault: nil) { saved in
+            ItemEditView(item: req.item, kind: req.kind, defaultVault: store.selectedVaultID) { saved in
                 selectedId = saved.id
                 tab = .vault
             }
@@ -72,6 +76,12 @@ struct HomeView: View {
                 showingFilter = false
             }
         }
+        .sheet(isPresented: $pickingVault, onDismiss: {
+            if manageAfterPicker { manageAfterPicker = false; managingVaults = true }
+        }) {
+            VaultPickerSheet { manageAfterPicker = true }
+        }
+        .sheet(isPresented: $managingVaults) { VaultsView() }
     }
 
     @ViewBuilder
@@ -88,7 +98,8 @@ struct HomeView: View {
                 selectedId: $selectedId,
                 showListHeader: showListHeader,
                 showingFilter: $showingFilter,
-                onEdit: { item in editing = EditRequest(item: item, kind: item.payload.type) }
+                onEdit: { item in editing = EditRequest(item: item, kind: item.payload.type) },
+                onPickVault: { pickingVault = true }
             )
         }
     }
@@ -109,6 +120,12 @@ private struct VaultPane: View {
     var showListHeader: Bool
     @Binding var showingFilter: Bool
     var onEdit: (Item) -> Void
+    var onPickVault: () -> Void
+
+    private func moved(_ item: Item) {
+        if store.selectedVaultID != nil { store.selectVault(item.vaultID) }
+        selectedId = item.id
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -123,13 +140,15 @@ private struct VaultPane: View {
                         selectedId: wide ? selectedId : nil,
                         showListHeader: showListHeader,
                         showingFilter: $showingFilter,
-                        onSelect: { selectedId = $0.id }
+                        onSelect: { selectedId = $0.id },
+                        onPickVault: onPickVault
                     )
                     .frame(width: roomy ? 420 : 360)
                     .frame(maxHeight: .infinity)
                     Group {
                         if let selected {
-                            ItemDetailView(item: selected, wide: true, onBack: { selectedId = nil }, onEdit: { onEdit(selected) })
+                            ItemDetailView(item: selected, wide: true, onBack: { selectedId = nil }, onEdit: { onEdit(selected) },
+                                           onMoved: moved)
                         } else {
                             EmptyState(symbol: "shield", title: "Nothing selected",
                                        message: "Pick an item to see its details.")
@@ -143,7 +162,7 @@ private struct VaultPane: View {
                     .padding(.vertical, Space.md)
                 }
             } else if let selected {
-                ItemDetailView(item: selected, wide: false, onBack: { selectedId = nil }, onEdit: { onEdit(selected) })
+                ItemDetailView(item: selected, wide: false, onBack: { selectedId = nil }, onEdit: { onEdit(selected) }, onMoved: moved)
                     .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
                                             removal: .opacity))
             } else {
@@ -153,7 +172,8 @@ private struct VaultPane: View {
                     selectedId: nil,
                     showListHeader: showListHeader,
                     showingFilter: $showingFilter,
-                    onSelect: { selectedId = $0.id }
+                    onSelect: { selectedId = $0.id },
+                    onPickVault: onPickVault
                 )
             }
         }
@@ -170,10 +190,11 @@ private struct ItemListPane: View {
     var showListHeader: Bool
     @Binding var showingFilter: Bool
     var onSelect: (Item) -> Void
+    var onPickVault: () -> Void
     @State private var toast: String?
 
     private var visible: [Item] {
-        store.items
+        store.visibleItems
             .sorted { $0.payload.displayTitle.localizedCaseInsensitiveCompare($1.payload.displayTitle) == .orderedAscending }
             .filter { filter.matches($0) && $0.payload.matches(search) }
     }
@@ -187,12 +208,8 @@ private struct ItemListPane: View {
                 LazyVStack(spacing: 10) {
                     if showListHeader {
                         HStack(spacing: Space.sm) {
-                            LogoCircle(size: 36)
-                            Text("VaultSpec Pass")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(p.text)
+                            VaultSwitcher(action: onPickVault)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.leading, 4)
                             if store.isSyncing {
                                 ProgressView().tint(p.text).frame(width: ControlSize.medium, height: ControlSize.medium)
                             } else {
@@ -248,7 +265,8 @@ private struct ItemListPane: View {
                             symbol: search.isEmpty ? "shield" : "magnifyingglass",
                             title: search.isEmpty ? "Nothing here yet" : "No matches",
                             message: search.isEmpty
-                                ? "Tap + to add a login, card, API key or note. It's encrypted on this device before it's synced."
+                                ? (store.selectedVaultID != nil ? "This vault is empty. Tap + to add something to it."
+                                   : "Tap + to add a login, card, API key or note. It's encrypted on this device before it's synced.")
                                 : "Try a different search."
                         )
                         .padding(.top, Space.lg)
@@ -364,7 +382,7 @@ struct FilterSheet: View {
     var onPick: (VaultFilter) -> Void
 
     private var types: [ItemType] {
-        ItemType.creatable.filter { t in store.items.contains { $0.payload.type == t } }
+        ItemType.creatable.filter { t in store.visibleItems.contains { $0.payload.type == t } }
     }
 
     var body: some View {
@@ -372,17 +390,17 @@ struct FilterSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: Space.xs) {
-                    sheetRow("All Items", "\(store.items.count)", selected: filter == .all, symbol: "square.grid.2x2") {
+                    sheetRow("All Items", "\(store.visibleItems.count)", selected: filter == .all, symbol: "square.grid.2x2") {
                         onPick(.all)
                     }
-                    let fav = store.items.filter(\.payload.favorite).count
+                    let fav = store.visibleItems.filter(\.payload.favorite).count
                     if fav > 0 {
                         sheetRow("Favorites", "\(fav)", selected: filter == .favorites, symbol: "star.fill", tint: Favorite) {
                             onPick(.favorites)
                         }
                     }
                     ForEach(types) { t in
-                        let count = store.items.filter { $0.payload.type == t }.count
+                        let count = store.visibleItems.filter { $0.payload.type == t }.count
                         Button {
                             onPick(.type(t))
                         } label: {
@@ -517,8 +535,13 @@ struct ItemDetailView: View {
     var wide = false
     var onBack: (() -> Void)?
     var onEdit: (() -> Void)?
+    var onMoved: ((Item) -> Void)?
     @State private var revealed: Set<String> = []
     @State private var toast: String?
+    @State private var moving = false
+    @State private var opening: String?
+    @State private var preview: URL?
+    @State private var fileError: String?
     @State private var confirmingKeyExport = false
     @State private var exportingKey = false
 
@@ -534,6 +557,9 @@ struct ItemDetailView: View {
                 }
                 Spacer()
                 if vault?.canEdit == true {
+                    if store.vaults.contains(where: { $0.canEdit && $0.id != item.vaultID }) {
+                        RoundAction(symbol: "folder", label: "Move to Vault", glass: true) { moving = true }
+                    }
                     RoundAction(symbol: "pencil", label: "Edit", glass: true) { onEdit?() }
                 }
             }
@@ -576,6 +602,7 @@ struct ItemDetailView: View {
                                 detailCustom(custom)
                             }
                         }
+                        if !p.attachments.isEmpty { filesSection(p.attachments) }
                         if !p.notes.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Notes").font(.caption.weight(.semibold)).foregroundStyle(colors.muted)
@@ -598,7 +625,11 @@ struct ItemDetailView: View {
                 Toast(message: toast, symbol: "checkmark.circle.fill").padding(.bottom, 24)
             }
         }
-        .onChange(of: item.id) { revealed = [] }
+        .onChange(of: item.id) { revealed = []; fileError = nil }
+        .quickLookPreview($preview)
+        .sheet(isPresented: $moving) {
+            MoveItemSheet(item: item) { moved in onMoved?(moved) }
+        }
         .confirmationDialog("Save the private key to a file?", isPresented: $confirmingKeyExport, titleVisibility: .visible) {
             Button("Save") { exportingKey = true }
         } message: {
@@ -610,6 +641,46 @@ struct ItemDetailView: View {
                       contentType: .data, defaultFilename: SSHKeys.fileName(item.payload.text("public_key"))) { result in
             if case .success = result { withAnimation(.snappy) { toast = "Private key saved" } }
         }
+    }
+
+    /// Attached files: tap to decrypt and preview; share to save or send a copy.
+    private func filesSection(_ files: [Attachment]) -> some View {
+        let colors = PassColors.current(scheme)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Files").font(.caption.weight(.semibold)).foregroundStyle(colors.muted)
+                .padding(.horizontal, 18).padding(.top, 14)
+            ForEach(files) { file in
+                AttachmentRow(name: file.name, mime: file.mime, detail: formatBytes(file.size), busy: opening == file.id,
+                              onTap: { open(file) { preview = $0 } }) {
+                    RoundAction(symbol: "square.and.arrow.up", label: "Share \(file.name)") {
+                        open(file) { url in share(url) }
+                    }
+                }
+            }
+            ErrorText(message: fileError).padding(.horizontal, 18)
+        }
+        .padding(.bottom, 8)
+        .passCard(radius: 22)
+    }
+
+    private func open(_ file: Attachment, then: @escaping (URL) -> Void) {
+        guard opening == nil else { return }
+        opening = file.id
+        fileError = nil
+        Task {
+            defer { opening = nil }
+            do { then(try await store.open(file, in: item)) } catch { fileError = error.localizedDescription }
+        }
+    }
+
+    private func share(_ url: URL) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              var top = scene.keyWindow?.rootViewController else { return }
+        while let next = top.presentedViewController { top = next }
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = top.view
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+        top.present(sheet, animated: true)
     }
 
     /// Type, fingerprint, and ways to hand the key to a server or another computer.

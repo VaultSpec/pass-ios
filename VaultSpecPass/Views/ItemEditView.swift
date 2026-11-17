@@ -30,6 +30,9 @@ struct ItemEditView: View {
     @State private var generatingKey = false
     @State private var confirmingReplaceKey = false
     @State private var importingKey = false
+    @State private var keptFiles: [Attachment]
+    @State private var newFiles: [PassStore.NewFile] = []
+    @State private var pickingFiles = false
 
     init(item: Item?, kind: ItemType, defaultVault: String?, onSaved: @escaping (Item) -> Void = { _ in }) {
         self.item = item
@@ -37,6 +40,7 @@ struct ItemEditView: View {
         self.defaultVault = defaultVault
         self.onSaved = onSaved
         let payload = item?.payload ?? ItemPayload(type: kind)
+        _keptFiles = State(initialValue: payload.attachments)
         _title = State(initialValue: payload.title)
         let fieldType = ItemType.of(payload.typeWire.isEmpty ? kind.wire : payload.typeWire)
         var initial: [String: String] = [:]
@@ -69,7 +73,8 @@ struct ItemEditView: View {
         VStack(spacing: 0) {
             HStack {
                 RoundAction(symbol: "xmark", label: "Cancel", bordered: true) { dismiss() }
-                Text(item == nil ? "New \(kind.label)" : "Edit")
+                    .disabled(working)
+                Text(working && !newFiles.isEmpty ? "Uploading…" : item == nil ? "New \(kind.label)" : "Edit")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(p.text)
                     .frame(maxWidth: .infinity)
@@ -176,6 +181,25 @@ struct ItemEditView: View {
 
                     formSection("Notes") {
                         FormRow(label: "Notes", text: $notes, multiline: true)
+                    }
+
+                    formSection("Files") {
+                        ForEach(keptFiles) { file in
+                            AttachmentRow(name: file.name, mime: file.mime, detail: formatBytes(file.size)) {
+                                removeButton(file.name) { keptFiles.removeAll { $0.id == file.id } }
+                            }
+                        }
+                        ForEach(newFiles) { file in
+                            AttachmentRow(name: file.name, mime: file.mime, detail: "\(formatBytes(file.data.count)) · new") {
+                                removeButton(file.name) { newFiles.removeAll { $0.id == file.id } }
+                            }
+                        }
+                        FormAddRow(label: "Add Files") { pickingFiles = true }
+                            .disabled(working)
+                            .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item],
+                                          allowsMultipleSelection: true) { result in
+                                addFiles(result)
+                            }
                     }
 
                     if item == nil, editableVaults.count > 1 {
@@ -393,6 +417,27 @@ struct ItemEditView: View {
         }
     }
 
+    private func removeButton(_ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "minus.circle.fill").font(.title3).foregroundStyle(.red)
+        }
+        .buttonStyle(.plain)
+        .disabled(working)
+        .accessibilityLabel("Remove \(name)")
+    }
+
+    private func addFiles(_ result: Result<[URL], Error>) {
+        do {
+            let room = 50 - keptFiles.count - newFiles.count
+            let urls = try result.get()
+            if urls.count > room { throw PassStore.Failure.message("An item can have up to 50 files.") }
+            for url in urls { newFiles.append(try readPickedFile(url)) }
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     private func save() {
         working = true
         error = nil
@@ -411,7 +456,8 @@ struct ItemEditView: View {
                     favorite: favorite,
                     customFields: customFields
                 )
-                let saved = try await store.save(payload, existing: item, vaultID: vaultID)
+                let removed = (item?.payload.attachments ?? []).filter { old in !keptFiles.contains { $0.id == old.id } }
+                let saved = try await store.save(payload, existing: item, vaultID: vaultID, newFiles: newFiles, removed: removed)
                 onSaved(saved)
                 dismiss()
             } catch {

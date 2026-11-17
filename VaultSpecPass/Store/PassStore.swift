@@ -45,6 +45,10 @@ final class PassStore {
     private(set) var isSyncing = false
     private(set) var lastSyncError: String?
     private(set) var biometricsEnabled: Bool
+    /// The vault the list shows, or nil for all vaults.
+    private(set) var selectedVaultID: String? = UserDefaults.standard.string(forKey: PassStore.selectedVaultKey)
+    /// Items in the selected vault (all items when none is selected).
+    var visibleItems: [Item] { selectedVaultID.map { id in items.filter { $0.vaultID == id } } ?? items }
     /// The new account's recovery key, shown once before the account is registered.
     private(set) var pendingRecoveryKey: String?
 
@@ -60,11 +64,23 @@ final class PassStore {
     private var pendingSession: APIClient.Session?
 
     private static let biometricsFlag = "biometricsEnabled"
+    private static let selectedVaultKey = "selectedVault"
+    /// Decrypted copies of attachments, so Quick Look and the share sheet can use them. Emptied whenever the vault locks.
+    nonisolated static let openedFiles = FileManager.default.temporaryDirectory.appendingPathComponent("attachments", isDirectory: true)
+
+    /// A file picked to attach, not yet encrypted or uploaded.
+    struct NewFile: Identifiable, Sendable {
+        let id = UUID()
+        let name: String
+        let mime: String
+        let data: Data
+    }
 
     init() {
         let saved = LocalStore.loadAccount()
         biometricsEnabled = UserDefaults.standard.bool(forKey: Self.biometricsFlag)
         phase = saved == nil ? .welcome : .locked
+        try? FileManager.default.removeItem(at: Self.openedFiles)
         account = saved
         email = saved?.keys.email ?? ""
         let api = self.api
@@ -269,6 +285,7 @@ final class PassStore {
         privateKeys = nil
         vaults = []
         items = []
+        try? FileManager.default.removeItem(at: Self.openedFiles)
         phase = .locked
     }
 
@@ -278,6 +295,8 @@ final class PassStore {
             await api.cloudLogout(cloud)
         }
         LocalStore.eraseAll()
+        try? FileManager.default.removeItem(at: Self.openedFiles)
+        selectVault(nil)
         UserDefaults.standard.removeObject(forKey: Self.biometricsFlag)
         biometricsEnabled = false
         account = nil
@@ -352,11 +371,12 @@ final class PassStore {
             guard let wrapped = vault.wrapped_key,
                   let key = try? VSP.unwrapVaultKey(wrapped, with: privateKeys, vault: vault.id, user: userID)
             else { continue }
-            struct Metadata: Decodable { let name: String? }
-            let name = vault.metadata.flatMap { try? VSP.decryptJSON(Metadata.self, key, $0, aad: VSP.AAD.vault(vault.id)) }?.name
-            opened.append(VaultInfo(id: vault.id, name: name ?? "Vault", role: vault.role, key: key))
+            struct Metadata: Decodable { let name: String?; let icon: String? }
+            let meta = vault.metadata.flatMap { try? VSP.decryptJSON(Metadata.self, key, $0, aad: VSP.AAD.vault(vault.id)) }
+            opened.append(VaultInfo(id: vault.id, name: meta?.name ?? "Vault", role: vault.role, key: key, icon: meta?.icon ?? ""))
         }
         vaults = opened.sorted { ($0.role == "owner" ? 0 : 1, $0.name) < ($1.role == "owner" ? 0 : 1, $1.name) }
+        if let selectedVaultID, !vaults.contains(where: { $0.id == selectedVaultID }) { selectVault(nil) }
         let keys = Dictionary(uniqueKeysWithValues: vaults.map { ($0.id, $0.key) })
         items = cache.items.values.compactMap { remote in
             guard let key = keys[remote.vault_id], let data = remote.data,
@@ -370,35 +390,152 @@ final class PassStore {
 
     // MARK: Editing
 
-    func createVault(named name: String) async throws {
-        guard let privateKeys, let account else { return }
+    // MARK: Vaults
+
+    func selectVault(_ id: String?) {
+        selectedVaultID = id
+        UserDefaults.standard.set(id, forKey: Self.selectedVaultKey)
+    }
+
+    private func vaultMetadata(_ key: Data, id: String, name: String, icon: String) throws -> VSP.Envelope {
+        var fields = ["name": name.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if !icon.isEmpty { fields["icon"] = icon }
+        return try VSP.encryptJSON(key, fields, aad: VSP.AAD.vault(id))
+    }
+
+    /// A new vault owned by this account. Returns its id.
+    @discardableResult
+    func createVault(named name: String, icon: String = "") async throws -> String {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { throw Failure.message("Give the vault a name.") }
+        guard let privateKeys, let account else { throw Failure.message("Unlock first.") }
         let id = UUID().uuidString.lowercased()
         let key = Data.random(32)
         try await api.createVault(
             id: id,
-            metadata: try VSP.encryptJSON(key, ["name": name], aad: VSP.AAD.vault(id)),
+            metadata: try vaultMetadata(key, id: id, name: name, icon: icon),
             wrappedKey: try VSP.wrapVaultKey(key, for: try privateKeys.publicKeys(), vault: id, user: account.keys.user_id)
         )
         await sync()
+        return id
     }
 
-    /// Creates or updates an item. A stale version syncs and throws `.conflict`.
+    func updateVault(_ vault: VaultInfo, name: String, icon: String) async throws {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { throw Failure.message("Give the vault a name.") }
+        try await api.updateVault(id: vault.id, metadata: try vaultMetadata(vault.key, id: vault.id, name: name, icon: icon))
+        await sync()
+    }
+
+    /// Deletes the vault and everything in it, for everyone it's shared with. Owner only.
+    func deleteVault(_ vault: VaultInfo) async throws {
+        if vault.isOwner, vaults.filter(\.isOwner).count <= 1 { throw Failure.message("You need at least one vault of your own.") }
+        try await api.deleteVault(id: vault.id)
+        if selectedVaultID == vault.id { selectVault(nil) }
+        await sync()
+    }
+
+    /// Moves an item to another vault, with its files. It gets a new id there.
     @discardableResult
-    func save(_ payload: ItemPayload, existing: Item?, vaultID: String) async throws -> Item {
-        guard let vault = vaults.first(where: { $0.id == vaultID }) else { throw VSP.Failure.badKey }
-        let id = existing?.id ?? UUID().uuidString.lowercased()
-        let envelope = try VSP.encryptJSON(vault.key, payload, aad: VSP.AAD.item(vault: vaultID, item: id))
+    func move(_ item: Item, to vaultID: String) async throws -> Item {
+        guard let target = vaults.first(where: { $0.id == vaultID && $0.canEdit }) else {
+            throw Failure.message("Choose a vault you can edit.")
+        }
+        let newID = UUID().uuidString.lowercased()
+        let envelope = try VSP.encryptJSON(target.key, item.payload, aad: VSP.AAD.item(vault: vaultID, item: newID))
         do {
-            let remote = try await api.putItem(vault: vaultID, item: id, data: envelope, expectedVersion: existing?.version ?? 0)
-            cache.items[id] = remote
+            let remote = try await api.moveItem(vault: item.vaultID, item: item.id, expectedVersion: item.version,
+                                                toVault: vaultID, toItem: newID, data: envelope)
+            cache.items[item.id] = nil
+            cache.items[newID] = remote
             try? LocalStore.save(cache: cache)
             rebuild()
-            return Item(id: id, vaultID: vaultID, version: remote.version, payload: payload)
+            return Item(id: newID, vaultID: vaultID, version: remote.version, payload: item.payload)
         } catch let failure as APIClient.Failure where failure.code == "version_conflict" {
             await sync()
             throw Failure.conflict
         }
     }
+
+    // MARK: Items
+
+    /// Creates or updates an item. `newFiles` are encrypted and uploaded first, then listed in the item;
+    /// `removed` files are deleted once the item no longer lists them. A stale version syncs and throws `.conflict`.
+    @discardableResult
+    func save(_ payload: ItemPayload, existing: Item?, vaultID: String, newFiles: [NewFile] = [],
+              removed: [Attachment] = []) async throws -> Item {
+        guard let vault = vaults.first(where: { $0.id == vaultID }) else { throw VSP.Failure.badKey }
+        let id = existing?.id ?? UUID().uuidString.lowercased()
+        var uploaded: [Attachment] = []
+        do {
+            for file in newFiles { uploaded.append(try await upload(file, vault: vaultID, item: id)) }
+        } catch {
+            await discard(uploaded, vault: vaultID)
+            throw error
+        }
+        var final = payload
+        if !newFiles.isEmpty || !removed.isEmpty {
+            final.attachments = payload.attachments.filter { kept in !removed.contains { $0.id == kept.id } } + uploaded
+        }
+        do {
+            let envelope = try VSP.encryptJSON(vault.key, final, aad: VSP.AAD.item(vault: vaultID, item: id))
+            let remote = try await api.putItem(vault: vaultID, item: id, data: envelope, expectedVersion: existing?.version ?? 0)
+            cache.items[id] = remote
+            try? LocalStore.save(cache: cache)
+            rebuild()
+            await discard(removed, vault: vaultID)
+            return Item(id: id, vaultID: vaultID, version: remote.version, payload: final)
+        } catch let failure as APIClient.Failure where failure.code == "version_conflict" {
+            await discard(uploaded, vault: vaultID)
+            await sync()
+            throw Failure.conflict
+        } catch {
+            await discard(uploaded, vault: vaultID)
+            throw error
+        }
+    }
+
+    private func discard(_ files: [Attachment], vault: String) async {
+        for file in files { try? await api.deleteAttachment(vault: vault, id: file.id) }
+    }
+
+    /// Encrypts the file with a new key of its own and uploads it straight to storage.
+    private func upload(_ file: NewFile, vault: String, item: String) async throws -> Attachment {
+        guard file.data.count <= VSP.attachmentMaxBytes else { throw Failure.message("“\(file.name)” is over 25 MB.") }
+        let id = UUID().uuidString.lowercased()
+        let key = Data.random(32)
+        let data = file.data
+        let blob = try await Task.detached(priority: .userInitiated) { try VSP.encryptAttachment(key, data, id: id) }.value
+        let slot = try await api.newAttachment(vault: vault, item: item, id: id, size: blob.count)
+        try await api.upload(to: slot.upload_url, headers: slot.upload_headers ?? [:], blob: blob)
+        do {
+            try await api.completeAttachment(vault: vault, id: id)
+        } catch let failure as APIClient.Failure where failure.code == "upload_missing" {
+            try await Task.sleep(for: .milliseconds(1500))
+            try await api.completeAttachment(vault: vault, id: id)
+        }
+        return Attachment(id: id, name: file.name, mime: file.mime, size: file.data.count, key: key.base64URL)
+    }
+
+    /// Downloads and decrypts a file to a temporary folder, for Quick Look or sharing. Deleted on lock.
+    func open(_ file: Attachment, in item: Item) async throws -> URL {
+        let folder = Self.openedFiles.appendingPathComponent(file.id, isDirectory: true)
+        let name = String(file.name.map { "/:\0".contains($0) ? "_" : $0 }.prefix(120))
+        let target = folder.appendingPathComponent(name.isEmpty ? "file" : name)
+        if let size = try? FileManager.default.attributesOfItem(atPath: target.path)[.size] as? Int, size == file.size { return target }
+        let link = try await api.attachmentDownload(vault: item.vaultID, id: file.id)
+        let blob = try await api.download(from: link.download_url)
+        guard let key = Data(base64URL: file.key) else { throw Failure.message("“\(file.name)” couldn't be decrypted.") }
+        let plain: Data
+        do {
+            plain = try await Task.detached(priority: .userInitiated) { try VSP.decryptAttachment(key, blob, id: file.id) }.value
+        } catch {
+            throw Failure.message("“\(file.name)” couldn't be decrypted.")
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try plain.write(to: target, options: [.atomic, .completeFileProtection])
+        return target
+    }
+
+    func storageUsage() async throws -> APIClient.StorageUsage { try await api.storageUsage() }
 
     func delete(_ item: Item) async throws {
         do {

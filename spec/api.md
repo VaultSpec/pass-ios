@@ -14,10 +14,11 @@ and may show `message`.
 | 400 | `invalid_signature` |
 | 401 | `unauthorized` (sign in again; on `/auth/cloud`, the Cloud token was refused), `invalid_credentials`, `invalid_code`, `code_expired` |
 | 403 | `email_not_verified`, `forbidden`, `invalid_signature` |
-| 503 | `cloud_unavailable` (couldn't reach VaultSpec Cloud; try again) |
+| 503 | `cloud_unavailable` (couldn't reach VaultSpec Cloud; try again), `attachments_unavailable` |
 | 404 | `not_found` (also for vaults you can't access) |
-| 409 | `version_conflict` (header `X-Current-Version`), `exists`, `vault_keys_mismatch` |
-| 422 | `invalid_request` |
+| 409 | `version_conflict` (header `X-Current-Version`), `exists`, `vault_keys_mismatch`, `too_many`, `upload_missing` |
+| 413 | `too_large` (file over 25 MB), `quota_exceeded` (the vault owner's 1 GB of files is used up) |
+| 422 | `invalid_request`, `size_mismatch` |
 | 429 | `rate_limited` (header `Retry-After`) |
 
 **Auth header:** `Authorization: Bearer <access_token>`.
@@ -132,19 +133,45 @@ signed out. Vault data is untouched.
 |---|---|---|
 | `POST /vaults {id, metadata, wrapped_key}` | signed in | `wrapped_key` is the vault key wrapped for yourself; you become owner |
 | `PATCH /vaults/{id} {metadata}` | admin | |
-| `DELETE /vaults/{id}` | owner | Items are erased; the vault becomes a tombstone |
+| `DELETE /vaults/{id}` | owner | Items and files are erased; the vault becomes a tombstone |
 | `GET /vaults/{id}/members` | viewer | `[{user_id, email, role, added_by}]` |
 | `POST /vaults/{id}/members {user_id, role, wrapped_key}` | admin | Wrap with *their* verified X-Wing key |
 | `PATCH /vaults/{id}/members/{uid} {role}` | admin | The owner can't be changed |
 | `DELETE /vaults/{id}/members/{uid}` | admin, or yourself to leave | Then rotate the vault key (re-wrap for the rest) |
 | `PUT /vaults/{id}/items/{item_id} {data, expected_version}` | editor | `expected_version` 0 creates; otherwise it must equal the current version |
-| `DELETE /vaults/{id}/items/{item_id}?expected_version=N` | editor | Leaves a tombstone |
+| `DELETE /vaults/{id}/items/{item_id}?expected_version=N` | editor | Leaves a tombstone; the item's files are deleted |
+| `POST /vaults/{id}/items/{item_id}/move {expected_version, to_vault_id, to_item_id, data}` | editor in both | See *Moving an item* |
 
 **409 `version_conflict`:** another device changed the item.
 1. Sync.
 2. Decrypt the newer version.
 3. Re-apply the user's edit (or ask the user).
 4. Retry with the new version.
+
+**Moving an item** to another vault happens in one call. Pick a new `to_item_id`, then re-seal the item with
+the target vault's key and `aad_item(to_vault_id, to_item_id)`. The old item becomes a tombstone, so members of
+the old vault drop it; the new item appears in the target vault at version 1. Its files move with it unchanged:
+each has its own key, kept in the item. If the vaults have different owners, the files count against the new
+owner's quota.
+
+## Attachments
+
+Files are encrypted on the device (protocol §6, *Attachments*) and go straight to the storage bucket through
+short-lived presigned URLs. The server sees only each file's encrypted size. **Limits:** 25 MB per file before
+encryption, 50 files per item, 1 GB per account across the vaults it owns (pending uploads count).
+
+| Call | Needs | Does |
+|---|---|---|
+| `POST /vaults/{id}/items/{item_id}/attachments {id, size}` | editor | Reserves an upload. `id` is a new UUID v4; `size` is the **encrypted** length. Returns `{id, upload_url, upload_headers, expires_in}`. The item doesn't need to exist yet. |
+| `PUT <upload_url>` | | Upload the encrypted bytes, sending exactly `upload_headers` (`Content-Type: application/octet-stream`). Not to the API: no `Authorization` header. |
+| `POST /vaults/{id}/attachments/{attachment_id}/complete` | editor | Checks the upload. `409 upload_missing`: retry shortly. `422 size_mismatch`: the upload was deleted; start again. |
+| `GET /vaults/{id}/attachments/{attachment_id}` | viewer | `{id, download_url, size, expires_in}`. `GET` the URL (no `Authorization`), then decrypt. |
+| `DELETE /vaults/{id}/attachments/{attachment_id}` | editor | Deletes the file. |
+| `GET /attachments/usage` | signed in | `{used, limit, max_file_size}` for the vaults you own (`used` is encrypted bytes). |
+
+**Saving an item with new files:** upload and complete each file first, then save the item with the files in its
+`attachments`. If saving fails or is cancelled, delete the files you uploaded. **Removing a file:** save the item
+without it, then `DELETE` it. Uploads that are never completed are deleted after an hour.
 
 ## Sync
 

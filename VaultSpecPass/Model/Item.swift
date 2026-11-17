@@ -346,6 +346,12 @@ nonisolated struct ItemPayload: Codable, Equatable, Hashable, Sendable {
         }
     }
 
+    /// Files in the item (protocol §6), each with its own key.
+    var attachments: [Attachment] {
+        get { fields["attachments"]?.array?.compactMap { $0.object.flatMap(Attachment.init(raw:)) } ?? [] }
+        set { fields["attachments"] = newValue.isEmpty ? nil : .array(newValue.map { .object($0.raw) }) }
+    }
+
     var customFields: [CustomField] {
         get {
             fields["fields"]?.array?.compactMap { value in
@@ -430,7 +436,7 @@ nonisolated struct ItemPayload: Codable, Equatable, Hashable, Sendable {
     func matches(_ query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces)
         if q.isEmpty { return true }
-        var visible = [title, notes, type.label] + urls
+        var visible = [title, notes, type.label] + urls + attachments.map(\.name)
         visible += type.fields.filter { !$0.kind.secret }.map { text($0.key) }
         visible += customFields.filter { !$0.kind.secret && $0.kind != .totp }.flatMap { [$0.label, $0.value] }
         visible += customFields.map(\.section)
@@ -536,8 +542,43 @@ nonisolated struct VaultInfo: Identifiable, Hashable, Sendable {
     var name: String
     var role: String
     let key: Data
+    /// One of `VaultIcon` names, from the vault's encrypted metadata. Empty: the default folder.
+    var icon: String = ""
 
     var canEdit: Bool { ["editor", "admin", "owner"].contains(role) }
+    var canRename: Bool { ["admin", "owner"].contains(role) }
+    var isOwner: Bool { role == "owner" }
+}
+
+/// A file in an item. `size` is before encryption; `key` (base64url) is the file's own key.
+nonisolated struct Attachment: Identifiable, Hashable, Sendable {
+    let id: String
+    var name: String
+    var mime: String
+    var size: Int
+    var key: String
+
+    init(id: String, name: String, mime: String, size: Int, key: String) {
+        self.id = id; self.name = name; self.mime = mime; self.size = size; self.key = key
+    }
+
+    init?(raw: [String: JSONValue]) {
+        guard let id = raw["id"]?.string, let key = raw["key"]?.string else { return nil }
+        self.id = id
+        self.key = key
+        name = raw["name"]?.string ?? "File"
+        mime = raw["mime"]?.string ?? "application/octet-stream"
+        if case .number(let n) = raw["size"] { size = Int(n) } else { size = 0 }
+    }
+
+    var raw: [String: JSONValue] {
+        ["id": .string(id), "name": .string(name), "mime": .string(mime), "size": .number(Double(size)), "key": .string(key)]
+    }
+}
+
+/// "1.2 MB"
+nonisolated func formatBytes(_ bytes: Int) -> String {
+    ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
 }
 
 /// Time-based codes for the item's "totp" field, which holds an otpauth:// link or a bare secret.

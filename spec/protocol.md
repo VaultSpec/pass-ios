@@ -50,6 +50,7 @@ for another:
 | Vault key for one member | HKDF(X-Wing secret, "vsp:v1:vault-key") | `vsp:v1:vault-key:<vault_id>:<user_id>` |
 | Vault metadata (JSON) | vaultKey | `vsp:v1:vault:<vault_id>` |
 | Item (JSON) | vaultKey | `vsp:v1:item:<vault_id>:<item_id>` |
+| Attachment (file bytes, see §6) | fileKey | `vsp:v1:attachment:<attachment_id>` |
 
 JSON plaintexts are UTF-8 JSON objects. Readers must not depend on key order or whitespace.
 
@@ -174,6 +175,26 @@ top-level strings; blank ones are left out. Dates are `YYYY-MM-DD`.
 - **Fingerprint:** `SHA256:` + unpadded base64 of SHA-256 over the decoded public blob, as `ssh-keygen -l` prints.
 
 A type an app doesn't know is shown as a generic item (title, notes, custom fields) and its `type` is kept.
+
+**Attachments.** Any item may carry files, listed in display order:
+
+```json
+"attachments": [
+  {"id": "5e6f…", "name": "passport.pdf", "mime": "application/pdf", "size": 182344, "key": "<base64url, 32 bytes>"}
+]
+```
+
+- `id`: random UUID v4, also the attachment's id on the server. `size`: bytes **before** encryption.
+  `mime`: the file's media type, or `application/octet-stream`.
+- `key` (`fileKey`): 32 random bytes per file. Because each file has its own key, held only in the sealed item,
+  moving an item to another vault moves its files without re-encrypting them.
+- The stored file is binary, not JSON:
+  ```
+  blob = 0x01 ‖ nonce(12 random bytes) ‖ AES-256-GCM(fileKey, file bytes, aad = "vsp:v1:attachment:<id>")
+  ```
+  It is exactly 29 bytes longer than the file. Readers reject any first byte other than `0x01`.
+- Vectors: `attachments` in `test-vectors.json`. Upload and download: `api.md`, *Attachments*.
+- At most 25 MB per file (before encryption) and 50 files per item.
 
 Custom fields, in display order:
 
