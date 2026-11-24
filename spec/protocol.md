@@ -155,6 +155,7 @@ top-level strings; blank ones are left out. Dates are `YYYY-MM-DD`.
 | `passport` | `full_name`, `passport_number`, `nationality`, `issued`, `expires` |
 | `driver_license` | `full_name`, `license_number`, `license_class`, `authority`, `expires` |
 | `membership` | `organization`, `member_name`, `member_id`, `pin`, `expires` |
+| `one_time_code` | `issuer`, `username`, `totp` (a code without a password, e.g. for an account signed in elsewhere) |
 
 **SSH keys** (`ssh_key`). Reference: `BE/shared/vaultspec_shared/ssh.py`; vectors: `ssh-vectors.json`.
 
@@ -195,6 +196,44 @@ A type an app doesn't know is shown as a generic item (title, notes, custom fiel
   It is exactly 29 bytes longer than the file. Readers reject any first byte other than `0x01`.
 - Vectors: `attachments` in `test-vectors.json`. Upload and download: `api.md`, *Attachments*.
 - At most 25 MB per file (before encryption) and 50 files per item.
+
+**One-time codes (TOTP).** `totp` (on `login` and `one_time_code`, or a custom field of kind `totp`) is either an
+`otpauth://totp/…` link or a bare base32 setup key (spaces and case ignored; defaults SHA-1, 6 digits, 30 s).
+Apps read `secret`, `algorithm` (`SHA1`, `SHA256`, `SHA512`), `digits` (6–8), `period` and `issuer` from the link
+and compute codes as RFC 6238. Scanning a QR code stores the link exactly as scanned. `otpauth://hotp` and
+`otpauth-migration://` links are rejected with a clear message.
+
+**Passkeys.** A `login` may carry passkeys. Reference: `BE/shared/vaultspec_shared/webauthn.py`; vectors:
+`passkeys` in `test-vectors.json`.
+
+```json
+"passkeys": [
+  {"id": "c1d2…", "credential_id": "<base64url>", "rp_id": "github.com", "rp_name": "GitHub",
+   "user_handle": "<base64url>", "user_name": "alex", "user_display_name": "Alex Doe",
+   "key": "<base64url PKCS#8 DER, P-256>", "created": "2026-11-24T10:00:00Z"}
+]
+```
+
+- `id`: random UUID, stable. `credential_id`: 16 random bytes for passkeys made by VaultSpec; imported ones keep
+  theirs. `rp_name`, `user_display_name`: optional, for display.
+- Only ES256 (COSE alg −7, ECDSA P-256 with SHA-256). A request that doesn't allow −7 is declined.
+- AAGUID `4ae848f4-c645-4695-beb7-91d35893e63e`. Attestation is always `none`. The counter is always 0. Flags are
+  UP, UV, BE and BS (`0x1D`), plus AT (`0x40`) when registering.
+  ```
+  registration authData = SHA-256(rp_id) ‖ 0x5D ‖ 00000000 ‖ AAGUID ‖ len(credential_id) (2 bytes, big-endian)
+                          ‖ credential_id ‖ COSE key {1: 2, 3: -7, -1: 1, -2: x, -3: y}
+  attestationObject     = CBOR {"fmt": "none", "attStmt": {}, "authData": …}     (CTAP2 canonical order)
+  assertion authData    = SHA-256(rp_id) ‖ 0x1D ‖ 00000000
+  signature             = ECDSA-P256-SHA256(authData ‖ clientDataHash), DER-encoded
+  ```
+- **Saving:** a new passkey goes onto the login in the chosen vault whose `urls` match `rp_id` (the host equals
+  `rp_id` or ends with `.` + `rp_id`) and whose `username` equals `user_name`; else onto a matching login without a
+  username; else a new login is made with `title` = `rp_name` or `rp_id`, `urls` = `["https://<rp_id>"]` and
+  `username` = `user_name`. A passkey with the same `rp_id` and `user_handle` is replaced, as WebAuthn requires.
+- **Signing in:** offer every passkey whose `rp_id` equals the request's; if the request lists
+  `allowCredentials`, only those.
+- Exports keep passkeys (CSV leaves them out). Importers bring in passkeys where the source exports them
+  (Bitwarden `fido2Credentials`).
 
 Custom fields, in display order:
 

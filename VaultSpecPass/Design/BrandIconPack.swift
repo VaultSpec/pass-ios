@@ -10,11 +10,11 @@ struct BrandIcon {
     var color: Color { Color(hex: rgb) }
 }
 
-/// Offline brand icon pack (Simple Icons, CC0) under Resources/brand_icons.
+/// Offline brand icon pack (Simple Icons, CC0) under AppResources/brand_icons (app target only).
 /// Lookups never touch the network.
 enum BrandIconPack {
     static let viewport: CGFloat = 24
-    /// Xcode's synchronized Resources group flattens `Resources/brand_icons/{index.tsv,p/<slug>}`
+    /// Xcode's synchronized AppResources group flattens `brand_icons/{index.tsv,p/<slug>}`
     /// into the app bundle root, so lookups use Bundle.main without a subdirectory.
 
     private final class Index {
@@ -25,6 +25,13 @@ enum BrandIconPack {
             self.names = names
         }
     }
+
+    /// The app's bundle, also from the AutoFill extension (which lives in the app's PlugIns folder and doesn't copy the icons).
+    private static let resources: Bundle = {
+        let main = Bundle.main
+        guard main.bundleURL.pathExtension == "appex" else { return main }
+        return Bundle(url: main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()) ?? main
+    }()
 
     private static let lock = NSLock()
     private static var index: Index?
@@ -71,7 +78,7 @@ enum BrandIconPack {
             return cached
         }
         lock.unlock()
-        guard let url = Bundle.main.url(forResource: slug, withExtension: nil),
+        guard let url = resources.url(forResource: slug, withExtension: nil),
               let data = try? String(contentsOf: url, encoding: .utf8),
               let cgPath = SVGPathParser.parse(data) else { return nil }
         lock.lock()
@@ -88,7 +95,7 @@ enum BrandIconPack {
         var names: [String: String] = [:]
         colors.reserveCapacity(4096)
         names.reserveCapacity(1024)
-        if let url = Bundle.main.url(forResource: "index", withExtension: "tsv"),
+        if let url = resources.url(forResource: "index", withExtension: "tsv"),
            let text = try? String(contentsOf: url, encoding: .utf8) {
             for line in text.split(whereSeparator: \.isNewline) {
                 let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)

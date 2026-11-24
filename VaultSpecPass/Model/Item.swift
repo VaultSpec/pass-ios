@@ -99,6 +99,7 @@ nonisolated enum ItemType: String, CaseIterable, Identifiable, Sendable {
     case passport
     case driverLicense = "driver_license"
     case membership
+    case oneTimeCode = "one_time_code"
     /// A type from a newer app. Shown with notes and custom fields; its "type" is kept as it was.
     case other = ""
 
@@ -124,6 +125,7 @@ nonisolated enum ItemType: String, CaseIterable, Identifiable, Sendable {
         case .passport: "Passport"
         case .driverLicense: "Driver License"
         case .membership: "Membership"
+        case .oneTimeCode: "One-Time Code"
         case .other: "Item"
         }
     }
@@ -230,6 +232,11 @@ nonisolated enum ItemType: String, CaseIterable, Identifiable, Sendable {
             FieldSpec(key: "pin", label: "PIN", kind: .concealed),
             FieldSpec(key: "expires", label: "Expires", kind: .date),
         ]
+        case .oneTimeCode: [
+            FieldSpec(key: "issuer", label: "Issuer", kind: .text),
+            FieldSpec(key: "username", label: "Account", kind: .text),
+            FieldSpec(key: "totp", label: "One-Time Password", kind: .totp),
+        ]
         case .other: []
         }
     }
@@ -244,7 +251,7 @@ nonisolated enum ItemType: String, CaseIterable, Identifiable, Sendable {
 
 /// How the "New Item" sheet groups the types.
 nonisolated let newItemGroups: [(String, [ItemType])] = [
-    ("Popular", [.login, .password, .note, .apiCredential]),
+    ("Popular", [.login, .password, .note, .oneTimeCode, .apiCredential]),
     ("Finance", [.card, .bankAccount, .cryptoWallet]),
     ("Identity", [.identity, .passport, .driverLicense, .membership]),
     ("Infrastructure", [.server, .database, .sshKey, .wifi, .emailAccount, .softwareLicense]),
@@ -346,6 +353,24 @@ nonisolated struct ItemPayload: Codable, Equatable, Hashable, Sendable {
         }
     }
 
+    /// Passkeys on a login (protocol §6, Passkeys).
+    var passkeys: [Passkey] {
+        get { fields["passkeys"]?.array?.compactMap { $0.object.flatMap(Passkey.init(raw:)) } ?? [] }
+        set { fields["passkeys"] = newValue.isEmpty ? nil : .array(newValue.map { .object($0.raw) }) }
+    }
+
+    /// Every one-time code the item holds that works: the built-in one, then custom fields.
+    var oneTimeCodes: [(id: String, label: String, code: OneTimeCode)] {
+        var out: [(id: String, label: String, code: OneTimeCode)] = []
+        if type.fields.contains(where: { $0.key == "totp" }), let code = OneTimeCode(totp) {
+            out.append(("totp", "One-Time Password", code))
+        }
+        for field in customFields where field.kind == .totp {
+            if let code = OneTimeCode(field.value) { out.append((field.id, field.label.isEmpty ? "One-Time Password" : field.label, code)) }
+        }
+        return out
+    }
+
     /// Files in the item (protocol §6), each with its own key.
     var attachments: [Attachment] {
         get { fields["attachments"]?.array?.compactMap { $0.object.flatMap(Attachment.init(raw:)) } ?? [] }
@@ -402,6 +427,7 @@ nonisolated struct ItemPayload: Codable, Equatable, Hashable, Sendable {
     /// Shown in lists: the title, or the first website's host, or the type label.
     var displayTitle: String {
         if !title.isEmpty { return title }
+        if type == .oneTimeCode, !text("issuer").isEmpty { return text("issuer") }
         return Self.host(urls.first ?? "") ?? type.label
     }
 
@@ -426,6 +452,7 @@ nonisolated struct ItemPayload: Codable, Equatable, Hashable, Sendable {
         case .passport: [text("full_name"), text("nationality")].filter { !$0.isEmpty }.joined(separator: " · ")
         case .driverLicense: [text("full_name"), text("license_class")].filter { !$0.isEmpty }.joined(separator: " · ")
         case .membership: [text("organization"), text("member_id")].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .oneTimeCode: username.isEmpty ? text("issuer") : username
         case .note, .other: ""
         }
         if !specific.isEmpty { return specific }
@@ -593,6 +620,7 @@ nonisolated struct OneTimeCode: Sendable {
     init?(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let components = URLComponents(string: text), components.scheme?.lowercased() == "otpauth" {
+            guard components.host?.lowercased() == "totp" else { return nil }
             let query = Dictionary((components.queryItems ?? []).compactMap { i in i.value.map { (i.name.lowercased(), $0) } },
                                    uniquingKeysWith: { a, _ in a })
             guard let raw = query["secret"], let key = Base32.decode(Base32.normalize(raw)) else { return nil }
@@ -624,9 +652,68 @@ nonisolated struct OneTimeCode: Sendable {
 
     func secondsRemaining(at date: Date = .now) -> Int { period - Int(date.timeIntervalSince1970) % period }
 
+    /// Why `text` can't be used, or nil when it can (or is blank).
+    static func problem(_ text: String) -> String? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if t.isEmpty { return nil }
+        if t.hasPrefix("otpauth-migration://") { return "This is a Google Authenticator export. Export the accounts one at a time instead." }
+        if t.hasPrefix("otpauth://hotp") { return "Counter-based (HOTP) codes aren't supported. Only time-based codes are." }
+        return OneTimeCode(text) == nil ? "This isn't a setup key or otpauth:// link." : nil
+    }
+
+    /// Issuer and account name from an otpauth:// link's label and parameters.
+    static func label(of link: String) -> (issuer: String, account: String) {
+        guard let parts = URLComponents(string: link.trimmingCharacters(in: .whitespacesAndNewlines)) else { return ("", "") }
+        var label = parts.path
+        while label.hasPrefix("/") { label.removeFirst() }
+        let issuerParam = parts.queryItems?.first { $0.name.lowercased() == "issuer" }?.value
+        if let colon = label.firstIndex(of: ":") {
+            let account = label[label.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            return ((issuerParam ?? String(label[..<colon])).trimmingCharacters(in: .whitespaces), account)
+        }
+        return ((issuerParam ?? "").trimmingCharacters(in: .whitespaces), label.trimmingCharacters(in: .whitespaces))
+    }
+
     static func formatted(_ code: String) -> String {
         guard code.count >= 6 else { return code }
         let middle = code.index(code.startIndex, offsetBy: code.count / 2)
         return code[..<middle] + " " + code[middle...]
+    }
+}
+
+/// A passkey stored on a login (protocol §6, Passkeys). Keys this version doesn't know are kept in `raw`.
+nonisolated struct Passkey: Identifiable, Hashable, Sendable {
+    var raw: [String: JSONValue]
+
+    var id: String { raw["id"]?.string ?? credentialID }
+    var credentialID: String { raw["credential_id"]?.string ?? "" }
+    var rpID: String { raw["rp_id"]?.string ?? "" }
+    var rpName: String { raw["rp_name"]?.string ?? "" }
+    var userHandle: String { raw["user_handle"]?.string ?? "" }
+    var userName: String { raw["user_name"]?.string ?? "" }
+    var userDisplayName: String { raw["user_display_name"]?.string ?? "" }
+    /// base64url PKCS#8 DER of the P-256 private key.
+    var key: String { raw["key"]?.string ?? "" }
+    var created: Date? { raw["created"]?.string.flatMap { try? Date($0, strategy: .iso8601) } }
+
+    init?(raw: [String: JSONValue]) {
+        guard raw["credential_id"]?.string != nil, raw["rp_id"]?.string != nil, raw["key"]?.string != nil else { return nil }
+        self.raw = raw
+    }
+
+    init(credentialID: Data, rpID: String, rpName: String, userHandle: Data, userName: String, userDisplayName: String,
+         privateKey: Data, created: Date = .now) {
+        var raw: [String: JSONValue] = [
+            "id": .string(UUID().uuidString.lowercased()),
+            "credential_id": .string(credentialID.base64URL),
+            "rp_id": .string(rpID),
+            "user_handle": .string(userHandle.base64URL),
+            "user_name": .string(userName),
+            "key": .string(privateKey.base64URL),
+            "created": .string(created.formatted(.iso8601)),
+        ]
+        if !rpName.isEmpty { raw["rp_name"] = .string(rpName) }
+        if !userDisplayName.isEmpty { raw["user_display_name"] = .string(userDisplayName) }
+        self.raw = raw
     }
 }

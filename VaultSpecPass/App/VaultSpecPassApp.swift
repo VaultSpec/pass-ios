@@ -38,6 +38,10 @@ struct RootView: View {
             }
         }
         .animation(.smooth(duration: 0.35), value: store.phase)
+        .onOpenURL { url in
+            // "Set Up Codes In": a site's otpauth:// link or QR code opens here; it's added after unlocking
+            if url.scheme?.lowercased() == "otpauth" { store.pendingCodeSetup = url.absoluteString }
+        }
         .animation(.easeInOut(duration: 0.2), value: scenePhase)
         .onChange(of: scenePhase) { _, phase in
             switch phase {

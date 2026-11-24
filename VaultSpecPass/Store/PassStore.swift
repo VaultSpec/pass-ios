@@ -46,9 +46,12 @@ final class PassStore {
     private(set) var lastSyncError: String?
     private(set) var biometricsEnabled: Bool
     /// The vault the list shows, or nil for all vaults.
-    private(set) var selectedVaultID: String? = UserDefaults.standard.string(forKey: PassStore.selectedVaultKey)
+    private(set) var selectedVaultID: String? = Shared.defaults.string(forKey: PassStore.selectedVaultKey)
     /// Items in the selected vault (all items when none is selected).
     var visibleItems: [Item] { selectedVaultID.map { id in items.filter { $0.vaultID == id } } ?? items }
+    /// An otpauth:// link the app was opened with, waiting for the vault to be unlocked to become a new item.
+    var pendingCodeSetup: String?
+    var lastCodeSetupError: String?
     /// The new account's recovery key, shown once before the account is registered.
     private(set) var pendingRecoveryKey: String?
 
@@ -76,16 +79,22 @@ final class PassStore {
         let data: Data
     }
 
-    init() {
+    /// - Parameter migrate: the app moves older data where the AutoFill extension can reach it.
+    init(migrate: Bool = true) {
+        if migrate {
+            Shared.migrateDefaults([Self.biometricsFlag, Self.selectedVaultKey])
+            Keychain.migrateToSharedGroup()
+        }
         let saved = LocalStore.loadAccount()
-        biometricsEnabled = UserDefaults.standard.bool(forKey: Self.biometricsFlag)
+        biometricsEnabled = Shared.defaults.bool(forKey: Self.biometricsFlag)
         phase = saved == nil ? .welcome : .locked
         try? FileManager.default.removeItem(at: Self.openedFiles)
         account = saved
         email = saved?.keys.email ?? ""
         let api = self.api
         Task {
-            await api.configure(refreshToken: Keychain.read(.refreshToken).flatMap { String(data: $0, encoding: .utf8) }) { token in
+            await api.configure(refreshToken: Keychain.read(.refreshToken).flatMap { String(data: $0, encoding: .utf8) },
+                                saved: { Keychain.read(.refreshToken).flatMap { String(data: $0, encoding: .utf8) } }) { token in
                 if let token { try? Keychain.save(Data(token.utf8), as: .refreshToken) } else { Keychain.delete(.refreshToken) }
             }
         }
@@ -116,7 +125,7 @@ final class PassStore {
             Keychain.delete(.biometricAccountKey)
         }
         biometricsEnabled = enabled
-        UserDefaults.standard.set(enabled, forKey: Self.biometricsFlag)
+        Shared.defaults.set(enabled, forKey: Self.biometricsFlag)
     }
 
     // MARK: VaultSpec account: email + account password + emailed code
@@ -297,7 +306,8 @@ final class PassStore {
         LocalStore.eraseAll()
         try? FileManager.default.removeItem(at: Self.openedFiles)
         selectVault(nil)
-        UserDefaults.standard.removeObject(forKey: Self.biometricsFlag)
+        Shared.defaults.removeObject(forKey: Self.biometricsFlag)
+        CredentialIdentities.clear()
         biometricsEnabled = false
         account = nil
         cache = .empty
@@ -386,6 +396,7 @@ final class PassStore {
             return Item(id: remote.id, vaultID: remote.vault_id, version: remote.version, payload: payload)
         }
         .sorted { $0.payload.displayTitle.localizedCaseInsensitiveCompare($1.payload.displayTitle) == .orderedAscending }
+        CredentialIdentities.update(items)
     }
 
     // MARK: Editing
@@ -394,7 +405,7 @@ final class PassStore {
 
     func selectVault(_ id: String?) {
         selectedVaultID = id
-        UserDefaults.standard.set(id, forKey: Self.selectedVaultKey)
+        Shared.defaults.set(id, forKey: Self.selectedVaultKey)
     }
 
     private func vaultMetadata(_ key: Data, id: String, name: String, icon: String) throws -> VSP.Envelope {

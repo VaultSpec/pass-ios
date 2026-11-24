@@ -39,9 +39,19 @@ nonisolated enum LocalStore {
         }
     }
 
+    /// In the App Group container, so the AutoFill extension can read it.
     private static var directory: URL {
-        let url = URL.applicationSupportDirectory.appending(path: "VaultSpecPass", directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let url = Shared.container.appending(path: "VaultSpecPass", directoryHint: .isDirectory)
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: url.path) {
+            // Before the App Group, these files lived in the app's own Application Support
+            let old = URL.applicationSupportDirectory.appending(path: "VaultSpecPass", directoryHint: .isDirectory)
+            if old != url, fm.fileExists(atPath: old.path) {
+                try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? fm.moveItem(at: old, to: url)
+            }
+        }
+        try? fm.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
 

@@ -20,6 +20,7 @@ struct HomeView: View {
         let id = UUID()
         let item: Item?
         let kind: ItemType
+        var codeLink: String?
     }
 
     var body: some View {
@@ -65,7 +66,7 @@ struct HomeView: View {
             }
         }
         .sheet(item: $editing) { req in
-            ItemEditView(item: req.item, kind: req.kind, defaultVault: store.selectedVaultID) { saved in
+            ItemEditView(item: req.item, kind: req.kind, defaultVault: store.selectedVaultID, codeLink: req.codeLink) { saved in
                 selectedId = saved.id
                 tab = .vault
             }
@@ -82,11 +83,32 @@ struct HomeView: View {
             VaultPickerSheet { manageAfterPicker = true }
         }
         .sheet(isPresented: $managingVaults) { VaultsView() }
+        .task(id: store.pendingCodeSetup) {
+            guard let link = store.pendingCodeSetup else { return }
+            store.pendingCodeSetup = nil
+            if let problem = OneTimeCode.problem(link) { store.lastCodeSetupError = problem; return }
+            tab = .vault
+            editing = EditRequest(item: nil, kind: .oneTimeCode, codeLink: link)
+        }
+        .alert("Can't add this code", isPresented: Binding(get: { store.lastCodeSetupError != nil },
+                                                            set: { if !$0 { store.lastCodeSetupError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.lastCodeSetupError ?? "")
+        }
     }
 
     @ViewBuilder
     private func tabContent(layout: VaultLayout, showListHeader: Bool) -> some View {
         switch tab {
+        case .codes:
+            CodesView { item in
+                selectedId = item.id
+                tab = .vault
+            } onAdd: {
+                tab = .vault
+                editing = EditRequest(item: nil, kind: .oneTimeCode)
+            }
         case .generator:
             GeneratorView(embedded: true)
         case .settings:
@@ -544,6 +566,7 @@ struct ItemDetailView: View {
     @State private var fileError: String?
     @State private var confirmingKeyExport = false
     @State private var exportingKey = false
+    @State private var removingPasskey: Passkey?
 
     private var vault: VaultInfo? { store.vaults.first { $0.id == item.vaultID } }
 
@@ -589,6 +612,7 @@ struct ItemDetailView: View {
                                 }
                             }
                         }
+                        if !p.passkeys.isEmpty { passkeysSection(p.passkeys) }
                         ForEach(Array(p.customSections.enumerated()), id: \.offset) { _, section in
                             let (name, fields) = section
                             if !name.isEmpty {
@@ -637,9 +661,63 @@ struct ItemDetailView: View {
                  + (item.payload.text("passphrase").isEmpty ? "." : " (the key's own passphrase still protects it).")
                  + " Delete it when you're done.")
         }
+        .confirmationDialog("Remove this passkey?", isPresented: Binding(
+            get: { removingPasskey != nil }, set: { if !$0 { removingPasskey = nil } }
+        ), titleVisibility: .visible, presenting: removingPasskey) { key in
+            Button("Remove Passkey", role: .destructive) { remove(key) }
+        } message: { key in
+            Text("You won't be able to sign in to \(key.rpID) with it any more. Remove it from your account on the site too.")
+        }
         .fileExporter(isPresented: $exportingKey, document: SSHKeyFile(text: item.payload.text("private_key")),
                       contentType: .data, defaultFilename: SSHKeys.fileName(item.payload.text("public_key"))) { result in
             if case .success = result { withAnimation(.snappy) { toast = "Private key saved" } }
+        }
+    }
+
+    /// Passkeys on this login: who they sign in as, and where.
+    private func passkeysSection(_ keys: [Passkey]) -> some View {
+        let colors = PassColors.current(scheme)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(keys.count == 1 ? "Passkey" : "Passkeys").font(.caption.weight(.semibold)).foregroundStyle(colors.muted)
+                .padding(.horizontal, 18).padding(.top, 14)
+            ForEach(keys) { key in
+                HStack(spacing: 14) {
+                    Image(systemName: "person.badge.key.fill")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(colors.accentText)
+                        .frame(width: 40, height: 40)
+                        .background(colors.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(key.userDisplayName.isEmpty ? (key.userName.isEmpty ? "Passkey" : key.userName) : key.userDisplayName)
+                            .font(.body.weight(.semibold)).foregroundStyle(colors.text).lineLimit(1)
+                        Text([key.rpName.isEmpty || key.rpName == key.rpID ? key.rpID : "\(key.rpName) (\(key.rpID))",
+                              key.created.map { "Created \($0.formatted(date: .abbreviated, time: .omitted))" } ?? ""]
+                            .filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(colors.muted).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    if vault?.canEdit == true {
+                        RoundAction(symbol: "minus.circle", label: "Remove passkey", tint: colors.muted) { removingPasskey = key }
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+            }
+        }
+        .padding(.bottom, 8)
+        .passCard(radius: 22)
+    }
+
+    private func remove(_ key: Passkey) {
+        var payload = item.payload
+        payload.passkeys.removeAll { $0.id == key.id }
+        Task {
+            do {
+                _ = try await store.save(payload, existing: item, vaultID: item.vaultID)
+                withAnimation(.snappy) { toast = "Passkey removed" }
+            } catch {
+                fileError = error.localizedDescription
+            }
         }
     }
 

@@ -67,6 +67,7 @@ extension ItemType {
         case .passport: "airplane"
         case .driverLicense: "car.fill"
         case .membership: "person.crop.circle.badge.checkmark"
+        case .oneTimeCode: "timer"
         case .other: "square.grid.2x2"
         }
     }
@@ -90,6 +91,7 @@ extension ItemType {
         case .passport: Color(hex: 0xC084FC)
         case .driverLicense: Color(hex: 0x4ADE80)
         case .membership: Color(hex: 0xFB7185)
+        case .oneTimeCode: Color(hex: 0x5EEAD4)
         case .other: Color(hex: 0xA1A1AA)
         }
     }
@@ -113,6 +115,7 @@ extension ItemType {
         case .passport: "Passport number and dates"
         case .driverLicense: "License number, class and expiry"
         case .membership: "Loyalty, gym or club membership"
+        case .oneTimeCode: "Two-factor codes for an account"
         case .other: ""
         }
     }

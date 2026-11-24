@@ -33,20 +33,31 @@ struct ItemEditView: View {
     @State private var keptFiles: [Attachment]
     @State private var newFiles: [PassStore.NewFile] = []
     @State private var pickingFiles = false
+    /// The field a QR scan fills: a built-in key, or a custom field's id prefixed with "field:".
+    @State private var scanTarget: String?
 
-    init(item: Item?, kind: ItemType, defaultVault: String?, onSaved: @escaping (Item) -> Void = { _ in }) {
+    /// - Parameter codeLink: an otpauth:// link to start a new item with (its issuer and account fill the title and fields).
+    init(item: Item?, kind: ItemType, defaultVault: String?, codeLink: String? = nil, onSaved: @escaping (Item) -> Void = { _ in }) {
         self.item = item
         self.kind = kind
         self.defaultVault = defaultVault
         self.onSaved = onSaved
         let payload = item?.payload ?? ItemPayload(type: kind)
         _keptFiles = State(initialValue: payload.attachments)
-        _title = State(initialValue: payload.title)
         let fieldType = ItemType.of(payload.typeWire.isEmpty ? kind.wire : payload.typeWire)
         var initial: [String: String] = [:]
         for spec in fieldType.fields {
             initial[spec.key] = payload.text(spec.key)
         }
+        var title = payload.title
+        if let codeLink, item == nil {
+            let label = OneTimeCode.label(of: codeLink)
+            initial["totp"] = codeLink
+            if fieldType.fields.contains(where: { $0.key == "issuer" }) { initial["issuer"] = label.issuer }
+            if fieldType.fields.contains(where: { $0.key == "username" }) { initial["username"] = label.account }
+            if title.isEmpty { title = label.issuer }
+        }
+        _title = State(initialValue: title)
         _values = State(initialValue: initial)
         _urls = State(initialValue: payload.urls.isEmpty ? [""] : payload.urls)
         _notes = State(initialValue: payload.notes)
@@ -231,6 +242,11 @@ struct ItemEditView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .background { Backdrop() }
+        .sheet(isPresented: Binding(get: { scanTarget != nil }, set: { if !$0 { scanTarget = nil } })) {
+            if let target = scanTarget {
+                QRScanSheet { link in scanned(link, into: target) }
+            }
+        }
         .sheet(isPresented: $showingGenerator) {
             GeneratorView { password in
                 if let key = generatorKey {
@@ -332,9 +348,11 @@ struct ItemEditView: View {
                     .padding(.bottom, Space.md)
             }
         case .totp:
-            FormRow(label: spec.label, text: binding, monospace: true)
-            if !(values[spec.key] ?? "").isEmpty, OneTimeCode(values[spec.key] ?? "") == nil {
-                Text("That isn't a valid setup key.")
+            FormRow(label: spec.label, text: binding, monospace: true) {
+                RoundAction(symbol: "qrcode.viewfinder", label: "Scan QR Code") { scanTarget = spec.key }
+            }
+            if let problem = OneTimeCode.problem(values[spec.key] ?? "") {
+                Text(problem)
                     .font(.footnote).foregroundStyle(Danger)
                     .padding(.horizontal, Space.lg)
                     .padding(.bottom, Space.sm)
@@ -390,6 +408,18 @@ struct ItemEditView: View {
                     get: { customFields[index].value },
                     set: { customFields[index].value = $0 }
                 ), multiline: true)
+            case .totp:
+                let id = customFields[index].id
+                FormRow(label: "Value", text: Binding(
+                    get: { customFields[index].value },
+                    set: { customFields[index].value = $0 }
+                ), monospace: true) {
+                    RoundAction(symbol: "qrcode.viewfinder", label: "Scan QR Code") { scanTarget = "field:" + id }
+                }
+                if let problem = OneTimeCode.problem(customFields[index].value) {
+                    Text(problem).font(.footnote).foregroundStyle(Danger)
+                        .padding(.horizontal, Space.lg).padding(.bottom, Space.sm)
+                }
             default:
                 FormRow(label: "Value", text: Binding(
                     get: { customFields[index].value },
@@ -402,6 +432,22 @@ struct ItemEditView: View {
             .font(.caption)
             .padding(.horizontal, Space.lg)
             .padding(.bottom, Space.md)
+        }
+    }
+
+    /// A scanned otpauth:// link goes into the field that asked for it; empty title, issuer and account come from its label.
+    private func scanned(_ link: String, into target: String) {
+        if target.hasPrefix("field:") {
+            let id = String(target.dropFirst(6))
+            if let i = customFields.firstIndex(where: { $0.id == id }) { customFields[i].value = link }
+        } else {
+            values[target] = link
+        }
+        let label = OneTimeCode.label(of: link)
+        if title.trimmingCharacters(in: .whitespaces).isEmpty, !label.issuer.isEmpty { title = label.issuer }
+        if editType.fields.contains(where: { $0.key == "issuer" }), (values["issuer"] ?? "").isEmpty { values["issuer"] = label.issuer }
+        if editType.fields.contains(where: { $0.key == "username" }), (values["username"] ?? "").isEmpty, !label.account.isEmpty {
+            values["username"] = label.account
         }
     }
 
@@ -439,6 +485,12 @@ struct ItemEditView: View {
     }
 
     private func save() {
+        let codes = editType.fields.filter { $0.kind == .totp }.map { values[$0.key] ?? "" }
+            + customFields.filter { $0.kind == .totp }.map(\.value)
+        if let problem = codes.lazy.compactMap(OneTimeCode.problem).first {
+            error = problem
+            return
+        }
         working = true
         error = nil
         Task {

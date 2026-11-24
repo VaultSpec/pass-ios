@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 struct SettingsView: View {
@@ -11,6 +12,7 @@ struct SettingsView: View {
     @State private var showingExtraSecurity = false
     @State private var showingDelete = false
     @State private var showingVaults = false
+    @State private var autoFillOn: Bool?
     @State private var confirmingSignOut = false
     @State private var error: String?
 
@@ -55,6 +57,16 @@ struct SettingsView: View {
                     settingsGroup("Vaults") {
                         settingsAction("Vaults & File Storage", symbol: "square.stack.3d.up",
                                        detail: "\(store.vaults.count)") { showingVaults = true }
+                    }
+
+                    settingsGroup("AutoFill") {
+                        settingsAction("Passwords, Passkeys & Codes", symbol: "rectangle.and.pencil.and.ellipsis",
+                                       detail: autoFillOn.map { $0 ? "On" : "Off" }) {
+                            ASSettingsHelper.openCredentialProviderAppSettings { _ in }
+                        }
+                        Text(autoFillHint)
+                            .font(.footnote).foregroundStyle(p.muted)
+                            .padding(.horizontal, Space.lg).padding(.bottom, Space.lg)
                     }
 
                     settingsGroup("Security") {
@@ -170,6 +182,10 @@ struct SettingsView: View {
         .sheet(isPresented: $showingPassword) { ChangePasswordView() }
         .sheet(isPresented: $showingExtraSecurity) { ExtraSecurityView() }
         .sheet(isPresented: $showingVaults) { VaultsView() }
+        .task { await refreshAutoFillState() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await refreshAutoFillState() }
+        }
         .sheet(isPresented: $showingDelete) { DeleteAccountView() }
         .confirmationDialog("Sign out of VaultSpec Pass?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("Sign Out", role: .destructive) {
@@ -202,6 +218,22 @@ struct SettingsView: View {
             .foregroundStyle(tint ?? p.text)
             .frame(width: 28, height: 28)
             .background(p.raised, in: Circle())
+    }
+
+    private var autoFillHint: String {
+        let biometry = store.biometryName ?? "Face ID"
+        if autoFillOn != true {
+            return "Turn on VaultSpec Pass in Settings → General → AutoFill & Passwords to fill passwords, passkeys and codes in apps and Safari."
+        }
+        return store.biometricsEnabled
+            ? "AutoFill unlocks your vault with \(biometry)."
+            : "AutoFill unlocks your vault with \(biometry). Turn on Unlock with \(biometry) below to use it."
+    }
+
+    private func refreshAutoFillState() async {
+        let state = await ASCredentialIdentityStore.shared.state()
+        autoFillOn = state.isEnabled
+        if state.isEnabled { CredentialIdentities.update(store.items) }
     }
 
     private func settingsAction(_ title: String, symbol: String, detail: String? = nil, action: @escaping () -> Void) -> some View {

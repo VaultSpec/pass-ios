@@ -148,6 +148,8 @@ actor APIClient {
     private var refreshToken: String?
     /// Called with the new refresh token whenever it rotates, so it can be saved to the Keychain.
     private var onRefreshTokenChange: (@Sendable (String?) -> Void)?
+    /// The saved refresh token, read just before refreshing: the AutoFill extension may have rotated it.
+    private var savedRefreshToken: (@Sendable () -> String?)?
 
     init(baseURL: URL = APIClient.defaultBaseURL, cloudURL: URL = APIClient.defaultCloudURL) {
         self.baseURL = baseURL
@@ -161,8 +163,9 @@ actor APIClient {
         fileSession = URLSession(configuration: files)
     }
 
-    func configure(refreshToken: String?, onChange: @escaping @Sendable (String?) -> Void) {
+    func configure(refreshToken: String?, saved: (@Sendable () -> String?)? = nil, onChange: @escaping @Sendable (String?) -> Void) {
         self.refreshToken = refreshToken
+        savedRefreshToken = saved
         onRefreshTokenChange = onChange
     }
 
@@ -370,14 +373,17 @@ actor APIClient {
     }
 
     private func refresh() async throws {
-        guard let refreshToken else { throw Failure.signedOut }
-        do {
-            let tokens: Tokens = try await call("POST", "/auth/refresh", body: ["refresh_token": refreshToken])
-            accessToken = tokens.access_token
-            setRefresh(tokens.refresh_token)
-        } catch let failure as Failure where failure.status == 401 {
-            clearTokens()
-            throw Failure.signedOut
+        try await Shared.withLock("session") {
+            if let latest = savedRefreshToken?() { refreshToken = latest }
+            guard let refreshToken else { throw Failure.signedOut }
+            do {
+                let tokens: Tokens = try await call("POST", "/auth/refresh", body: ["refresh_token": refreshToken])
+                accessToken = tokens.access_token
+                setRefresh(tokens.refresh_token)
+            } catch let failure as Failure where failure.status == 401 {
+                clearTokens()
+                throw Failure.signedOut
+            }
         }
     }
 

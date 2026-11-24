@@ -2,6 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>One-time code setup</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>otpauth</string>
+			</array>
+		</dict>
+	</array>
 	<!-- Debug builds only: production by default. For a backend on a Mac, set VSP_API_BASE_URL to
 	     http://<mac>.local:8000 and VSP_CLOUD_BASE_URL to http://<mac>.local:8080. -->
 	<key>VSPAPIBaseURL</key>

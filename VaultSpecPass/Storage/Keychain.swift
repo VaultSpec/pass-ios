@@ -27,6 +27,14 @@ nonisolated enum Keychain {
 
     private static let service = "com.vaultspec.pass"
 
+    /// Items written before the shared keychain group existed are in the app's own group, which the AutoFill
+    /// extension can't read. Re-saving puts them in the default group: the shared one (first in the entitlements).
+    static func migrateToSharedGroup() {
+        for item in [Item.refreshToken, .cloudRefreshToken] {
+            if let data = read(item) { try? save(data, as: item) }
+        }
+    }
+
     private static func baseQuery(_ item: Item) -> [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,

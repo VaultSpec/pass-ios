@@ -2,11 +2,12 @@ import SwiftUI
 
 /// Unlocked destinations, matching Android `Tab`.
 enum VaultTab: String, CaseIterable, Identifiable {
-    case vault, generator, settings
+    case vault, codes, generator, settings
     var id: String { rawValue }
     var label: String {
         switch self {
         case .vault: "Vault"
+        case .codes: "Codes"
         case .generator: "Generator"
         case .settings: "Settings"
         }
@@ -14,6 +15,7 @@ enum VaultTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .vault: "house.fill"
+        case .codes: "timer"
         case .generator: "lock.fill"
         case .settings: "person.fill"
         }
@@ -178,9 +180,9 @@ private struct NavDot: View {
         let p = PassColors.current(scheme)
         Button(action: action) {
             Image(systemName: tab.symbol)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 21, weight: .semibold))
                 .foregroundStyle(selected ? p.onAccent : p.text.opacity(0.92))
-                .frame(width: 56, height: 56)
+                .frame(width: 52, height: 52)
                 .background {
                     if selected {
                         Circle().fill(p.accent)
