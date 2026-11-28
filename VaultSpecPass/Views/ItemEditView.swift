@@ -1,4 +1,5 @@
 import SwiftUI
+import PassCore
 
 /// Create or edit any protocol item type using FormPage cards (no system Form).
 struct ItemEditView: View {
@@ -16,6 +17,7 @@ struct ItemEditView: View {
     @State private var notes: String
     @State private var favorite: Bool
     @State private var customFields: [CustomField]
+    @State private var variables: [EditableVariable]
     @State private var vaultID = ""
     @State private var showPasswordKeys: Set<String> = []
     @State private var generatorKey: String?
@@ -63,6 +65,7 @@ struct ItemEditView: View {
         _notes = State(initialValue: payload.notes)
         _favorite = State(initialValue: payload.favorite)
         _customFields = State(initialValue: payload.customFields)
+        _variables = State(initialValue: EditableVariable.list(payload.variables))
     }
 
     private var editableVaults: [VaultInfo] { store.vaults.filter(\.canEdit) }
@@ -139,6 +142,33 @@ struct ItemEditView: View {
                             ForEach(Array(editType.fields.enumerated()), id: \.element.key) { index, spec in
                                 if index > 0 { Divider().padding(.leading, Space.lg) }
                                 builtinRow(spec)
+                            }
+                        }
+                    }
+
+                    if editType == .environment {
+                        formSection("Variables") {
+                            ForEach($variables) { $row in
+                                if row.id != variables.first?.id { Divider().padding(.leading, Space.lg) }
+                                VStack(spacing: 0) {
+                                    FormRow(label: "Name", text: $row.variable.key, monospace: true) {
+                                        RoundAction(symbol: row.variable.secret ? "lock.fill" : "lock.open",
+                                                    label: row.variable.secret ? "Hidden. Show plainly" : "Shown plainly. Hide") {
+                                            row.variable.secret.toggle()
+                                        }
+                                        RoundAction(symbol: "minus.circle", label: "Remove Variable") {
+                                            variables.removeAll { $0.id == row.id }
+                                        }
+                                    }
+                                    FormRow(label: "Value", text: $row.variable.value, secret: row.variable.secret, monospace: true)
+                                }
+                            }
+                            if let problem = EnvironmentCheck.problem(variables) {
+                                Text(problem).font(.footnote).foregroundStyle(.red)
+                                    .padding(.horizontal, Space.lg).padding(.bottom, Space.sm)
+                            }
+                            FormAddRow(label: "Add Variable") {
+                                variables.append(EditableVariable(variable: EnvVariable(key: "", value: "", secret: true)))
                             }
                         }
                     }
@@ -491,6 +521,10 @@ struct ItemEditView: View {
             error = problem
             return
         }
+        if editType == .environment, let problem = EnvironmentCheck.problem(variables) {
+            error = problem
+            return
+        }
         working = true
         error = nil
         Task {
@@ -500,7 +534,7 @@ struct ItemEditView: View {
                 var values = values
                 // An SSH key's type is kept for display, read from its public key
                 if editType == .sshKey { values["key_type"] = SSHKeys.keyType(values["public_key"] ?? "") ?? "" }
-                let payload = base.edited(
+                var payload = base.edited(
                     title: title,
                     values: values,
                     urls: editType == .login ? urls : [],
@@ -508,6 +542,7 @@ struct ItemEditView: View {
                     favorite: favorite,
                     customFields: customFields
                 )
+                if editType == .environment { payload.variables = EnvironmentCheck.cleaned(variables) }
                 let removed = (item?.payload.attachments ?? []).filter { old in !keptFiles.contains { $0.id == old.id } }
                 let saved = try await store.save(payload, existing: item, vaultID: vaultID, newFiles: newFiles, removed: removed)
                 onSaved(saved)

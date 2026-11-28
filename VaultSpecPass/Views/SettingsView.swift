@@ -1,5 +1,6 @@
 import AuthenticationServices
 import SwiftUI
+import PassCore
 
 struct SettingsView: View {
     @Environment(PassStore.self) private var store

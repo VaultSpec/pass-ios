@@ -1,4 +1,5 @@
 import SwiftUI
+import PassCore
 
 /// Unlocked destinations, matching Android `Tab`.
 enum VaultTab: String, CaseIterable, Identifiable {
@@ -43,15 +44,6 @@ enum VaultFilter: Hashable {
     }
 }
 
-extension ItemType {
-    var plural: String {
-        switch self {
-        case .identity: "Identities"
-        case .wifi: "Wi-Fi Networks"
-        default: label + "s"
-        }
-    }
-}
 
 enum VaultLayout {
     case compact, medium, expanded

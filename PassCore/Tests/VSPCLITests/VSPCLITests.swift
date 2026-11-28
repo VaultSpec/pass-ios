@@ -1,0 +1,471 @@
+import Foundation
+import Testing
+@testable import PassCore
+@testable import VSPCLI
+
+// MARK: - Helpers
+
+final class Captured: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _out = "", _err = ""
+    var out: String { lock.withLock { _out } }
+    var err: String { lock.withLock { _err } }
+    func addOut(_ s: String) { lock.withLock { _out += s } }
+    func addErr(_ s: String) { lock.withLock { _err += s } }
+}
+
+/// Answers from a fixed set of vaults and items, like the app would; records every call.
+final class FakeBackend: VSPBackend, @unchecked Sendable {
+    private let lock = NSLock()
+    var data: ControlData
+    var calls: [(Control.Method, Control.Params)] = []
+    var failure: Control.Failure?
+
+    init(data: ControlData) { self.data = data }
+
+    func call(_ method: Control.Method, _ params: Control.Params) async throws -> Control.Result {
+        try lock.withLock {
+            calls.append((method, params))
+            if let failure { throw VSPError.from(failure) }
+            do {
+                switch method {
+                case .status: return Control.Result(status: .init(signedIn: true, unlocked: true, email: "me@example.com", sessionExpires: nil))
+                case .signin, .signout: return Control.Result(status: .init(signedIn: true, unlocked: true, email: nil, sessionExpires: nil))
+                case .vaults: return Control.Result(vaults: data.vaultRows)
+                case .items: return Control.Result(items: try data.itemRows(params))
+                case .item: return Control.Result(item: try data.detail(params))
+                case .resolve: return Control.Result(resolved: data.resolve(params.refs ?? []))
+                case .totp: return Control.Result(totp: try data.totp(params, at: Date()))
+                case .envSet:
+                    let (existing, payload) = try data.envSet(params)
+                    var updated = existing
+                    updated.payload = payload
+                    data = ControlData(vaults: data.vaults, items: data.items.map { $0.id == existing.id ? updated : $0 })
+                    return Control.Result(item: try data.detail(Control.Params(item: existing.id)))
+                case .envCreate, .itemCreate:
+                    let (vaultID, payload) = method == .envCreate ? try data.envCreate(params) : try data.itemCreate(params)
+                    let item = Item(id: "new-\(data.items.count)", vaultID: vaultID, version: 1, payload: payload)
+                    data = ControlData(vaults: data.vaults, items: data.items + [item])
+                    return Control.Result(item: try data.detail(Control.Params(item: item.id)))
+                case .itemEdit:
+                    let (existing, payload) = try data.itemEdit(params)
+                    var updated = existing
+                    updated.payload = payload
+                    data = ControlData(vaults: data.vaults, items: data.items.map { $0.id == existing.id ? updated : $0 })
+                    return Control.Result(item: try data.detail(Control.Params(item: existing.id)))
+                case .itemDelete:
+                    let item = try data.itemDelete(params)
+                    let row = data.rowOf(item)
+                    data = ControlData(vaults: data.vaults, items: data.items.filter { $0.id != item.id })
+                    return Control.Result(deleted: row)
+                case .sshKeys:
+                    return Control.Result(sshKeys: data.sshKeys)
+                }
+            } catch let failure as Control.Failure {
+                throw VSPError.from(failure)
+            }
+        }
+    }
+}
+
+func fixture() -> ControlData {
+    var login = ItemPayload(type: .login)
+    login.title = "Stripe"
+    login.setText("username", "ops@example.com")
+    login.setText("password", "sk_live_supersecret")
+    var env = ItemPayload(type: .environment)
+    env.title = "API"
+    env.setText("stage", "dev")
+    env.variables = [
+        EnvVariable(key: "DATABASE_URL", value: "postgres://u:hunter22@db/app", secret: true),
+        EnvVariable(key: "PORT", value: "8080", secret: false),
+    ]
+    return ControlData(
+        vaults: [VaultInfo(id: "v1", name: "Work", role: "owner", key: Data()), VaultInfo(id: "v2", name: "Shared", role: "viewer", key: Data())],
+        items: [Item(id: "i1", vaultID: "v1", version: 1, payload: login), Item(id: "i2", vaultID: "v1", version: 1, payload: env)]
+    )
+}
+
+func tempDir() throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appending(path: "vsp-tests-\(UUID().uuidString.prefix(8))")
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}
+
+func cli(_ backend: VSPBackend, cwd: URL? = nil, input: String = "", env: [String: String] = [:]) -> (VSPCommand, Captured) {
+    let captured = Captured()
+    let console = Console(out: { captured.addOut($0) }, err: { captured.addErr($0) }, readInput: { Data(input.utf8) },
+                          environment: env, cwd: cwd ?? FileManager.default.temporaryDirectory, outIsTerminal: false)
+    return (VSPCommand(backend: backend, console: console), captured)
+}
+
+// MARK: - Masking
+
+struct MaskerTests {
+    @Test func masksValueSplitAcrossReads() {
+        let masker = Masker(secrets: ["hunter22"])
+        var out = masker.feed(Data("password is hun".utf8))
+        out += masker.feed(Data("ter22, ok".utf8))
+        out += masker.finish()
+        #expect(String(decoding: out, as: UTF8.self) == "password is <concealed by VaultSpec>, ok")
+    }
+
+    @Test func masksEncodedForms() {
+        let secret = "s3cr3t/value+x"
+        let masker = Masker(secrets: [secret])
+        let base64 = Data(secret.utf8).base64EncodedString()
+        let percent = secret.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        let out = masker.feed(Data("a \(base64) b \(percent) c".utf8)) + masker.finish()
+        #expect(String(decoding: out, as: UTF8.self) == "a <concealed by VaultSpec> b <concealed by VaultSpec> c")
+    }
+
+    @Test func heldBackPrefixIsReleasedOrMaskedAtEnd() {
+        let masker = Masker(secrets: ["hunter22"])
+        let out = masker.feed(Data("ends with hunt".utf8)) + masker.finish()
+        #expect(String(decoding: out, as: UTF8.self) == "ends with hunt")
+    }
+
+    @Test func shortValuesArentMasked() {
+        let masker = Masker(secrets: ["ab"])
+        #expect(masker.isEmpty)
+        #expect(String(decoding: masker.feed(Data("ab cd".utf8)), as: UTF8.self) == "ab cd")
+    }
+}
+
+// MARK: - Running commands
+
+struct RunnerTests {
+    let path = ["PATH": "/usr/bin:/bin"]
+
+    func run(_ script: String, env: [String: String] = [:], mask: [String]? = []) throws -> (Int32, String, String) {
+        let out = Captured()
+        let status = try Runner.run(["sh", "-c", script], environment: path.merging(env) { $1 },
+                                    cwd: FileManager.default.temporaryDirectory, mask: mask,
+                                    out: { out.addOut(String(decoding: $0, as: UTF8.self)) },
+                                    err: { out.addErr(String(decoding: $0, as: UTF8.self)) })
+        return (status, out.out, out.err)
+    }
+
+    @Test func passesExitCodeAndEnvironment() throws {
+        let (status, out, _) = try run("echo \"$GREETING\"; exit 7", env: ["GREETING": "hello"])
+        #expect(status == 7)
+        #expect(out == "hello\n")
+    }
+
+    @Test func killedChildGives128PlusSignal() throws {
+        let (status, _, _) = try run("kill -TERM $$")
+        #expect(status == 128 + SIGTERM)
+    }
+
+    @Test func masksStdoutAndStderr() throws {
+        let (_, out, err) = try run("printf 'v=%s\\n' \"$TOKEN\"; printf '%s' \"$TOKEN\" >&2", env: ["TOKEN": "tok_123456"], mask: ["tok_123456"])
+        #expect(out == "v=<concealed by VaultSpec>\n")
+        #expect(err == "<concealed by VaultSpec>")
+    }
+
+    @Test func missingProgramFails() {
+        #expect(throws: VSPError.self) {
+            _ = try Runner.run(["no-such-program-vsp"], environment: path, cwd: FileManager.default.temporaryDirectory,
+                               mask: nil, out: { _ in }, err: { _ in })
+        }
+    }
+}
+
+// MARK: - Commands
+
+struct CommandTests {
+    @Test func readsReference() async {
+        let backend = FakeBackend(data: fixture())
+        let (vsp, io) = cli(backend)
+        #expect(await vsp.main(["read", "vs://work/stripe/password"]) == 0)
+        #expect(io.out == "sk_live_supersecret\n")
+        #expect(backend.calls.first?.1.command == "vsp read vs://work/stripe/password")
+    }
+
+    @Test func readReportsMissingField() async {
+        let (vsp, io) = cli(FakeBackend(data: fixture()))
+        #expect(await vsp.main(["read", "vs://Work/Stripe/nope"]) == ExitCode.failure)
+        #expect(io.err.contains("vs://Work/Stripe/nope"))
+        #expect(io.out.isEmpty)
+    }
+
+    @Test func notAReferenceIsUsageError() async {
+        let (vsp, _) = cli(FakeBackend(data: fixture()))
+        #expect(await vsp.main(["read", "Work/Stripe/password"]) == ExitCode.usage)
+    }
+
+    @Test func refusalsMapToDenied() async {
+        let backend = FakeBackend(data: fixture())
+        backend.failure = Control.Failure(.denied, "You declined.")
+        let (vsp, io) = cli(backend)
+        #expect(await vsp.main(["read", "vs://Work/Stripe/password"]) == ExitCode.denied)
+        #expect(io.err == "vsp: You declined.\n")
+    }
+
+    @Test func injectsTemplate() async throws {
+        let dir = try tempDir()
+        let (vsp, io) = cli(FakeBackend(data: fixture()), cwd: dir,
+                            input: "db: {{ vs://Work/API/DATABASE_URL }}\nport: {{vs://Work/API/PORT}}\n")
+        #expect(await vsp.main(["inject", "-o", "config.yml"]) == 0)
+        let url = dir.appending(path: "config.yml")
+        #expect(try String(contentsOf: url, encoding: .utf8) == "db: postgres://u:hunter22@db/app\nport: 8080\n")
+        let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+        #expect(mode == 0o600)
+        #expect(io.out.isEmpty)
+        // Doesn't replace without --force.
+        #expect(await vsp.main(["inject", "-o", "config.yml"]) == ExitCode.failure)
+    }
+
+    @Test func listsAndShowsItemsWithoutRevealing() async {
+        let (vsp, io) = cli(FakeBackend(data: fixture()))
+        #expect(await vsp.main(["item", "list", "--vault", "Work"]) == 0)
+        #expect(io.out.contains("Stripe") && io.out.contains("API"))
+        #expect(await vsp.main(["item", "get", "Work/Stripe"]) == 0)
+        #expect(!io.out.contains("sk_live_supersecret"))
+        #expect(await vsp.main(["item", "get", "Work/Stripe", "--field", "password"]) == 0)
+        #expect(io.out.hasSuffix("sk_live_supersecret\n"))
+    }
+
+    @Test func generates() async {
+        let (vsp, io) = cli(FakeBackend(data: fixture()))
+        #expect(await vsp.main(["generate", "--kind", "hex", "--length", "16"]) == 0)
+        #expect(io.out.count == 33)
+        #expect(await vsp.main(["generate", "--kind", "nope"]) == ExitCode.usage)
+    }
+
+    @Test func runResolvesEnvFileAndMasks() async throws {
+        let dir = try tempDir()
+        try "DATABASE_URL=vs://Work/API/DATABASE_URL\nPORT=vs://Work/API/PORT\nPLAIN=hello\n"
+            .write(to: dir.appending(path: ".env.vsp"), atomically: true, encoding: .utf8)
+        let backend = FakeBackend(data: fixture())
+        let (vsp, io) = cli(backend, cwd: dir, env: ["PATH": "/usr/bin:/bin", "TOKEN": "vs://Work/Stripe/password"])
+        let code = await vsp.main(["run", "--env-file", ".env.vsp", "--", "sh", "-c",
+                                   "echo \"$DATABASE_URL $PORT $PLAIN\"; echo \"$TOKEN\" >&2; exit 3"])
+        #expect(code == 3)
+        // Secret values are masked; PORT isn't secret, so it shows.
+        #expect(io.out == "<concealed by VaultSpec> 8080 hello\n")
+        #expect(io.err == "<concealed by VaultSpec>\n")
+        #expect(backend.calls.filter { $0.0 == .resolve }.count == 1, "one approval round trip for all references")
+    }
+
+    @Test func runNeedsDoubleDash() async {
+        let (vsp, _) = cli(FakeBackend(data: fixture()))
+        #expect(await vsp.main(["run", "env"]) == ExitCode.usage)
+    }
+}
+
+// MARK: - Environments
+
+struct EnvCommandTests {
+    @Test func importsDotEnvAndWritesReferences() async throws {
+        let dir = try tempDir().appending(path: "shop")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try "STRIPE_SECRET_KEY=sk_test_abc\nPORT=3000\n".write(to: dir.appending(path: ".env.staging"), atomically: true, encoding: .utf8)
+        let backend = FakeBackend(data: fixture())
+        let (vsp, io) = cli(backend, cwd: dir)
+        #expect(await vsp.main(["env", "import", ".env.staging"]) == 0, "\(io.err)")
+
+        let created = try #require(backend.data.items.last)
+        #expect(created.payload.title == "shop staging")
+        #expect(created.payload.variables.map(\.key) == ["STRIPE_SECRET_KEY", "PORT"])
+        #expect(created.payload.variable("STRIPE_SECRET_KEY")?.secret == true)
+        #expect(created.payload.variable("PORT")?.secret == false)
+
+        let refs = try String(contentsOf: dir.appending(path: ".env.vsp"), encoding: .utf8)
+        #expect(!refs.contains("sk_test_abc"))
+        let parsed = DotEnv.parse(refs).variables
+        #expect(parsed.map(\.value) == ["vs://Work/shop staging/STRIPE_SECRET_KEY", "vs://Work/shop staging/PORT"])
+
+        // The references resolve back to the values.
+        let (reader, out) = cli(backend, cwd: dir)
+        #expect(await reader.main(["read", parsed[0].value]) == 0)
+        #expect(out.out == "sk_test_abc\n")
+    }
+
+    @Test func setsAndGetsVariables() async throws {
+        let backend = FakeBackend(data: fixture())
+        let (vsp, io) = cli(backend, input: "from-stdin\n")
+        #expect(await vsp.main(["env", "set", "Work/API", "PORT=9090", "API_KEY=-"]) == 0, "\(io.err)")
+        let env = try #require(backend.data.items.first { $0.id == "i2" })
+        #expect(env.payload.variables.map(\.key) == ["DATABASE_URL", "PORT", "API_KEY"])
+        #expect(env.payload.variable("PORT")?.value == "9090")
+        #expect(env.payload.variable("PORT")?.secret == false, "changing a value keeps it plain")
+        #expect(env.payload.variable("API_KEY")?.value == "from-stdin")
+
+        let (getter, out) = cli(backend)
+        #expect(await getter.main(["env", "get", "Work/API", "PORT"]) == 0)
+        #expect(out.out == "9090\n")
+        #expect(await getter.main(["env", "set", "Work/API", "1BAD=x"]) == ExitCode.usage)
+        #expect(await getter.main(["env", "set", "Shared/Nothing", "A=b"]) == ExitCode.failure)
+    }
+
+    @Test func generateSavesWithoutPrinting() async throws {
+        let backend = FakeBackend(data: fixture())
+        let (vsp, io) = cli(backend)
+        #expect(await vsp.main(["env", "generate", "Work/API", "SESSION_SECRET", "--kind", "hex"]) == 0)
+        let value = try #require(backend.data.items.first { $0.id == "i2" }?.payload.variable("SESSION_SECRET")?.value)
+        #expect(value.count == 64)
+        #expect(!io.out.contains(value))
+        #expect(io.out.contains("vs://Work/API/SESSION_SECRET"))
+    }
+
+    @Test func writeRefusesPathGitWouldCommit() async throws {
+        let dir = try tempDir()
+        Git.run(["-C", dir.path, "init", "-q"])
+        let (vsp, io) = cli(FakeBackend(data: fixture()), cwd: dir)
+        #expect(await vsp.main(["env", "write", "Work/API"]) == ExitCode.failure)
+        #expect(io.err.contains("--add-gitignore"))
+        #expect(!FileManager.default.fileExists(atPath: dir.appending(path: ".env").path))
+
+        #expect(await vsp.main(["env", "write", "Work/API", "--add-gitignore"]) == 0, "\(io.err)")
+        #expect(try String(contentsOf: dir.appending(path: ".gitignore"), encoding: .utf8) == "/.env\n")
+        let written = DotEnv.parse(try String(contentsOf: dir.appending(path: ".env"), encoding: .utf8)).variables
+        #expect(written.map(\.key) == ["DATABASE_URL", "PORT"])
+        #expect(Git.ignoreStatus(dir.appending(path: ".env")) == .ignored)
+    }
+
+    @Test func stageFromFileName() {
+        #expect(VSPCommand.stage(fromFileName: ".env") == "development")
+        #expect(VSPCommand.stage(fromFileName: ".env.production.local") == "production")
+        #expect(VSPCommand.stage(fromFileName: "staging.env") == "staging")
+    }
+}
+
+// MARK: - Over the socket
+
+struct SocketTests {
+    @Test func serverAndBackendRoundTrip() async throws {
+        let path = FileManager.default.temporaryDirectory.appending(path: "vsp-\(UUID().uuidString.prefix(6)).sock").path
+        let data = fixture()
+        let server = ControlServer(path: path, accept: { $0.pid == getpid() }) { request, peer in
+            switch request.method {
+            case .resolve: Control.Response(id: request.id, result: Control.Result(resolved: data.resolve(request.params.refs ?? [])))
+            default: Control.Response(id: request.id, error: .init(.invalid, "nope \(peer.session.sessionID)"))
+            }
+        }
+        try server.start()
+        defer { server.stop() }
+
+        let backend = SocketBackend(path: path, bundleID: "com.vaultspec.invalid.test")
+        let result = try await backend.call(.resolve, Control.Params(refs: ["vs://Work/Stripe/password"]))
+        #expect(result.resolved?.first?.value == "sk_live_supersecret")
+        // Same connection, second request; errors come back as VSPError.
+        await #expect(throws: VSPError.self) { try await backend.call(.vaults, Control.Params()) }
+    }
+
+    @Test func refusedPeerGetsNotAllowed() async throws {
+        let path = FileManager.default.temporaryDirectory.appending(path: "vsp-\(UUID().uuidString.prefix(6)).sock").path
+        let server = ControlServer(path: path, accept: { _ in false }) { request, _ in
+            Control.Response(id: request.id, result: Control.Result())
+        }
+        try server.start()
+        defer { server.stop() }
+        let backend = SocketBackend(path: path, bundleID: "com.vaultspec.invalid.test")
+        do {
+            _ = try await backend.call(.status, Control.Params())
+            Issue.record("should have been refused")
+        } catch let error as VSPError {
+            #expect(error.code == ExitCode.denied)
+        }
+    }
+}
+
+// MARK: - Items, SSH, git signing, completions
+
+func fixtureWithKey() throws -> (ControlData, SSHKeys.KeyPair) {
+    let base = fixture()
+    let pair = try SSHKeys.generate(.ed25519, comment: "work laptop")
+    var key = ItemPayload(type: .sshKey)
+    key.title = "Laptop"
+    key.setText("private_key", pair.privateKey)
+    key.setText("public_key", pair.publicKey)
+    return (ControlData(vaults: base.vaults, items: base.items + [Item(id: "k1", vaultID: "v1", version: 1, payload: key)]), pair)
+}
+
+struct ItemCommandTests {
+    @Test func createsEditsAndDeletes() async throws {
+        let backend = FakeBackend(data: fixture())
+        let (vsp, io) = cli(backend, input: "s3cret-from-stdin\n")
+        #expect(await vsp.main(["item", "create", "--type", "login", "--title", "GitHub", "--url", "github.com",
+                                "username=me", "password=-"]) == 0, "\(io.err)")
+        let created = try #require(backend.data.items.first { $0.payload.title == "GitHub" })
+        #expect(created.payload.text("password") == "s3cret-from-stdin")
+        #expect(created.payload.urls == ["github.com"])
+        #expect(io.err.isEmpty, "a value read from stdin doesn't warn about history")
+
+        #expect(await vsp.main(["item", "edit", "Work/GitHub", "username=", "--title", "GitHub (work)"]) == 0, "\(io.err)")
+        let edited = try #require(backend.data.items.first { $0.id == created.id })
+        #expect(edited.payload.title == "GitHub (work)")
+        #expect(edited.payload.text("username").isEmpty)
+
+        #expect(await vsp.main(["item", "edit", "Work/Stripe", "password=typed-here"]) == 0)
+        #expect(io.err.contains("shell history"))
+
+        #expect(await vsp.main(["item", "delete", "Work/GitHub (work)"]) == 0)
+        #expect(!backend.data.items.contains { $0.id == created.id })
+    }
+
+    @Test func rejectsUnknownFieldsAndTypes() async {
+        let (vsp, io) = cli(FakeBackend(data: fixture()))
+        #expect(await vsp.main(["item", "create", "--type", "login", "--title", "X", "colour=blue"]) == ExitCode.usage)
+        #expect(io.err.contains("username"), "lists the fields it does have")
+        #expect(await vsp.main(["item", "create", "--type", "spaceship", "--title", "X"]) == ExitCode.usage)
+        #expect(await vsp.main(["item", "create", "--type", "login", "--title", "Stripe"]) == ExitCode.usage, "duplicate title")
+        #expect(await vsp.main(["item", "edit", "Shared/Anything", "username=x"]) == ExitCode.failure)
+        #expect(await vsp.main(["item", "types", "login"]) == 0)
+    }
+
+    @Test func listsSSHKeysWithoutPrivateKeys() async throws {
+        let (data, pair) = try fixtureWithKey()
+        let (vsp, io) = cli(FakeBackend(data: data))
+        #expect(await vsp.main(["ssh", "list", "--json"]) == 0)
+        #expect(io.out.contains(pair.fingerprint))
+        #expect(io.out.contains(pair.publicKey.split(separator: " ")[1]))
+        #expect(!io.out.contains("PRIVATE KEY"))
+    }
+
+    @Test func setsUpGitSigningInThrowawayConfig() async throws {
+        let (data, pair) = try fixtureWithKey()
+        let home = try tempDir()
+        let config = home.appending(path: "gitconfig")
+        FileManager.default.createFile(atPath: config.path, contents: Data())
+        let env = ["HOME": home.path, "GIT_CONFIG_GLOBAL": config.path, "GIT_CONFIG_NOSYSTEM": "1"]
+        let signing = GitSigning(socketPath: home.appending(path: "agent.sock").path,
+                                 supportDirectory: home.appending(path: "support"), environment: env)
+        let captured = Captured()
+        let console = Console(out: { captured.addOut($0) }, err: { captured.addErr($0) }, readInput: { Data() },
+                              environment: env, cwd: home, outIsTerminal: false)
+        let vsp = VSPCommand(backend: FakeBackend(data: data), console: console, signing: signing)
+
+        #expect(await vsp.main(["git", "signing", "setup", "--key", "Laptop"]) == 0, "\(captured.err)")
+        let status = try signing.status()
+        #expect(status.enabled)
+        #expect(status.publicKey == pair.publicKey)
+        #expect(captured.err.contains("SSH agent isn't on"))
+        #expect(await vsp.main(["git", "signing", "off"]) == 0)
+        #expect(try signing.status().enabled == false)
+    }
+
+    @Test func pickingAKeyNeedsANameWhenThereAreSeveral() throws {
+        let row = Control.ItemRow(id: "a", vaultID: "v", vault: "Work", title: "A", type: "ssh_key", subtitle: "")
+        let keys = [Control.SSHKeyRow(row: row, publicKey: "", fingerprint: "SHA256:a", keyType: ""),
+                    Control.SSHKeyRow(row: .init(id: "b", vaultID: "v", vault: "Work", title: "B", type: "ssh_key", subtitle: ""),
+                                      publicKey: "", fingerprint: "SHA256:b", keyType: "")]
+        #expect(throws: VSPError.self) { try VSPCommand.pick(keys, nil) }
+        #expect(try VSPCommand.pick(keys, "b").row.id == "b")
+        #expect(try VSPCommand.pick(keys, "SHA256:a").row.id == "a")
+    }
+
+    @Test func completionScriptsParse() throws {
+        for (shell, check) in [("bash", ["/bin/bash", "-n"]), ("zsh", ["/bin/zsh", "-n"])] {
+            let script = try #require(VSPCommand.completionScript(shell))
+            let file = try tempDir().appending(path: "vsp.\(shell)")
+            try script.write(to: file, atomically: true, encoding: .utf8)
+            let (status, output) = try GitSigning.run(URL(fileURLWithPath: check[0]), [check[1], file.path])
+            #expect(status == 0, "\(shell): \(output)")
+            #expect(script.contains("signin") && script.contains("jwt-secret"))
+        }
+        #expect(VSPCommand.completionScript("fish")?.contains("__fish_seen_subcommand_from env") == true)
+        #expect(VSPCommand.completionScript("tcsh") == nil)
+    }
+}

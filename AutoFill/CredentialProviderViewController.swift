@@ -1,5 +1,6 @@
 import AuthenticationServices
 import SwiftUI
+import PassCore
 
 /// VaultSpec Pass as an AutoFill provider: passwords, passkeys and one-time codes.
 ///

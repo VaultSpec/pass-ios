@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import PassCore
 
 /// Leaves its content out of screenshots, screen recordings and mirrored displays while
 /// `isActive` is true.

@@ -1,0 +1,103 @@
+import SwiftUI
+import PassCore
+
+/// The native Mac app: one main window with three columns, a Settings window, and menus with shortcuts.
+@main
+struct VaultSpecPassMacApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: MacAppDelegate
+    @AppStorage(MacPrefs.menuBarKey, store: Shared.defaults) private var showInMenuBar = true
+    private let services = AppServices.shared
+
+    var body: some Scene {
+        Window("VaultSpec Pass", id: MainWindowOpener.id) {
+            MacRootView()
+                .environment(services.store)
+                .environment(services.locker)
+                .environment(services.agent)
+                .environment(services.loginItem)
+                .frame(minWidth: 880, minHeight: 560)
+                .modifier(CapturesOpenWindow())
+                .onOpenURL { url in
+                    if url.scheme?.lowercased() == "otpauth" { services.store.pendingCodeSetup = url.absoluteString }
+                }
+        }
+        .defaultSize(width: 1180, height: 760)
+        // A login launch stays in the background: menu bar and SSH agent, no window.
+        .defaultLaunchBehavior(LoginItem.backgroundLaunch ? .suppressed : .automatic)
+        .windowToolbarStyle(.unified)
+        .commands { PassCommands(store: services.store) }
+
+        Settings {
+            MacSettingsView()
+                .environment(services.store)
+                .environment(services.locker)
+                .environment(services.agent)
+                .environment(services.loginItem)
+                .environment(services.developer)
+                .environment(services.control)
+        }
+
+        MenuBarExtra(isInserted: $showInMenuBar) {
+            MenuBarContent()
+                .environment(services.store)
+                .environment(services.agent)
+        } label: {
+            MenuBarLabel().environment(services.store)
+        }
+    }
+}
+
+/// The app's long-lived objects. They start with the app, not the window, so the SSH agent and
+/// auto-lock work while Pass runs in the background after a login launch.
+final class AppServices {
+    static let shared = AppServices()
+
+    let store: PassStore
+    let locker = AutoLocker()
+    let agent = SSHAgentService()
+    let loginItem = LoginItem()
+    let developer = DeveloperSetup()
+    let control = ControlService()
+
+    private init() {
+        store = PassStore()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-demo") { store.loadDemo() }
+        #endif
+        locker.attach(store)
+        agent.attach(store)
+        control.attach(store)
+    }
+}
+
+/// Keeps the app running from the Dock while the window is closed, like other password managers, and locks on quit.
+final class MacAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { MainWindowOpener.show() }
+        return true
+    }
+}
+
+/// Routes between sign-in, the lock screen and the vault.
+struct MacRootView: View {
+    @Environment(PassStore.self) private var store
+
+    var body: some View {
+        Group {
+            switch store.phase {
+            case .welcome: MacWelcomeView()
+            case .verifyEmail(let email): MacVerifyEmailView(email: email)
+            case .recoveryKit: MacRecoveryKitView()
+            case .unlockPassword(let previous): MacUnlockPasswordView(previous: previous)
+            case .locked: MacLockView()
+            case .unlocked: MainWindow()
+            }
+        }
+        .animation(.smooth(duration: 0.3), value: store.phase)
+        .task(id: store.phase) {
+            if store.phase == .unlocked { await store.sync() }
+        }
+    }
+}

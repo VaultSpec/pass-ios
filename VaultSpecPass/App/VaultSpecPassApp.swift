@@ -1,8 +1,15 @@
 import SwiftUI
+import PassCore
 
 @main
 struct VaultSpecPassApp: App {
-    @State private var store = PassStore()
+    @State private var store: PassStore = {
+        let store = PassStore()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-demo") { store.loadDemo() }
+        #endif
+        return store
+    }()
 
     var body: some Scene {
         WindowGroup {
@@ -56,22 +63,10 @@ struct RootView: View {
                 break
             }
         }
-        #if targetEnvironment(macCatalyst)
-        .task {
-            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                scene.sizeRestrictions?.minimumSize = CGSize(width: 720, height: 560)
-            }
-        }
-        #endif
     }
 
     private var hidesContent: Bool {
-        #if targetEnvironment(macCatalyst)
-        // A Mac window is inactive whenever another app is in front, which is when people paste passwords
-        scenePhase == .background
-        #else
         scenePhase != .active
-        #endif
     }
 }
 
