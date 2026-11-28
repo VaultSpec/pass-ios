@@ -6,10 +6,8 @@ struct DeveloperPane: View {
     @Environment(PassStore.self) private var store
     @Environment(SSHAgentService.self) private var agent
     @Environment(LoginItem.self) private var loginItem
-    @State private var configured = SSHAgentService.configured
-    @State private var configError: String?
-    @State private var signingKeyID: String?
-    @State private var copied: String?
+    @Environment(DeveloperSetup.self) private var setup
+    @State private var showingAssistant = false
 
     var body: some View {
         @Bindable var agent = agent
@@ -51,29 +49,27 @@ struct DeveloperPane: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
 
-            if agent.enabled {
-                Section("Set Up SSH") {
-                    if configured {
-                        Label("~/.ssh/config uses the VaultSpec agent.", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    } else {
-                        Text("Add this to the top of ~/.ssh/config so every ssh connection uses the agent:")
-                            .foregroundStyle(.secondary)
-                        snippet(SSHAgentService.configBlock, id: "config")
-                        HStack {
-                            Button("Add to ~/.ssh/config") {
-                                do { try SSHAgentService.addToSSHConfig(); configured = true; configError = nil }
-                                catch { configError = error.localizedDescription }
-                            }
-                            Text("A copy of the current file is kept as config.before-vaultspec.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        if let configError { Text(configError).foregroundStyle(.red).font(.callout) }
-                    }
-                    Text("Or for one terminal session:").foregroundStyle(.secondary)
-                    snippet("export SSH_AUTH_SOCK=\(SSHAgentService.displayPath)", id: "env")
+            Section {
+                LabeledContent("ssh") {
+                    status(setup.usesPass, on: "Uses Pass", off: setup.otherAgentName.map { "Uses \($0)" } ?? "Not set up")
                 }
+                LabeledContent("Git commit signing") {
+                    status(setup.git.enabled, on: setup.git.signsTags ? "Commits and tags" : "Commits",
+                           off: setup.git.otherSetup.map { _ in "Another setup" } ?? "Off")
+                }
+                LabeledContent("Open at login") { status(loginItem.isEnabled, on: "On", off: "Off") }
+                HStack {
+                    Spacer()
+                    Button("Set Up SSH and Git Signing…") { showingAssistant = true }
+                }
+            } header: {
+                Text("Setup")
+            } footer: {
+                Text("For one terminal session instead: export SSH_AUTH_SOCK=\(SSHAgentService.displayPath)")
+                    .font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            }
 
+            if agent.enabled {
                 Section("Keys") {
                     let keys = agent.keyStatuses
                     if store.phase != .unlocked {
@@ -94,8 +90,6 @@ struct DeveloperPane: View {
                         }
                     }
                 }
-
-                gitSigning
 
                 if !agent.events.isEmpty {
                     Section("Recent Activity") {
@@ -127,45 +121,20 @@ struct DeveloperPane: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { configured = SSHAgentService.configured }
-    }
-
-    /// Git commit signing with one of the vault's SSH keys, through the agent.
-    @ViewBuilder
-    private var gitSigning: some View {
-        let usable = agent.keyStatuses.filter { $0.problem == nil }
-        if !usable.isEmpty {
-            Section("Sign Git Commits") {
-                Picker("Key", selection: Binding(get: { signingKeyID ?? usable.first?.id }, set: { signingKeyID = $0 })) {
-                    ForEach(usable) { Text($0.title).tag(Optional($0.id)) }
-                }
-                if let id = signingKeyID ?? usable.first?.id,
-                   let item = store.items.first(where: { $0.id == id }) {
-                    let publicKey = item.payload.text("public_key").trimmingCharacters(in: .whitespacesAndNewlines)
-                    snippet("""
-                    git config --global gpg.format ssh
-                    git config --global user.signingkey "key::\(publicKey)"
-                    git config --global commit.gpgsign true
-                    """, id: "git")
-                    Text("Run these in Terminal. Each commit then asks for approval, and GitHub shows it as Verified once the same key is added as a signing key there.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
+        .onAppear { setup.refresh() }
+        .sheet(isPresented: $showingAssistant, onDismiss: { setup.refresh() }) {
+            SSHSetupAssistant()
+                .environment(store).environment(agent).environment(loginItem).environment(setup)
+        }
+        .onChange(of: agent.enabled) {
+            // The first time the agent is turned on, walk through the rest.
+            if agent.enabled, !Shared.defaults.bool(forKey: SSHAgentService.setupShownKey) { showingAssistant = true }
         }
     }
 
-    private func snippet(_ text: String, id: String) -> some View {
-        HStack(alignment: .top) {
-            Text(text)
-                .font(.callout.monospaced())
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button(copied == id ? "Copied" : "Copy") {
-                Clipboard.copy(text, secret: false)
-                copied = id
-            }
-        }
-        .padding(10)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+    private func status(_ on: Bool, on onText: String, off offText: String) -> some View {
+        Label(on ? onText : offText, systemImage: on ? "checkmark.circle.fill" : "circle.dashed")
+            .foregroundStyle(on ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
     }
+
 }

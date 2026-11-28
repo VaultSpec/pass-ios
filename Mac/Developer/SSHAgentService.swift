@@ -36,6 +36,8 @@ final class SSHAgentService {
         let fingerprint: String
         let type: String
         let problem: String?
+        /// The authorized_keys line, as the agent offers it.
+        let publicKey: String
     }
 
     static let enabledKey = "mac.sshAgent.enabled"
@@ -130,10 +132,12 @@ final class SSHAgentService {
             do {
                 let key = try SSHSigningKey(privateKey: p.text("private_key"), comment: p.displayTitle)
                 return KeyStatus(id: item.id, title: p.displayTitle, fingerprint: key.fingerprint,
-                                 type: SSHKeys.describe(key.publicKeyLine) ?? key.keyType, problem: nil)
+                                 type: SSHKeys.describe(key.publicKeyLine) ?? key.keyType, problem: nil,
+                                 publicKey: key.publicKeyLine)
             } catch {
                 return KeyStatus(id: item.id, title: p.displayTitle, fingerprint: SSHKeys.fingerprint(publicKey) ?? "",
-                                 type: SSHKeys.describe(publicKey) ?? "", problem: error.localizedDescription)
+                                 type: SSHKeys.describe(publicKey) ?? "", problem: error.localizedDescription,
+                                 publicKey: publicKey)
             }
         }
         .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -191,34 +195,11 @@ final class SSHAgentService {
 
     // MARK: Setup
 
-    static let configBlock = """
-    # VaultSpec Pass SSH agent
-    Host *
-      IdentityAgent "\(displayPath)"
-    """
+    /// ~/.ssh/config, where ssh learns to use the agent.
+    static let sshConfig = SSHConfigFile(socketDisplayPath: displayPath)
 
-    /// Whether ~/.ssh/config already sends SSH to this agent.
-    static var configured: Bool {
-        let path = URL.homeDirectory.appending(path: ".ssh/config")
-        return ((try? String(contentsOf: path, encoding: .utf8)) ?? "").contains(".vaultspec/agent.sock")
-    }
-
-    /// Puts the block at the top of ~/.ssh/config (the first matching IdentityAgent wins), keeping a backup.
-    static func addToSSHConfig() throws {
-        let fm = FileManager.default
-        let folder = URL.homeDirectory.appending(path: ".ssh", directoryHint: .isDirectory)
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let path = folder.appending(path: "config")
-        let existing = (try? String(contentsOf: path, encoding: .utf8)) ?? ""
-        guard !existing.contains(".vaultspec/agent.sock") else { return }
-        if !existing.isEmpty {
-            let backup = folder.appending(path: "config.before-vaultspec")
-            try? fm.removeItem(at: backup)
-            try fm.copyItem(at: path, to: backup)
-        }
-        try (configBlock + "\n\n" + existing).write(to: path, atomically: true, encoding: .utf8)
-        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path.path)
-    }
+    /// Asks for an SSH key once: the first time the agent is turned on, the setup assistant opens.
+    static let setupShownKey = "mac.sshAgent.setupShown"
 }
 
 private nonisolated struct WeakRef: @unchecked Sendable {
