@@ -11,6 +11,8 @@
 		B20000000000000000000602 /* PassCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000702 /* PassCore */; };
 		B20000000000000000000603 /* PassCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000703 /* PassCore */; };
 		B20000000000000000000604 /* PassCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000704 /* PassCore */; };
+		B20000000000000000000605 /* VSPCLI in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000705 /* VSPCLI */; };
+		B20000000000000000000606 /* vsp in Embed Command Line Tool */ = {isa = PBXBuildFile; fileRef = B20000000000000000000015 /* vsp */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -28,6 +30,13 @@
 			remoteGlobalIDString = B20000000000000000000103;
 			remoteInfo = VaultSpecPassAutoFill;
 		};
+		B20000000000000000000303 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B20000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B20000000000000000000105;
+			remoteInfo = vsp;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -42,6 +51,17 @@
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B20000000000000000000234 /* Embed Command Line Tool */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 6;
+			files = (
+				B20000000000000000000606 /* vsp in Embed Command Line Tool */,
+			);
+			name = "Embed Command Line Tool";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -49,6 +69,7 @@
 		B20000000000000000000012 /* VaultSpecPassTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VaultSpecPassTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000013 /* VaultSpecPassAutoFill.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VaultSpecPassAutoFill.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000014 /* VaultSpec Pass.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "VaultSpec Pass.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000000000000000000015 /* vsp */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = vsp; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000026 /* PassCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = PassCore; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -103,6 +124,11 @@
 			path = Mac;
 			sourceTree = "<group>";
 		};
+		B20000000000000000000029 /* MacCLI */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MacCLI;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -137,6 +163,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B20000000000000000000242 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B20000000000000000000605 /* VSPCLI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -149,6 +183,7 @@
 				B20000000000000000000023 /* AutoFill */,
 				B20000000000000000000027 /* Shared */,
 				B20000000000000000000028 /* Mac */,
+				B20000000000000000000029 /* MacCLI */,
 				B20000000000000000000026 /* PassCore */,
 				B20000000000000000000003 /* Products */,
 			);
@@ -161,6 +196,7 @@
 				B20000000000000000000012 /* VaultSpecPassTests.xctest */,
 				B20000000000000000000013 /* VaultSpecPassAutoFill.appex */,
 				B20000000000000000000014 /* VaultSpec Pass.app */,
+				B20000000000000000000015 /* vsp */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -248,10 +284,12 @@
 				B20000000000000000000232 /* Sources */,
 				B20000000000000000000231 /* Frameworks */,
 				B20000000000000000000233 /* Resources */,
+				B20000000000000000000234 /* Embed Command Line Tool */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B20000000000000000000313 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				B20000000000000000000025 /* AppResources */,
@@ -265,6 +303,28 @@
 			productName = VaultSpecPassMac;
 			productReference = B20000000000000000000014 /* VaultSpec Pass.app */;
 			productType = "com.apple.product-type.application";
+		};
+		B20000000000000000000105 /* vsp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B20000000000000000000506 /* Build configuration list for PBXNativeTarget "vsp" */;
+			buildPhases = (
+				B20000000000000000000241 /* Sources */,
+				B20000000000000000000242 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B20000000000000000000029 /* MacCLI */,
+			);
+			name = vsp;
+			packageProductDependencies = (
+				B20000000000000000000705 /* VSPCLI */,
+			);
+			productName = vsp;
+			productReference = B20000000000000000000015 /* vsp */;
+			productType = "com.apple.product-type.tool";
 		};
 /* End PBXNativeTarget section */
 
@@ -287,6 +347,9 @@
 						CreatedOnToolsVersion = 27.1;
 					};
 					B20000000000000000000104 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					B20000000000000000000105 = {
 						CreatedOnToolsVersion = 27.2;
 					};
 				};
@@ -312,6 +375,7 @@
 				B20000000000000000000102 /* VaultSpecPassTests */,
 				B20000000000000000000103 /* VaultSpecPassAutoFill */,
 				B20000000000000000000104 /* VaultSpecPassMac */,
+				B20000000000000000000105 /* vsp */,
 			);
 		};
 /* End PBXProject section */
@@ -376,6 +440,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B20000000000000000000241 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -389,6 +460,11 @@
 			platformFilter = ios;
 			target = B20000000000000000000103 /* VaultSpecPassAutoFill */;
 			targetProxy = B20000000000000000000302 /* PBXContainerItemProxy */;
+		};
+		B20000000000000000000313 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B20000000000000000000105 /* vsp */;
+			targetProxy = B20000000000000000000303 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -703,6 +779,38 @@
 			};
 			name = Release;
 		};
+		B20000000000000000000451 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = K5KR26N33M;
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vaultspec.pass.vsp;
+				PRODUCT_NAME = vsp;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		B20000000000000000000452 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = K5KR26N33M;
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vaultspec.pass.vsp;
+				PRODUCT_NAME = vsp;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -751,6 +859,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		B20000000000000000000506 /* Build configuration list for PBXNativeTarget "vsp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B20000000000000000000451 /* Debug */,
+				B20000000000000000000452 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -772,6 +889,10 @@
 		B20000000000000000000704 /* PassCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PassCore;
+		};
+		B20000000000000000000705 /* VSPCLI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VSPCLI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

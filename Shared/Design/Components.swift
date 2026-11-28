@@ -60,6 +60,7 @@ extension ItemType {
         case .bankAccount: "building.columns.fill"
         case .wifi: "wifi"
         case .sshKey: "terminal"
+        case .environment: "curlybraces.square.fill"
         case .database: "externaldrive.fill"
         case .server: "server.rack"
         case .softwareLicense: "rosette"
@@ -84,6 +85,7 @@ extension ItemType {
         case .bankAccount: Color(hex: 0xFB923C)
         case .wifi: Color(hex: 0x22D3EE)
         case .sshKey: Color(hex: 0xA3E635)
+        case .environment: Color(hex: 0x86EFAC)
         case .database: Color(hex: 0xF87171)
         case .server: Color(hex: 0x818CF8)
         case .softwareLicense: Color(hex: 0xFACC15)
@@ -108,6 +110,7 @@ extension ItemType {
         case .bankAccount: "Account, routing and SWIFT numbers"
         case .wifi: "Network name and password"
         case .sshKey: "Private key, public key and passphrase"
+        case .environment: "A project's KEY=value variables, for vsp run"
         case .database: "Host, port and credentials"
         case .server: "Admin URL and credentials"
         case .softwareLicense: "License key and registration details"

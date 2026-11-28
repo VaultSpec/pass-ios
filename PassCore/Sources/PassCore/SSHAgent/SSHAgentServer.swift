@@ -34,6 +34,15 @@ public nonisolated final class SSHAgentServer: @unchecked Sendable {
 
     public func start() throws {
         guard !isRunning else { return }
+        let fd = try Self.listen(path: path)
+        lock.withLock { listener = fd }
+        let thread = Thread { [weak self] in self?.acceptLoop(fd) }
+        thread.name = "SSH agent"
+        thread.start()
+    }
+
+    /// A listening Unix socket at `path` (any old one is replaced), mode 0600, in a 0700 directory.
+    static func listen(path: String) throws -> Int32 {
         let directory = (path as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
@@ -53,11 +62,27 @@ public nonisolated final class SSHAgentServer: @unchecked Sendable {
         }
         guard bound == 0 else { let code = errno; close(fd); throw Failure.system("bind", code) }
         chmod(path, 0o600)
-        guard listen(fd, 16) == 0 else { let code = errno; close(fd); throw Failure.system("listen", code) }
-        lock.withLock { listener = fd }
-        let thread = Thread { [weak self] in self?.acceptLoop(fd) }
-        thread.name = "SSH agent"
-        thread.start()
+        guard Darwin.listen(fd, 16) == 0 else { let code = errno; close(fd); throw Failure.system("listen", code) }
+        return fd
+    }
+
+    /// The next client of the same user, with SIGPIPE off, and its process ID. nil when the socket closed.
+    static func acceptSameUser(_ fd: Int32) -> (Int32, pid_t)? {
+        while true {
+            let client = accept(fd, nil, nil)
+            if client < 0 {
+                if errno == EINTR { continue }
+                return nil
+            }
+            var uid: uid_t = 0, gid: gid_t = 0
+            guard getpeereid(client, &uid, &gid) == 0, uid == getuid() else { close(client); continue }
+            var nosigpipe: Int32 = 1
+            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, socklen_t(MemoryLayout<Int32>.size))
+            var pid: pid_t = 0
+            var size = socklen_t(MemoryLayout<pid_t>.size)
+            getsockopt(client, SOL_LOCAL, LOCAL_PEERPID, &pid, &size)
+            return (client, pid)
+        }
     }
 
     public func stop() {
@@ -75,19 +100,7 @@ public nonisolated final class SSHAgentServer: @unchecked Sendable {
     deinit { stop() }
 
     private func acceptLoop(_ fd: Int32) {
-        while true {
-            let client = accept(fd, nil, nil)
-            if client < 0 {
-                if errno == EINTR { continue }
-                return
-            }
-            var uid: uid_t = 0, gid: gid_t = 0
-            guard getpeereid(client, &uid, &gid) == 0, uid == getuid() else { close(client); continue }
-            var nosigpipe: Int32 = 1
-            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, socklen_t(MemoryLayout<Int32>.size))
-            var pid: pid_t = 0
-            var size = socklen_t(MemoryLayout<pid_t>.size)
-            getsockopt(client, SOL_LOCAL, LOCAL_PEERPID, &pid, &size)
+        while let (client, pid) = Self.acceptSameUser(fd) {
             lock.withLock { _ = clients.insert(client) }
             let peer = SSHAgentClient(pid: pid, name: Self.describe(pid))
             let thread = Thread { [weak self] in
@@ -110,19 +123,18 @@ public nonisolated final class SSHAgentServer: @unchecked Sendable {
     }
 
     /// Runs async work from a client thread and waits for it.
-    private static func await(_ work: @escaping @Sendable () async -> Data) -> Data {
-        final class Box: @unchecked Sendable { var value = Data() }
-        let box = Box()
+    static func await<T: Sendable>(_ work: @escaping @Sendable () async -> T) -> T {
+        let box = AwaitBox<T>()
         let done = DispatchSemaphore(value: 0)
         Task.detached {
             box.value = await work()
             done.signal()
         }
         done.wait()
-        return box.value
+        return box.value!
     }
 
-    private static func read(_ fd: Int32, _ count: Int) -> Data? {
+    static func read(_ fd: Int32, _ count: Int) -> Data? {
         var buffer = [UInt8](repeating: 0, count: count)
         var got = 0
         while got < count {
@@ -134,7 +146,7 @@ public nonisolated final class SSHAgentServer: @unchecked Sendable {
         return Data(buffer)
     }
 
-    private static func write(_ fd: Int32, _ data: Data) -> Bool {
+    static func write(_ fd: Int32, _ data: Data) -> Bool {
         var sent = 0
         return data.withUnsafeBytes { raw in
             while sent < raw.count {
@@ -158,7 +170,7 @@ public nonisolated final class SSHAgentServer: @unchecked Sendable {
         return name
     }
 
-    private static func process(_ pid: pid_t) -> (String, pid_t)? {
+    static func process(_ pid: pid_t) -> (String, pid_t)? {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
@@ -168,5 +180,10 @@ public nonisolated final class SSHAgentServer: @unchecked Sendable {
         }
         return (name, info.kp_eproc.e_ppid)
     }
+}
+/// Carries a result from a detached task back to the waiting thread.
+nonisolated final class AwaitBox<T>: @unchecked Sendable {
+    var value: T?
+    init() {}
 }
 #endif

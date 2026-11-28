@@ -22,6 +22,7 @@ struct MacItemEditor: View {
     @State private var working = false
     @State private var error: String?
     @State private var generatorFor: String?
+    @State private var variables: [EditableVariable]
 
     init(request: Browser.EditRequest, onSaved: @escaping (Item) -> Void) {
         self.request = request
@@ -36,6 +37,7 @@ struct MacItemEditor: View {
         _favorite = State(initialValue: payload.favorite)
         _customFields = State(initialValue: payload.customFields)
         _keptFiles = State(initialValue: payload.attachments)
+        _variables = State(initialValue: EditableVariable.list(payload.variables))
         _vaultID = State(initialValue: request.existing?.vaultID ?? request.vaultID ?? "")
     }
 
@@ -55,9 +57,9 @@ struct MacItemEditor: View {
     }
 
     private var cannotSave: Bool {
-        working || vaultID.isEmpty || codeProblem != nil
+        working || vaultID.isEmpty || codeProblem != nil || EnvironmentCheck.problem(variables) != nil
             || (title.trimmingCharacters(in: .whitespaces).isEmpty && values.values.allSatisfy(\.isEmpty)
-                && urls.allSatisfy(\.isEmpty) && notes.isEmpty)
+                && urls.allSatisfy(\.isEmpty) && notes.isEmpty && EnvironmentCheck.cleaned(variables).isEmpty)
     }
 
     var body: some View {
@@ -82,6 +84,10 @@ struct MacItemEditor: View {
                 Section {
                     ForEach(editType.fields, id: \.key) { spec in field(spec) }
                     if let codeProblem { Text(codeProblem).foregroundStyle(.red).font(.callout) }
+                }
+
+                if editType == .environment {
+                    EnvVariablesEditor(variables: $variables)
                 }
 
                 if editType == .login {
@@ -256,8 +262,9 @@ struct MacItemEditor: View {
                 let base = request.existing?.payload ?? ItemPayload(type: request.type)
                 var values = values
                 if editType == .sshKey { values["key_type"] = SSHKeys.keyType(values["public_key"] ?? "") ?? "" }
-                let payload = base.edited(title: title, values: values, urls: editType == .login ? urls : [],
+                var payload = base.edited(title: title, values: values, urls: editType == .login ? urls : [],
                                           notes: notes, favorite: favorite, customFields: customFields)
+                if editType == .environment { payload.variables = EnvironmentCheck.cleaned(variables) }
                 let removed = (request.existing?.payload.attachments ?? []).filter { old in
                     !keptFiles.contains { $0.id == old.id }
                 }

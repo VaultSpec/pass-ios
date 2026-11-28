@@ -1,13 +1,16 @@
 import SwiftUI
 import PassCore
 
-/// Settings ▸ Developer: the SSH agent and git commit signing now; the vsp CLI and agent access (MCP) next.
+/// Settings ▸ Developer: the SSH agent, git commit signing and the vsp command line; agent access (MCP) next.
 struct DeveloperPane: View {
     @Environment(PassStore.self) private var store
     @Environment(SSHAgentService.self) private var agent
     @Environment(LoginItem.self) private var loginItem
     @Environment(DeveloperSetup.self) private var setup
+    @Environment(ControlService.self) private var control
     @State private var showingAssistant = false
+    @State private var installMessage: String?
+    @State private var installedLink = ControlService.installedLink
 
     var body: some View {
         @Bindable var agent = agent
@@ -108,15 +111,16 @@ struct DeveloperPane: View {
                 }
             }
 
+            commandLineSection
+
             Section {
-                LabeledContent("Command-line tool (vsp)") { Text("In development").foregroundStyle(.secondary) }
                 LabeledContent("Agent access for Claude Code, Cursor and others") {
                     Text("In development").foregroundStyle(.secondary)
                 }
             } header: {
                 Text("Coming Next")
             } footer: {
-                Text("Run commands with secrets from Pass, and let coding agents read and generate a project's environment values once you've given them access.")
+                Text("Let coding agents read and generate a project's environment values once you've given them access.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
@@ -129,6 +133,75 @@ struct DeveloperPane: View {
         .onChange(of: agent.enabled) {
             // The first time the agent is turned on, walk through the rest.
             if agent.enabled, !Shared.defaults.bool(forKey: SSHAgentService.setupShownKey) { showingAssistant = true }
+        }
+    }
+
+    @ViewBuilder private var commandLineSection: some View {
+        @Bindable var control = control
+        Section {
+            Toggle(isOn: $control.enabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Allow the vsp command line")
+                    Text("Run commands with secrets from Pass: vsp run --env-file .env.vsp -- npm start")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            if control.enabled {
+                LabeledContent("Status") {
+                    if let error = control.error {
+                        Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    } else if control.isRunning {
+                        Label("Running", systemImage: "circle.fill").foregroundStyle(.green).labelStyle(.titleAndIcon)
+                    }
+                }
+                LabeledContent("vsp") {
+                    if let installedLink {
+                        Text(installedLink).font(.body.monospaced()).textSelection(.enabled)
+                    } else {
+                        Button("Install vsp") {
+                            switch ControlService.install() {
+                            case .installed(let link), .alreadyThere(let link):
+                                installedLink = link
+                                installMessage = nil
+                            case .failed(let message):
+                                installMessage = message
+                            }
+                        }
+                    }
+                }
+                if let installMessage {
+                    Text(installMessage).font(.callout).foregroundStyle(.orange).textSelection(.enabled)
+                }
+                let sessions = control.activeSessions
+                if !sessions.isEmpty {
+                    ForEach(sessions, id: \.session) { entry in
+                        LabeledContent(entry.session.terminalName ?? "Outside a terminal") {
+                            Text("Approved until \(entry.until.formatted(date: .omitted, time: .shortened))")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    HStack {
+                        Spacer()
+                        Button("End All Approvals") { control.endAllSessions() }
+                    }
+                }
+                ForEach(control.events.prefix(8)) { event in
+                    HStack(alignment: .firstTextBaseline) {
+                        Image(systemName: event.allowed ? "checkmark.circle" : "xmark.circle")
+                            .foregroundStyle(event.allowed ? .green : .red)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(event.command).font(.body.monospaced()).lineLimit(1).truncationMode(.middle)
+                            Text("\(event.terminal) · \(event.date.formatted(date: .omitted, time: .shortened))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Command Line")
+        } footer: {
+            Text("Each terminal window is approved with Touch ID for 10 minutes, and locking Pass ends every approval. Only the vsp that comes with Pass can connect. Run vsp help to see the commands.")
+                .font(.callout).foregroundStyle(.secondary)
         }
     }
 

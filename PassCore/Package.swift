@@ -8,6 +8,8 @@ let package = Package(
     platforms: [.iOS(.v26), .macOS(.v26)],
     products: [
         .library(name: "PassCore", targets: ["PassCore"]),
+        .library(name: "VSPCLI", targets: ["VSPCLI"]),
+        .executable(name: "vsp", targets: ["vsp"]),
     ],
     targets: [
         // Reference Argon2 C implementation (CC0), unmodified.
@@ -25,6 +27,10 @@ let package = Package(
                 .enableUpcomingFeature("InferIsolatedConformances"),
             ]
         ),
+        // The `vsp` command line: commands in VSPCLI (testable), a tiny executable around it.
+        .target(name: "VSPCLI", dependencies: ["PassCore"]),
+        .executableTarget(name: "vsp", dependencies: ["VSPCLI"]),
+        .testTarget(name: "VSPCLITests", dependencies: ["VSPCLI", "PassCore"]),
         .testTarget(
             name: "PassCoreTests",
             dependencies: ["PassCore"],

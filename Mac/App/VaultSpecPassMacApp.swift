@@ -34,6 +34,7 @@ struct VaultSpecPassMacApp: App {
                 .environment(services.agent)
                 .environment(services.loginItem)
                 .environment(services.developer)
+                .environment(services.control)
         }
 
         MenuBarExtra(isInserted: $showInMenuBar) {
@@ -56,6 +57,7 @@ final class AppServices {
     let agent = SSHAgentService()
     let loginItem = LoginItem()
     let developer = DeveloperSetup()
+    let control = ControlService()
 
     private init() {
         store = PassStore()
@@ -64,6 +66,7 @@ final class AppServices {
         #endif
         locker.attach(store)
         agent.attach(store)
+        control.attach(store)
     }
 }
 

@@ -606,6 +606,7 @@ struct ItemDetailView: View {
                             detailField(spec: pair.0, value: pair.1)
                         }
                         if p.type == .sshKey { sshKeySection(p) }
+                        if p.type == .environment { environmentSection(p) }
                         ForEach(p.urls, id: \.self) { url in
                             field("Website", url, symbol: "globe") {
                                 if let link = URL(string: url.contains("://") ? url : "https://\(url)") {
@@ -760,6 +761,23 @@ struct ItemDetailView: View {
         sheet.popoverPresentationController?.sourceView = top.view
         sheet.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
         top.present(sheet, animated: true)
+    }
+
+    /// An Environment's variables; hidden ones reveal one at a time.
+    @ViewBuilder
+    private func environmentSection(_ p: ItemPayload) -> some View {
+        ForEach(p.variables) { variable in
+            let key = "env:" + variable.key
+            let show = !variable.secret || revealed.contains(key)
+            field(variable.key, show ? variable.value : String(repeating: "•", count: 12),
+                  symbol: variable.secret ? "lock" : "curlybraces", copyValue: variable.value, monospaced: true) {
+                if variable.secret {
+                    RoundAction(symbol: show ? "eye.slash" : "eye", label: show ? "Hide" : "Show") {
+                        if show { revealed.remove(key) } else { revealed.insert(key) }
+                    }
+                }
+            }
+        }
     }
 
     /// Type, fingerprint, and ways to hand the key to a server or another computer.

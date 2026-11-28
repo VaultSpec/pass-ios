@@ -100,6 +100,7 @@ public nonisolated enum ItemType: String, CaseIterable, Identifiable, Sendable {
     case driverLicense = "driver_license"
     case membership
     case oneTimeCode = "one_time_code"
+    case environment
     /// A type from a newer app. Shown with notes and custom fields; its "type" is kept as it was.
     case other = ""
 
@@ -126,6 +127,7 @@ public nonisolated enum ItemType: String, CaseIterable, Identifiable, Sendable {
         case .driverLicense: "Driver License"
         case .membership: "Membership"
         case .oneTimeCode: "One-Time Code"
+        case .environment: "Environment"
         case .other: "Item"
         }
     }
@@ -237,6 +239,10 @@ public nonisolated enum ItemType: String, CaseIterable, Identifiable, Sendable {
             FieldSpec(key: "username", label: "Account", kind: .text),
             FieldSpec(key: "totp", label: "One-Time Password", kind: .totp),
         ]
+        case .environment: [
+            FieldSpec(key: "project", label: "Project", kind: .text),
+            FieldSpec(key: "stage", label: "Stage", kind: .text),
+        ]
         case .other: []
         }
     }
@@ -254,7 +260,7 @@ public nonisolated let newItemGroups: [(String, [ItemType])] = [
     ("Popular", [.login, .password, .note, .oneTimeCode, .apiCredential]),
     ("Finance", [.card, .bankAccount, .cryptoWallet]),
     ("Identity", [.identity, .passport, .driverLicense, .membership]),
-    ("Infrastructure", [.server, .database, .sshKey, .wifi, .emailAccount, .softwareLicense]),
+    ("Infrastructure", [.server, .database, .sshKey, .environment, .wifi, .emailAccount, .softwareLicense]),
 ]
 
 /// A field the user added. Keys this version doesn't know are kept in `raw`.
@@ -318,6 +324,9 @@ public nonisolated struct ItemPayload: Codable, Equatable, Hashable, Sendable {
     public func encode(to encoder: Encoder) throws { try fields.encode(to: encoder) }
 
     public func text(_ key: String) -> String { fields[key]?.string ?? "" }
+
+    /// Sets or removes a raw value, for the typed accessors in other files.
+    mutating func setRaw(_ key: String, _ value: JSONValue?) { fields[key] = value }
 
     public mutating func setText(_ key: String, _ value: String) {
         fields[key] = value.isEmpty && key != "title" ? nil : .string(value)
@@ -453,6 +462,9 @@ public nonisolated struct ItemPayload: Codable, Equatable, Hashable, Sendable {
         case .driverLicense: [text("full_name"), text("license_class")].filter { !$0.isEmpty }.joined(separator: " · ")
         case .membership: [text("organization"), text("member_id")].filter { !$0.isEmpty }.joined(separator: " · ")
         case .oneTimeCode: username.isEmpty ? text("issuer") : username
+        case .environment:
+            [text("stage"), variables.isEmpty ? "" : "\(variables.count) variable\(variables.count == 1 ? "" : "s")"]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
         case .note, .other: ""
         }
         if !specific.isEmpty { return specific }

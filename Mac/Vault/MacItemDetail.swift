@@ -66,6 +66,9 @@ struct MacItemDetail: View {
             }
 
             if p.type == .sshKey { sshSection(p) }
+            if p.type == .environment {
+                EnvVariablesSection(payload: p, vaultName: vault?.name ?? "", browser: browser, revealed: $revealed)
+            }
 
             if !p.passkeys.isEmpty {
                 Section(p.passkeys.count == 1 ? "Passkey" : "Passkeys") {
