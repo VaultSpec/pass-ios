@@ -5,6 +5,7 @@ import PassCore
 struct DeveloperPane: View {
     @Environment(PassStore.self) private var store
     @Environment(SSHAgentService.self) private var agent
+    @Environment(LoginItem.self) private var loginItem
     @State private var configured = SSHAgentService.configured
     @State private var configError: String?
     @State private var signingKeyID: String?
@@ -35,11 +36,18 @@ struct DeveloperPane: View {
                     Picker("Ask for approval", selection: $agent.approval) {
                         ForEach(SSHAgentService.Approval.allCases) { Text($0.label).tag($0) }
                     }
+                    Toggle(isOn: Binding(get: { loginItem.isEnabled }, set: { loginItem.set($0) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Open at login")
+                            Text("Keeps the agent available after a restart. Pass opens in the background.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
                 }
             } header: {
                 Text("SSH Agent")
             } footer: {
-                Text("Approvals use Touch ID, or your Mac password. Pass must be unlocked; if it's locked when a key is needed, it comes forward so you can unlock it.")
+                Text("Approvals use Touch ID, or your Mac password. If Pass is locked when a key is needed, it asks for Touch ID to unlock, or comes forward so you can.")
                     .font(.callout).foregroundStyle(.secondary)
             }
 

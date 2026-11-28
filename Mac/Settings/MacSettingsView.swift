@@ -21,13 +21,47 @@ private struct GeneralPane: View {
 
     var body: some View {
         Form {
+            LoginItemSection()
+            Section {
             Picker("Clear copied secrets after", selection: $clearClipboard) {
                 ForEach(MacPrefs.clipboardChoices, id: \.self) { Text(MacPrefs.clipboardLabel($0)).tag($0) }
             }
             Text("Copied passwords and codes are marked so clipboard history apps skip them, and are cleared after this time unless you've copied something else since.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Open at login (in the background) and the menu bar icon.
+struct LoginItemSection: View {
+    @Environment(LoginItem.self) private var loginItem
+    @AppStorage(MacPrefs.menuBarKey, store: Shared.defaults) private var showInMenuBar = true
+
+    var body: some View {
+        Section {
+            Toggle(isOn: Binding(get: { loginItem.isEnabled }, set: { loginItem.set($0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Open at login")
+                    Text("Pass starts in the background, so the SSH agent is ready without opening the window.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            if loginItem.needsApproval {
+                LabeledContent {
+                    Button("Open Login Items…") { loginItem.openLoginItemsSettings() }
+                } label: {
+                    Label("Allow VaultSpec Pass in System Settings ▸ General ▸ Login Items.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+            }
+            if let error = loginItem.error {
+                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            }
+            Toggle("Show in menu bar", isOn: $showInMenuBar)
+        }
+        .onAppear { loginItem.refresh() }
     }
 }
 
@@ -73,6 +107,7 @@ private struct SecurityPane: View {
 private struct AccountPane: View {
     @Environment(PassStore.self) private var store
     @State private var confirmingSignOut = false
+    @State private var sheet: AccountSheet?
 
     var body: some View {
         Form {
@@ -86,15 +121,40 @@ private struct AccountPane: View {
                 LabeledContent("Vaults", value: "\(store.vaults.count)")
                 LabeledContent("Items", value: "\(store.items.count)")
             }
+            Section("Security") {
+                LabeledContent("Account password") {
+                    Button("Change…") { sheet = .changePassword }
+                }
+                LabeledContent("Second password") {
+                    HStack {
+                        Text(store.usesSecondPassword ? "On" : "Off").foregroundStyle(.secondary)
+                        Button(store.usesSecondPassword ? "Manage…" : "Turn On…") { sheet = .extraSecurity }
+                    }
+                }
+            }
+            .disabled(store.phase != .unlocked)
             Section {
                 Button("Sign Out…", role: .destructive) { confirmingSignOut = true }
                     .disabled(store.phase == .welcome)
+                Button("Delete Pass Data…", role: .destructive) { sheet = .deleteData }
+                    .disabled(store.phase != .unlocked)
             } footer: {
-                Text("Password changes, extra security and deleting your account are in Pass on iPhone, Android or the web for now.")
+                Text("Unlock Pass to change passwords or delete data.")
                     .font(.callout).foregroundStyle(.secondary)
+                    .opacity(store.phase == .unlocked ? 0 : 1)
             }
         }
         .formStyle(.grouped)
+        .sheet(item: $sheet) { which in
+            Group {
+                switch which {
+                case .changePassword: ChangePasswordSheet()
+                case .extraSecurity: ExtraSecuritySheet()
+                case .deleteData: DeleteDataSheet()
+                }
+            }
+            .environment(store)
+        }
         .confirmationDialog("Sign out of VaultSpec Pass?", isPresented: $confirmingSignOut) {
             Button("Sign Out", role: .destructive) { Task { await store.signOut() } }
         } message: {

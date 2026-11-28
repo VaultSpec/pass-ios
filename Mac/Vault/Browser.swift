@@ -28,9 +28,16 @@ final class Browser {
     var editing: EditRequest?
     var confirmingDelete: Item?
     var newItemPicker = false
+    var vaultEditor: VaultEditRequest?
     var toast: String?
     var revealAll = false
     @ObservationIgnored private var toastTask: Task<Void, Never>?
+
+    struct VaultEditRequest: Identifiable {
+        let id = UUID()
+        /// nil: a new vault.
+        var vault: VaultInfo?
+    }
 
     struct EditRequest: Identifiable {
         let id = UUID()
@@ -134,8 +141,14 @@ struct PassCommands: Commands {
             Button("Delete…") { browser?.confirmingDelete = item }
                 .keyboardShortcut(.delete)
                 .disabled(!editable)
+            if let item, let browser, editable {
+                MoveToVaultMenu(item: item, browser: browser).environment(store)
+            }
         }
         CommandMenu("Vault") {
+            Button("New Vault…") { browser?.vaultEditor = .init(vault: nil) }
+                .disabled(!unlocked || browser == nil)
+            Divider()
             Button("Sync Now") { Task { await store.sync() } }
                 .keyboardShortcut("r")
                 .disabled(!unlocked || store.isSyncing)

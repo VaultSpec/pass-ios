@@ -7,6 +7,7 @@ enum MacPrefs {
     static let autoLockKey = "mac.autoLockMinutes"
     static let lockOnSleepKey = "mac.lockOnSleep"
     static let clipboardKey = "mac.clearClipboardSeconds"
+    static let menuBarKey = "mac.showInMenuBar"
 
     /// Minutes of inactivity before locking; 0 = never.
     static let autoLockChoices = [1, 5, 10, 30, 60, 240, 0]

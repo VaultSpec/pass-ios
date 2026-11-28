@@ -58,6 +58,9 @@ struct MainWindow: View {
         .sheet(item: $browser.editing) { request in
             MacItemEditor(request: request) { saved in browser.selection = saved.id }
         }
+        .sheet(item: $browser.vaultEditor) { request in
+            MacVaultEditor(vault: request.vault) { id in browser.sidebar = .vault(id) }
+        }
         .sheet(isPresented: $browser.newItemPicker) {
             NewItemPicker { type in
                 browser.newItemPicker = false
@@ -130,12 +133,33 @@ private struct SidebarView: View {
                     ForEach(types) { type in row(type.plural, type.symbol, .type(type)) }
                 }
             }
-            if store.vaults.count > 1 || !store.vaults.isEmpty {
-                Section("Vaults") {
-                    ForEach(store.vaults) { vault in
-                        row(vault.name, VaultIcon.symbol(vault.icon), .vault(vault.id),
-                            help: vault.isOwner ? nil : "Shared with you")
-                    }
+            Section {
+                ForEach(store.vaults) { vault in
+                    row(vault.name, VaultIcon.symbol(vault.icon), .vault(vault.id),
+                        help: vault.isOwner ? "Drop items here to move them" : "Shared with you")
+                        .contextMenu {
+                            if vault.canRename {
+                                Button("Edit Vault…") { browser.vaultEditor = .init(vault: vault) }
+                            }
+                            if vault.isOwner {
+                                Button("Delete Vault…", role: .destructive) { browser.vaultEditor = .init(vault: vault) }
+                            }
+                        }
+                        .dropDestination(for: String.self) { ids, _ in
+                            guard vault.canEdit else { return false }
+                            let moving = store.items.filter { ids.contains($0.id) && $0.vaultID != vault.id }
+                            for item in moving { browser.move(item, to: vault, in: store) }
+                            return !moving.isEmpty
+                        }
+                }
+            } header: {
+                HStack {
+                    Text("Vaults")
+                    Spacer()
+                    Button { browser.vaultEditor = .init(vault: nil) } label: { Image(systemName: "plus") }
+                        .buttonStyle(.borderless)
+                        .help("New Vault")
+                        .accessibilityLabel("New Vault")
                 }
             }
         }
@@ -205,6 +229,7 @@ private struct ItemListView: View {
             ForEach(items) { item in
                 ItemRow(item: item)
                     .tag(item.id)
+                    .draggable(item.id)
                     .contextMenu { menu(for: item) }
             }
         }
@@ -241,6 +266,7 @@ private struct ItemListView: View {
         if store.vaults.first(where: { $0.id == item.vaultID })?.canEdit == true {
             Divider()
             Button("Edit") { browser.editing = .init(existing: item, type: p.type) }
+            MoveToVaultMenu(item: item, browser: browser)
             Button("Delete…", role: .destructive) { browser.confirmingDelete = item }
         }
     }

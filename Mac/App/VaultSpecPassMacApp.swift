@@ -5,41 +5,63 @@ import PassCore
 @main
 struct VaultSpecPassMacApp: App {
     @NSApplicationDelegateAdaptor private var delegate: MacAppDelegate
-    @State private var store: PassStore = {
-        let store = PassStore()
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-demo") { store.loadDemo() }
-        #endif
-        return store
-    }()
-    @State private var locker = AutoLocker()
-    @State private var agent = SSHAgentService()
+    @AppStorage(MacPrefs.menuBarKey, store: Shared.defaults) private var showInMenuBar = true
+    private let services = AppServices.shared
 
     var body: some Scene {
-        Window("VaultSpec Pass", id: "main") {
+        Window("VaultSpec Pass", id: MainWindowOpener.id) {
             MacRootView()
-                .environment(store)
-                .environment(locker)
-                .environment(agent)
+                .environment(services.store)
+                .environment(services.locker)
+                .environment(services.agent)
+                .environment(services.loginItem)
                 .frame(minWidth: 880, minHeight: 560)
-                .onAppear {
-                    locker.attach(store)
-                    agent.attach(store)
-                }
+                .modifier(CapturesOpenWindow())
                 .onOpenURL { url in
-                    if url.scheme?.lowercased() == "otpauth" { store.pendingCodeSetup = url.absoluteString }
+                    if url.scheme?.lowercased() == "otpauth" { services.store.pendingCodeSetup = url.absoluteString }
                 }
         }
         .defaultSize(width: 1180, height: 760)
+        // A login launch stays in the background: menu bar and SSH agent, no window.
+        .defaultLaunchBehavior(LoginItem.backgroundLaunch ? .suppressed : .automatic)
         .windowToolbarStyle(.unified)
-        .commands { PassCommands(store: store) }
+        .commands { PassCommands(store: services.store) }
 
         Settings {
             MacSettingsView()
-                .environment(store)
-                .environment(locker)
-                .environment(agent)
+                .environment(services.store)
+                .environment(services.locker)
+                .environment(services.agent)
+                .environment(services.loginItem)
         }
+
+        MenuBarExtra(isInserted: $showInMenuBar) {
+            MenuBarContent()
+                .environment(services.store)
+                .environment(services.agent)
+        } label: {
+            MenuBarLabel().environment(services.store)
+        }
+    }
+}
+
+/// The app's long-lived objects. They start with the app, not the window, so the SSH agent and
+/// auto-lock work while Pass runs in the background after a login launch.
+final class AppServices {
+    static let shared = AppServices()
+
+    let store: PassStore
+    let locker = AutoLocker()
+    let agent = SSHAgentService()
+    let loginItem = LoginItem()
+
+    private init() {
+        store = PassStore()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-demo") { store.loadDemo() }
+        #endif
+        locker.attach(store)
+        agent.attach(store)
     }
 }
 
@@ -48,9 +70,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows {
-            for window in sender.windows where window.identifier?.rawValue == "main" { window.makeKeyAndOrderFront(nil) }
-        }
+        if !hasVisibleWindows { MainWindowOpener.show() }
         return true
     }
 }
@@ -58,7 +78,6 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
 /// Routes between sign-in, the lock screen and the vault.
 struct MacRootView: View {
     @Environment(PassStore.self) private var store
-    @Environment(SSHAgentService.self) private var agent
 
     var body: some View {
         Group {
@@ -73,7 +92,7 @@ struct MacRootView: View {
         }
         .animation(.smooth(duration: 0.3), value: store.phase)
         .task(id: store.phase) {
-            if store.phase == .unlocked { await store.sync() } else { agent.forgetApprovals() }
+            if store.phase == .unlocked { await store.sync() }
         }
     }
 }

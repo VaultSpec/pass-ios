@@ -53,6 +53,8 @@ final class SSHAgentService {
     @ObservationIgnored private var server: SSHAgentServer?
     /// "itemID|client" pairs approved since Pass last unlocked.
     @ObservationIgnored private var approved: Set<String> = []
+    /// A Touch ID unlock is on screen; other connections wait for it instead of asking again.
+    @ObservationIgnored private var unlocking = false
 
     var enabled: Bool {
         get { access(keyPath: \.enabled); return Shared.defaults.bool(forKey: Self.enabledKey) }
@@ -73,11 +75,22 @@ final class SSHAgentService {
     func attach(_ store: PassStore) {
         guard self.store == nil else { return }
         self.store = store
+        watchLock()
         if enabled { start() }
     }
 
-    /// Called when Pass locks: every key needs approving again.
-    func forgetApprovals() { approved.removeAll() }
+    /// When Pass locks, every key needs approving again. Watched here rather than in a view,
+    /// because the window may be closed or hidden while the agent runs.
+    private func watchLock() {
+        let ref = WeakRef(self)
+        withObservationTracking { _ = store?.phase } onChange: {
+            Task { @MainActor in
+                guard let agent = ref.value else { return }
+                if agent.store?.phase != .unlocked { agent.approved.removeAll() }
+                agent.watchLock()
+            }
+        }
+    }
 
     func start() {
         guard server == nil else { return }
@@ -126,13 +139,21 @@ final class SSHAgentService {
         .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
-    /// The usable keys. If Pass is locked, it comes forward and waits (up to a minute) to be unlocked.
+    /// The usable keys. If Pass is locked it asks for Touch ID; failing that, the window comes
+    /// forward (even after a login launch in the background) and the agent waits up to a minute.
     private func identities() async -> [SSHAgentProtocol.Identity] {
         guard let store else { return [] }
         if store.phase != .unlocked {
-            NSApp.activate()
-            for window in NSApp.windows where window.identifier?.rawValue == "main" { window.makeKeyAndOrderFront(nil) }
-            for _ in 0..<120 where store.phase != .unlocked { try? await Task.sleep(for: .milliseconds(500)) }
+            while unlocking { try? await Task.sleep(for: .milliseconds(200)) }
+            if store.phase == .locked, store.biometricsEnabled {
+                unlocking = true
+                defer { unlocking = false }
+                try? await store.unlockWithBiometrics(reason: "unlock VaultSpec Pass to use your SSH keys")
+            }
+            if store.phase != .unlocked {
+                MainWindowOpener.show()
+                for _ in 0..<120 where store.phase != .unlocked { try? await Task.sleep(for: .milliseconds(500)) }
+            }
             guard store.phase == .unlocked else { return [] }
         }
         return store.items.filter { $0.payload.type == .sshKey }.compactMap { item in

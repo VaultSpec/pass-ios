@@ -17,11 +17,7 @@ struct QRScanSheet: View {
     @State private var lastSeen = ""
 
     private var cameraAvailable: Bool {
-        #if targetEnvironment(macCatalyst)
-        false
-        #else
         DataScannerViewController.isSupported && DataScannerViewController.isAvailable
-        #endif
     }
 
     var body: some View {
@@ -39,9 +35,7 @@ struct QRScanSheet: View {
                 VStack(spacing: Space.lg) {
                     ZStack {
                         if cameraAvailable {
-                            #if !targetEnvironment(macCatalyst)
                             CameraScanner { text in found(text, fromCamera: true) }
-                            #endif
                             RoundedRectangle(cornerRadius: 24)
                                 .strokeBorder(.white.opacity(0.9), lineWidth: 2)
                                 .frame(width: 220, height: 220)
@@ -163,7 +157,6 @@ private extension CGImagePropertyOrientation {
     }
 }
 
-#if !targetEnvironment(macCatalyst)
 /// The live camera, reporting each QR code it recognizes.
 private struct CameraScanner: UIViewControllerRepresentable {
     let onText: (String) -> Void
@@ -202,4 +195,3 @@ private struct CameraScanner: UIViewControllerRepresentable {
         }
     }
 }
-#endif

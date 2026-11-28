@@ -293,9 +293,9 @@ public final class PassStore {
         await syncAndPrepare()
     }
 
-    public func unlockWithBiometrics() async throws {
+    /// - Parameter reason: completes "… is trying to": what the Touch ID prompt says the unlock is for.
+    public func unlockWithBiometrics(reason: String = "Unlock VaultSpec Pass") async throws {
         guard let account else { return }
-        let reason = "Unlock VaultSpec Pass"
         let key = try await Task.detached(priority: .userInitiated) {
             try Keychain.readBiometricProtected(.biometricAccountKey, reason: reason)
         }.value
