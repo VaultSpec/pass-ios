@@ -8,6 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		B20000000000000000000601 /* VaultSpecPassAutoFill.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000013 /* VaultSpecPassAutoFill.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B20000000000000000000602 /* PassCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000702 /* PassCore */; };
+		B20000000000000000000603 /* PassCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000703 /* PassCore */; };
+		B20000000000000000000604 /* PassCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000704 /* PassCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -43,8 +46,10 @@
 
 /* Begin PBXFileReference section */
 		B20000000000000000000011 /* VaultSpecPass.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VaultSpecPass.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		B20000000000000000000013 /* VaultSpecPassAutoFill.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VaultSpecPassAutoFill.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000012 /* VaultSpecPassTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VaultSpecPassTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000000000000000000013 /* VaultSpecPassAutoFill.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VaultSpecPassAutoFill.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000000000000000000014 /* VaultSpec Pass.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "VaultSpec Pass.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000000000000000000026 /* PassCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = PassCore; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -78,14 +83,24 @@
 			path = VaultSpecPassTests;
 			sourceTree = "<group>";
 		};
+		B20000000000000000000023 /* AutoFill */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = AutoFill;
+			sourceTree = "<group>";
+		};
 		B20000000000000000000025 /* AppResources */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = AppResources;
 			sourceTree = "<group>";
 		};
-		B20000000000000000000023 /* AutoFill */ = {
+		B20000000000000000000027 /* Shared */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = AutoFill;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		B20000000000000000000028 /* Mac */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Mac;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -95,6 +110,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B20000000000000000000602 /* PassCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -109,6 +125,15 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B20000000000000000000603 /* PassCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B20000000000000000000231 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B20000000000000000000604 /* PassCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -122,6 +147,9 @@
 				B20000000000000000000022 /* VaultSpecPassTests */,
 				B20000000000000000000025 /* AppResources */,
 				B20000000000000000000023 /* AutoFill */,
+				B20000000000000000000027 /* Shared */,
+				B20000000000000000000028 /* Mac */,
+				B20000000000000000000026 /* PassCore */,
 				B20000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -132,6 +160,7 @@
 				B20000000000000000000011 /* VaultSpecPass.app */,
 				B20000000000000000000012 /* VaultSpecPassTests.xctest */,
 				B20000000000000000000013 /* VaultSpecPassAutoFill.appex */,
+				B20000000000000000000014 /* VaultSpec Pass.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -156,8 +185,12 @@
 			fileSystemSynchronizedGroups = (
 				B20000000000000000000021 /* VaultSpecPass */,
 				B20000000000000000000025 /* AppResources */,
+				B20000000000000000000027 /* Shared */,
 			);
 			name = VaultSpecPass;
+			packageProductDependencies = (
+				B20000000000000000000702 /* PassCore */,
+			);
 			productName = VaultSpecPass;
 			productReference = B20000000000000000000011 /* VaultSpecPass.app */;
 			productType = "com.apple.product-type.application";
@@ -198,11 +231,40 @@
 			fileSystemSynchronizedGroups = (
 				B20000000000000000000021 /* VaultSpecPass */,
 				B20000000000000000000023 /* AutoFill */,
+				B20000000000000000000027 /* Shared */,
 			);
 			name = VaultSpecPassAutoFill;
+			packageProductDependencies = (
+				B20000000000000000000703 /* PassCore */,
+			);
 			productName = VaultSpecPassAutoFill;
 			productReference = B20000000000000000000013 /* VaultSpecPassAutoFill.appex */;
 			productType = "com.apple.product-type.app-extension";
+		};
+		B20000000000000000000104 /* VaultSpecPassMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B20000000000000000000505 /* Build configuration list for PBXNativeTarget "VaultSpecPassMac" */;
+			buildPhases = (
+				B20000000000000000000232 /* Sources */,
+				B20000000000000000000231 /* Frameworks */,
+				B20000000000000000000233 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B20000000000000000000025 /* AppResources */,
+				B20000000000000000000027 /* Shared */,
+				B20000000000000000000028 /* Mac */,
+			);
+			name = VaultSpecPassMac;
+			packageProductDependencies = (
+				B20000000000000000000704 /* PassCore */,
+			);
+			productName = VaultSpecPassMac;
+			productReference = B20000000000000000000014 /* VaultSpec Pass.app */;
+			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
 
@@ -224,6 +286,9 @@
 					B20000000000000000000103 = {
 						CreatedOnToolsVersion = 27.1;
 					};
+					B20000000000000000000104 = {
+						CreatedOnToolsVersion = 27.2;
+					};
 				};
 			};
 			buildConfigurationList = B20000000000000000000501 /* Build configuration list for PBXProject "VaultSpecPass" */;
@@ -235,6 +300,9 @@
 			);
 			mainGroup = B20000000000000000000002;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				B20000000000000000000701 /* XCLocalSwiftPackageReference "PassCore" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = B20000000000000000000003 /* Products */;
 			projectDirPath = "";
@@ -243,6 +311,7 @@
 				B20000000000000000000101 /* VaultSpecPass */,
 				B20000000000000000000102 /* VaultSpecPassTests */,
 				B20000000000000000000103 /* VaultSpecPassAutoFill */,
+				B20000000000000000000104 /* VaultSpecPassMac */,
 			);
 		};
 /* End PBXProject section */
@@ -269,6 +338,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B20000000000000000000233 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -287,6 +363,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B20000000000000000000222 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B20000000000000000000232 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -371,7 +454,6 @@
 				ENABLE_PREVIEWS = YES;
 				GCC_OPTIMIZATION_LEVEL = s;
 				GENERATE_INFOPLIST_FILE = YES;
-				HEADER_SEARCH_PATHS = "$(SRCROOT)/VaultSpecPass/Vendor/Argon2";
 				INFOPLIST_FILE = "Config/Debug-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "VaultSpec Pass";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
@@ -396,7 +478,6 @@
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_OBJC_BRIDGING_HEADER = "VaultSpecPass/VaultSpecPass-Bridging-Header.h";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2,6";
 				VSP_API_BASE_URL = "https://pass-api.vaultspec.in";
@@ -417,7 +498,6 @@
 				ENABLE_PREVIEWS = YES;
 				GCC_OPTIMIZATION_LEVEL = s;
 				GENERATE_INFOPLIST_FILE = YES;
-				HEADER_SEARCH_PATHS = "$(SRCROOT)/VaultSpecPass/Vendor/Argon2";
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "VaultSpec Pass";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
@@ -442,7 +522,6 @@
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_OBJC_BRIDGING_HEADER = "VaultSpecPass/VaultSpecPass-Bridging-Header.h";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2,6";
 			};
@@ -497,7 +576,6 @@
 				DEVELOPMENT_TEAM = K5KR26N33M;
 				GCC_OPTIMIZATION_LEVEL = s;
 				GENERATE_INFOPLIST_FILE = YES;
-				HEADER_SEARCH_PATHS = "$(SRCROOT)/VaultSpecPass/Vendor/Argon2";
 				INFOPLIST_FILE = "Config/AutoFill-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "VaultSpec Pass";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock VaultSpec Pass with Face ID to fill passwords, passkeys and codes.";
@@ -517,7 +595,6 @@
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_OBJC_BRIDGING_HEADER = "VaultSpecPass/VaultSpecPass-Bridging-Header.h";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -532,7 +609,6 @@
 				DEVELOPMENT_TEAM = K5KR26N33M;
 				GCC_OPTIMIZATION_LEVEL = s;
 				GENERATE_INFOPLIST_FILE = YES;
-				HEADER_SEARCH_PATHS = "$(SRCROOT)/VaultSpecPass/Vendor/Argon2";
 				INFOPLIST_FILE = "Config/AutoFill-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "VaultSpec Pass";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock VaultSpec Pass with Face ID to fill passwords, passkeys and codes.";
@@ -552,9 +628,80 @@
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_OBJC_BRIDGING_HEADER = "VaultSpecPass/VaultSpecPass-Bridging-Header.h";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B20000000000000000000441 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "Config/VaultSpecPass-macOS.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = K5KR26N33M;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Mac-Debug-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "VaultSpec Pass";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© VaultSpec";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vaultspec.pass.mac;
+				PRODUCT_MODULE_NAME = VaultSpecPassMac;
+				PRODUCT_NAME = "VaultSpec Pass";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				VSP_API_BASE_URL = "https://pass-api.vaultspec.in";
+				VSP_CLOUD_BASE_URL = "https://api.vaultspec.in";
+			};
+			name = Debug;
+		};
+		B20000000000000000000442 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "Config/VaultSpecPass-macOS.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = K5KR26N33M;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Mac-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "VaultSpec Pass";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© VaultSpec";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vaultspec.pass.mac;
+				PRODUCT_MODULE_NAME = VaultSpecPassMac;
+				PRODUCT_NAME = "VaultSpec Pass";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};
@@ -597,7 +744,38 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		B20000000000000000000505 /* Build configuration list for PBXNativeTarget "VaultSpecPassMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B20000000000000000000441 /* Debug */,
+				B20000000000000000000442 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		B20000000000000000000701 /* XCLocalSwiftPackageReference "PassCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = PassCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		B20000000000000000000702 /* PassCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PassCore;
+		};
+		B20000000000000000000703 /* PassCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PassCore;
+		};
+		B20000000000000000000704 /* PassCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PassCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = B20000000000000000000001 /* Project object */;
 }

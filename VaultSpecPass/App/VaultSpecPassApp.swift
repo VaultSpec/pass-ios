@@ -1,8 +1,15 @@
 import SwiftUI
+import PassCore
 
 @main
 struct VaultSpecPassApp: App {
-    @State private var store = PassStore()
+    @State private var store: PassStore = {
+        let store = PassStore()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-demo") { store.loadDemo() }
+        #endif
+        return store
+    }()
 
     var body: some Scene {
         WindowGroup {

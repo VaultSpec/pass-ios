@@ -2,6 +2,7 @@ import PhotosUI
 import SwiftUI
 import Vision
 import VisionKit
+import PassCore
 
 /// Adds a one-time code from a QR code: the live camera, a photo or screenshot, or an image on the clipboard.
 struct QRScanSheet: View {

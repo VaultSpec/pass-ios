@@ -1,5 +1,6 @@
 import AuthenticationServices
 import SwiftUI
+import PassCore
 
 /// Signed out → explain; locked → Face ID; unlocked → whatever iOS asked for.
 struct AutoFillRoot: View {

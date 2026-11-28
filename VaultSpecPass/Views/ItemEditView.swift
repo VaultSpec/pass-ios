@@ -1,4 +1,5 @@
 import SwiftUI
+import PassCore
 
 /// Create or edit any protocol item type using FormPage cards (no system Form).
 struct ItemEditView: View {

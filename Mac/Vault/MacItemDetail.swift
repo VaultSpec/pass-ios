@@ -1,0 +1,287 @@
+import SwiftUI
+import QuickLook
+import PassCore
+
+/// The selected item: every field with copy and reveal, live one-time codes, websites, files and notes.
+struct MacItemDetail: View {
+    @Environment(PassStore.self) private var store
+    let item: Item
+    @Bindable var browser: Browser
+    @State private var revealed: Set<String> = []
+    @State private var preview: URL?
+    @State private var opening: String?
+    @State private var error: String?
+
+    private var vault: VaultInfo? { store.vaults.first { $0.id == item.vaultID } }
+    private var canEdit: Bool { vault?.canEdit == true }
+
+    var body: some View {
+        let p = item.payload
+        Form {
+            Section {
+                HStack(spacing: 14) {
+                    ItemIcon(payload: p, size: 52)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(p.displayTitle).font(.title2.weight(.semibold)).textSelection(.enabled)
+                        HStack(spacing: 6) {
+                            Text(p.type.label)
+                            if let vault {
+                                Text("·")
+                                Label(vault.name, systemImage: VaultIcon.symbol(vault.icon)).labelStyle(.titleAndIcon)
+                            }
+                        }
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if canEdit {
+                        Button { toggleFavorite() } label: {
+                            Image(systemName: p.favorite ? "star.fill" : "star")
+                                .foregroundStyle(p.favorite ? AnyShapeStyle(.yellow) : AnyShapeStyle(.secondary))
+                        }
+                        .buttonStyle(.borderless)
+                        .help(p.favorite ? "Remove from Favorites" : "Add to Favorites")
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            let fields = p.filledFields
+            if !fields.isEmpty || !p.urls.isEmpty {
+                Section {
+                    ForEach(Array(fields.enumerated()), id: \.offset) { _, pair in
+                        builtIn(pair.0, pair.1)
+                    }
+                    ForEach(Array(p.urls.enumerated()), id: \.offset) { index, url in
+                        FieldRow(label: index == 0 ? "Website" : "Website \(index + 1)", value: url, browser: browser,
+                                 secret: false) {
+                            if let link = websiteURL(url) {
+                                Button { NSWorkspace.shared.open(link) } label: { Image(systemName: "arrow.up.forward.square") }
+                                    .buttonStyle(.borderless)
+                                    .help("Open in your browser")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if p.type == .sshKey { sshSection(p) }
+
+            if !p.passkeys.isEmpty {
+                Section(p.passkeys.count == 1 ? "Passkey" : "Passkeys") {
+                    ForEach(p.passkeys) { key in
+                        LabeledContent {
+                            Text(key.rpID).foregroundStyle(.secondary)
+                        } label: {
+                            Label(key.userDisplayName.isEmpty ? (key.userName.isEmpty ? "Passkey" : key.userName)
+                                  : key.userDisplayName, systemImage: "person.badge.key")
+                        }
+                    }
+                }
+            }
+
+            ForEach(Array(p.customSections.enumerated()), id: \.offset) { _, section in
+                Section(section.0) {
+                    ForEach(section.1) { custom in customRow(custom) }
+                }
+            }
+
+            if !p.attachments.isEmpty {
+                Section("Files") {
+                    ForEach(p.attachments) { file in
+                        LabeledContent {
+                            HStack {
+                                Text(formatBytes(file.size)).foregroundStyle(.secondary)
+                                if opening == file.id { ProgressView().controlSize(.small) }
+                                Button("Quick Look") { open(file) { preview = $0 } }
+                                Button("Save…") { open(file) { save($0, name: file.name) } }
+                            }
+                        } label: {
+                            Label(file.name, systemImage: "doc")
+                        }
+                    }
+                }
+            }
+
+            if !p.notes.isEmpty {
+                Section("Notes") {
+                    Text(p.notes).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+
+            if let error {
+                Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+            }
+        }
+        .formStyle(.grouped)
+        .quickLookPreview($preview)
+        .toolbar {
+            if canEdit {
+                ToolbarItem {
+                    Button("Edit") { browser.editing = .init(existing: item, type: p.type) }
+                        .help("Edit (⌘E)")
+                }
+            }
+        }
+        .environment(\.revealAll, browser.revealAll)
+    }
+
+    @ViewBuilder
+    private func builtIn(_ spec: FieldSpec, _ value: String) -> some View {
+        switch spec.kind {
+        case .totp:
+            CodeRow(label: spec.label, setup: value, browser: browser)
+        case .concealed, .concealedMultiline:
+            let display = spec.key == "number" ? ItemPayload.groupCardNumber(value) : value
+            FieldRow(label: spec.label, value: value, display: display, browser: browser, secret: true,
+                     monospaced: true, revealed: binding(spec.key))
+        default:
+            FieldRow(label: spec.label, value: value, browser: browser, secret: false,
+                     monospaced: spec.kind == .number)
+        }
+    }
+
+    @ViewBuilder
+    private func customRow(_ custom: CustomField) -> some View {
+        switch custom.kind {
+        case .totp:
+            CodeRow(label: custom.label, setup: custom.value, browser: browser)
+        case .concealed, .concealedMultiline:
+            FieldRow(label: custom.label, value: custom.value, browser: browser, secret: true, monospaced: true,
+                     revealed: binding("custom:\(custom.id)"))
+        default:
+            FieldRow(label: custom.label, value: custom.value, browser: browser, secret: false)
+        }
+    }
+
+    @ViewBuilder
+    private func sshSection(_ p: ItemPayload) -> some View {
+        let publicKey = p.text("public_key").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !publicKey.isEmpty {
+            Section("Key") {
+                if let info = SSHKeys.describe(publicKey) {
+                    LabeledContent("Type", value: info)
+                }
+                if let fingerprint = SSHKeys.fingerprint(publicKey) {
+                    FieldRow(label: "Fingerprint", value: fingerprint, browser: browser, secret: false, monospaced: true)
+                }
+            }
+        }
+    }
+
+    private func binding(_ key: String) -> Binding<Bool> {
+        Binding(get: { revealed.contains(key) },
+                set: { if $0 { revealed.insert(key) } else { revealed.remove(key) } })
+    }
+
+    private func toggleFavorite() {
+        var payload = item.payload
+        payload.favorite.toggle()
+        Task {
+            do { _ = try await store.save(payload, existing: item, vaultID: item.vaultID) }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func open(_ file: Attachment, then: @escaping (URL) -> Void) {
+        guard opening == nil else { return }
+        opening = file.id
+        error = nil
+        Task {
+            defer { opening = nil }
+            do { then(try await store.open(file, in: item)) } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func save(_ url: URL, name: String) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        guard panel.runModal() == .OK, let target = panel.url else { return }
+        do {
+            try? FileManager.default.removeItem(at: target)
+            try FileManager.default.copyItem(at: url, to: target)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Reveal every concealed field (Item ▸ Reveal Fields).
+    @Entry var revealAll = false
+}
+
+/// A label and value; hover shows copy (and reveal for secrets). Double-click copies.
+struct FieldRow<Accessory: View>: View {
+    let label: String
+    let value: String
+    var display: String?
+    let browser: Browser
+    let secret: Bool
+    var monospaced = false
+    var revealed: Binding<Bool>?
+    @ViewBuilder var accessory: () -> Accessory
+    @State private var hovering = false
+    @Environment(\.revealAll) private var revealAll
+
+    init(label: String, value: String, display: String? = nil, browser: Browser, secret: Bool, monospaced: Bool = false,
+         revealed: Binding<Bool>? = nil, @ViewBuilder accessory: @escaping () -> Accessory = { EmptyView() }) {
+        self.label = label; self.value = value; self.display = display; self.browser = browser; self.secret = secret
+        self.monospaced = monospaced; self.revealed = revealed; self.accessory = accessory
+    }
+
+    private var shown: Bool { !secret || revealAll || revealed?.wrappedValue == true }
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 8) {
+                Text(shown ? (display ?? value) : String(repeating: "•", count: min(14, max(8, value.count))))
+                    .font(shown && monospaced ? .body.monospaced() : .body)
+                    .textSelection(.enabled)
+                    .lineLimit(6)
+                    .multilineTextAlignment(.trailing)
+                    .privacySensitive(secret)
+                accessory()
+                if let revealed, secret {
+                    Button { revealed.wrappedValue.toggle() } label: {
+                        Image(systemName: shown ? "eye.slash" : "eye")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(shown ? "Conceal" : "Reveal")
+                    .opacity(hovering || shown ? 1 : 0)
+                }
+                Button { browser.copy(value, label: label, secret: secret) } label: { Image(systemName: "doc.on.doc") }
+                    .buttonStyle(.borderless)
+                    .help("Copy \(label)")
+                    .opacity(hovering ? 1 : 0)
+            }
+        } label: {
+            Text(label)
+        }
+        .contentShape(.rect)
+        .onHover { hovering = $0 }
+        .onTapGesture(count: 2) { browser.copy(value, label: label, secret: secret) }
+        .accessibilityAction(named: "Copy") { browser.copy(value, label: label, secret: secret) }
+    }
+}
+
+/// A live one-time code with its countdown.
+private struct CodeRow: View {
+    let label: String
+    let setup: String
+    let browser: Browser
+
+    var body: some View {
+        if let code = OneTimeCode(setup) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let current = code.code(at: context.date)
+                FieldRow(label: label, value: current, display: OneTimeCode.formatted(current), browser: browser,
+                         secret: false, monospaced: true) {
+                    CountdownRing(remaining: code.secondsRemaining(at: context.date), period: code.period, size: 22)
+                }
+            }
+        } else {
+            FieldRow(label: label, value: setup, browser: browser, secret: true)
+        }
+    }
+}

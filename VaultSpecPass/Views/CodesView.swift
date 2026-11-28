@@ -1,4 +1,5 @@
 import SwiftUI
+import PassCore
 
 /// Every live one-time code in the selected vault (all vaults when none is selected). Tap a code to copy it.
 struct CodesView: View {

@@ -1,6 +1,7 @@
 import SwiftUI
 import QuickLook
 import UniformTypeIdentifiers
+import PassCore
 
 /// Unlocked shell: layout-tiered nav matching Android `VaultHome`.
 struct HomeView: View {

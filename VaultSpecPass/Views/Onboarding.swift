@@ -1,4 +1,5 @@
 import SwiftUI
+import PassCore
 
 /// First screen for someone without an account on this device. Logo + title only (no marketing headline).
 struct WelcomeView: View {

@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import PassCore
 
 /// What the editor says under an SSH key's fields.
 enum SSHKeyStatus: Equatable {

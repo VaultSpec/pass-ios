@@ -1,0 +1,154 @@
+import SwiftUI
+import PassCore
+
+/// What the sidebar shows: everything, favourites, one type, or one vault.
+enum SidebarSelection: Hashable {
+    case all, favorites, codes
+    case type(ItemType)
+    case vault(String)
+
+    func matches(_ item: Item) -> Bool {
+        switch self {
+        case .all: true
+        case .favorites: item.payload.favorite
+        case .codes: item.payload.oneTimeSetup != nil
+        case .type(let type): item.payload.type == type
+        case .vault(let id): item.vaultID == id
+        }
+    }
+}
+
+/// The main window's state, shared with the menu bar commands through a focused value.
+@Observable
+final class Browser {
+    var sidebar: SidebarSelection = .all
+    var search = ""
+    var selection: Item.ID?
+    /// The item open in the editor sheet; a new item has no `existing`.
+    var editing: EditRequest?
+    var confirmingDelete: Item?
+    var newItemPicker = false
+    var toast: String?
+    var revealAll = false
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
+
+    struct EditRequest: Identifiable {
+        let id = UUID()
+        var existing: Item?
+        var type: ItemType
+        var vaultID: String?
+    }
+
+    func show(_ message: String) {
+        withAnimation(.snappy) { toast = message }
+        toastTask?.cancel()
+        toastTask = Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            guard !Task.isCancelled else { return }
+            withAnimation(.snappy) { toast = nil }
+        }
+    }
+
+    func copy(_ value: String, label: String, secret: Bool = true) {
+        guard !value.isEmpty else { return }
+        Clipboard.copy(value, secret: secret)
+        show(secret && MacPrefs.clearClipboardSeconds > 0
+             ? "\(label) copied · clears in \(MacPrefs.clearClipboardSeconds)s" : "\(label) copied")
+    }
+
+    func copyPassword(_ item: Item) {
+        if let (spec, value) = item.payload.primarySecret { copy(value, label: spec.label) }
+    }
+
+    func copyUsername(_ item: Item) {
+        let p = item.payload
+        let value = p.username.isEmpty ? p.text("email") : p.username
+        copy(value, label: "Username", secret: false)
+    }
+
+    func copyCode(_ item: Item) {
+        if let setup = item.payload.oneTimeSetup, let code = OneTimeCode(setup) {
+            copy(code.code(), label: "One-time code")
+        }
+    }
+
+    func newItem(_ type: ItemType, in store: PassStore) {
+        let vault: String? = switch sidebar {
+        case .vault(let id): id
+        default: store.selectedVaultID
+        }
+        editing = EditRequest(existing: nil, type: type, vaultID: vault)
+    }
+}
+
+extension FocusedValues {
+    @Entry var browser: Browser?
+    @Entry var selectedItem: Item?
+}
+
+/// Menus and shortcuts. Item commands act on the item selected in the main window.
+struct PassCommands: Commands {
+    let store: PassStore
+    @FocusedValue(\.browser) private var browser
+    @FocusedValue(\.selectedItem) private var item
+
+    private var unlocked: Bool { store.phase == .unlocked }
+    private var editable: Bool {
+        guard let item else { return false }
+        return store.vaults.first { $0.id == item.vaultID }?.canEdit == true
+    }
+
+    var body: some Commands {
+        SidebarCommands()
+        CommandGroup(replacing: .newItem) {
+            Button("New Login") { browser?.newItem(.login, in: store) }
+                .keyboardShortcut("n")
+                .disabled(!unlocked || browser == nil)
+            Button("New Item…") { browser?.newItemPicker = true }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(!unlocked || browser == nil)
+        }
+        CommandMenu("Item") {
+            Button("Copy Password") { if let item { browser?.copyPassword(item) } }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .disabled(item?.payload.primarySecret == nil)
+            Button("Copy Username") { if let item { browser?.copyUsername(item) } }
+                .keyboardShortcut("c", modifiers: [.command, .option])
+                .disabled(item.map { $0.payload.username.isEmpty && $0.payload.text("email").isEmpty } ?? true)
+            Button("Copy One-Time Code") { if let item { browser?.copyCode(item) } }
+                .keyboardShortcut("c", modifiers: [.command, .control])
+                .disabled(item?.payload.oneTimeSetup == nil)
+            Divider()
+            Button("Open Website") {
+                if let url = item?.payload.urls.first.flatMap(websiteURL) { NSWorkspace.shared.open(url) }
+            }
+            .keyboardShortcut("o", modifiers: [.command, .shift])
+            .disabled(item?.payload.urls.first.flatMap(websiteURL) == nil)
+            Button(browser?.revealAll == true ? "Conceal Fields" : "Reveal Fields") { browser?.revealAll.toggle() }
+                .keyboardShortcut("r", modifiers: [.command, .option])
+                .disabled(item == nil)
+            Divider()
+            Button("Edit") { if let item { browser?.editing = .init(existing: item, type: item.payload.type) } }
+                .keyboardShortcut("e")
+                .disabled(!editable)
+            Button("Delete…") { browser?.confirmingDelete = item }
+                .keyboardShortcut(.delete)
+                .disabled(!editable)
+        }
+        CommandMenu("Vault") {
+            Button("Sync Now") { Task { await store.sync() } }
+                .keyboardShortcut("r")
+                .disabled(!unlocked || store.isSyncing)
+            Divider()
+            Button("Lock") { store.lock() }
+                .keyboardShortcut("l", modifiers: [.command, .shift])
+                .disabled(!unlocked)
+        }
+    }
+}
+
+func websiteURL(_ text: String) -> URL? {
+    let trimmed = text.trimmingCharacters(in: .whitespaces)
+    guard !trimmed.isEmpty else { return nil }
+    return URL(string: trimmed.contains("://") ? trimmed : "https://\(trimmed)")
+}

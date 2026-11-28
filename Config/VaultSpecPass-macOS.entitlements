@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Developer ID, not sandboxed: the SSH agent, the vsp CLI and the MCP server (M2 to M4) need ~/.ssh,
+	     a socket path SSH tools expect, and a CLI on PATH. The group and keychain are shared with them. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(TeamIdentifierPrefix)com.vaultspec.pass</string>
+	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.vaultspec.pass.shared</string>
+	</array>
+</dict>
+</plist>

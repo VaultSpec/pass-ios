@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import PassCore
 
 /// Form fields that can be moved between with Return.
 enum FormField: Hashable { case email, password, confirmation }
@@ -183,81 +184,3 @@ enum Clipboard {
     }
 }
 
-/// Random passwords from the system CSPRNG, with at least one character of each chosen kind.
-nonisolated struct PasswordGenerator: Equatable, Sendable {
-    var length = 20
-    var uppercase = true
-    var lowercase = true
-    var digits = true
-    var symbols = true
-    var avoidAmbiguous = true
-
-    private func sets() -> [[Character]] {
-        let ambiguous = Set("0O1lI|")
-        let raw: [(Bool, String)] = [
-            (uppercase, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"), (lowercase, "abcdefghijklmnopqrstuvwxyz"),
-            (digits, "0123456789"), (symbols, "!@#$%^&*()-_=+[]{};:,.?/"),
-        ]
-        return raw.filter(\.0).map { Array($0.1).filter { !avoidAmbiguous || !ambiguous.contains($0) } }
-    }
-
-    func generate() -> String {
-        var rng = SystemRandomNumberGenerator()
-        let sets = sets().isEmpty ? [Array("abcdefghijklmnopqrstuvwxyz")] : sets()
-        let all = sets.flatMap { $0 }
-        var chars = sets.map { $0.randomElement(using: &rng)! }
-        while chars.count < max(length, sets.count) { chars.append(all.randomElement(using: &rng)!) }
-        return String(chars.shuffled(using: &rng))
-    }
-
-    /// Bits of entropy for this configuration.
-    var entropy: Double { Double(length) * log2(Double(max(sets().flatMap { $0 }.count, 2))) }
-}
-
-/// Rough strength from length and character variety, for the sign-up meter.
-nonisolated enum Strength: Int, Comparable {
-    case weak, fair, good, strong
-
-    static func < (a: Strength, b: Strength) -> Bool { a.rawValue < b.rawValue }
-
-    init(_ password: String) {
-        var pool = 0
-        if password.contains(where: \.isLowercase) { pool += 26 }
-        if password.contains(where: \.isUppercase) { pool += 26 }
-        if password.contains(where: \.isNumber) { pool += 10 }
-        if password.contains(where: { !$0.isLetter && !$0.isNumber }) { pool += 32 }
-        let bits = Double(password.count) * log2(Double(max(pool, 1)))
-        self = bits < 45 ? .weak : bits < 60 ? .fair : bits < 80 ? .good : .strong
-    }
-
-    var label: String { ["Weak", "Fair", "Good", "Strong"][rawValue] }
-    var color: Color {
-        switch self {
-        case .weak: Color(red: 1, green: 0x5A / 255, blue: 0x5F / 255)
-        case .fair: Color(red: 1, green: 0xB0 / 255, blue: 0x20 / 255)
-        case .good: .yellow
-        case .strong: Color(red: 0x34 / 255, green: 0xD3 / 255, blue: 0x99 / 255)
-        }
-    }
-}
-
-/// Small coloured meter under a new password.
-struct StrengthMeter: View {
-    let password: String
-
-    var body: some View {
-        let strength = Strength(password)
-        HStack(spacing: 8) {
-            ForEach(0..<4) { i in
-                Capsule().fill(i <= strength.rawValue ? strength.color : Color.secondary.opacity(0.25))
-                    .frame(height: 5)
-            }
-            Text(password.isEmpty ? " " : strength.label)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(strength.color)
-                .frame(width: 52, alignment: .trailing)
-        }
-        .animation(.smooth, value: strength)
-        .opacity(password.isEmpty ? 0.4 : 1)
-    }
-}

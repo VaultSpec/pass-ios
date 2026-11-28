@@ -1,6 +1,7 @@
 import AuthenticationServices
 import Observation
 import SwiftUI
+import PassCore
 
 /// What iOS asked the extension for, and how to answer it.
 @Observable
