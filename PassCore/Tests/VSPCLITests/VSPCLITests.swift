@@ -469,3 +469,126 @@ struct ItemCommandTests {
         #expect(VSPCommand.completionScript("tcsh") == nil)
     }
 }
+
+// MARK: - Project links
+
+struct LinkTests {
+    @Test func linksAndUsesTheProjectsItem() async throws {
+        let dir = try tempDir()
+        Git.run(["-C", dir.path, "init", "-q"])
+        let sub = dir.appending(path: "packages/api")
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        let backend = FakeBackend(data: fixture())
+        let (vsp, io) = cli(backend, cwd: sub)
+        #expect(await vsp.main(["env", "link"]) == ExitCode.failure)
+        #expect(await vsp.main(["env", "get"]) == ExitCode.usage)
+        #expect(await vsp.main(["env", "link", "Work/Stripe"]) == ExitCode.failure, "not an Environment item")
+        #expect(await vsp.main(["env", "link", "Work/API"]) == 0, "\(io.err)")
+
+        let text = try String(contentsOf: dir.appending(path: ".vsp.toml"), encoding: .utf8)
+        #expect(text.contains("item_id = \"i2\"") && !text.contains("hunter22"), "written at the top of the repo, with no values")
+
+        #expect(await vsp.main(["env", "set", ".", "PORT=9090"]) == 0, "\(io.err)")
+        #expect(await vsp.main(["env", "generate", "SESSION"]) == 0, "\(io.err)")
+        let env = try #require(backend.data.items.first { $0.id == "i2" })
+        #expect(env.payload.variable("PORT")?.value == "9090")
+        #expect(env.payload.variable("SESSION") != nil)
+        let (getter, out) = cli(backend, cwd: sub)
+        #expect(await getter.main(["env", "get", ".", "PORT"]) == 0)
+        #expect(out.out == "9090\n")
+        #expect(await getter.main(["env", "get"]) == 0)
+        #expect(out.out.contains("SESSION="))
+        #expect(await getter.main(["env", "write", "--add-gitignore"]) == 0, "\(out.err)")
+        #expect(FileManager.default.fileExists(atPath: sub.appending(path: ".env").path))
+    }
+
+    @Test func followsRenamesAndRefusesToRelink() async throws {
+        let dir = try tempDir()
+        let base = fixture()
+        var other = ItemPayload(type: .environment)
+        other.title = "Other"
+        other.variables = [EnvVariable(key: "A", value: "b", secret: false)]
+        let backend = FakeBackend(data: ControlData(vaults: base.vaults, items: base.items + [Item(id: "i3", vaultID: "v1", version: 1, payload: other)]))
+        let (vsp, io) = cli(backend, cwd: dir)
+        #expect(await vsp.main(["env", "link", "Work/API"]) == 0)
+        #expect(await vsp.main(["env", "link", "Work/Other"]) == ExitCode.failure)
+        #expect(io.err.contains("--force"))
+        #expect(await vsp.main(["item", "edit", "Work/API", "--title", "Renamed"]) == 0)
+        #expect(await vsp.main(["env", "get", ".", "PORT"]) == 0, "\(io.err)")
+        #expect(await vsp.main(["env", "link", "Work/Other", "--force"]) == 0)
+        #expect(try ProjectLink.load(dir.appending(path: ".vsp.toml"))?.itemID == "i3")
+    }
+
+    @Test func keepsOtherTablesAndEscapes() throws {
+        let row = Control.ItemRow(id: "x1", vaultID: "v9", vault: "A \"b\" \\ c", title: "tab\there", type: "environment", subtitle: "")
+        let link = ProjectLink(row)
+        let text = "# mine\n[tool]\na = 1\n\n[environment]\nitem_id = 'old'\nvault_id = \"v\" # note\n\n# after\n[[last]]\nz = 2\n"
+        #expect(try ProjectLink(parsing: text)?.itemID == "old")
+        let new = link.written(into: text)
+        #expect(try ProjectLink(parsing: new) == link)
+        #expect(new.hasPrefix("# mine\n[tool]\na = 1\n\n[environment]\n"))
+        #expect(new.hasSuffix("\n\n# after\n[[last]]\nz = 2\n"))
+        #expect(link.written(into: new) == new)
+        #expect(try ProjectLink(parsing: "[tool]\na = 1\n") == nil)
+        #expect(try ProjectLink(parsing: link.written(into: "[tool]\na = 1")) == link)
+        #expect(throws: VSPError.self) { try ProjectLink(parsing: "[environment]\nitem_id = oops\n") }
+        #expect(throws: VSPError.self) { try ProjectLink(parsing: "[environment]\nitem = \"no id\"\n") }
+    }
+
+    @Test func staysInsideTheProjectAndOffSymlinks() async throws {
+        let outer = try tempDir()
+        let link = ProjectLink(Control.ItemRow(id: "i2", vaultID: "v1", vault: "Work", title: "API", type: "environment", subtitle: ""))
+        try link.save(outer.appending(path: ".vsp.toml"))
+        let repo = outer.appending(path: "repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        #expect(ProjectLink.find(from: repo) == nil, "outside git, only the folder itself")
+        Git.run(["-C", repo.path, "init", "-q"])
+        #expect(ProjectLink.find(from: repo) == nil, "never above the checkout")
+        let target = outer.appending(path: "target")
+        try "keep".write(to: target, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: repo.appending(path: ".vsp.toml"), withDestinationURL: target)
+        let (vsp, _) = cli(FakeBackend(data: fixture()), cwd: repo)
+        #expect(await vsp.main(["env", "link", "Work/API", "--force"]) == ExitCode.failure)
+        #expect(try String(contentsOf: target, encoding: .utf8) == "keep")
+    }
+}
+
+// MARK: - --json
+
+struct JSONTests {
+    @Test func everyCommandPrintsOnlyJSON() async throws {
+        let dir = try tempDir()
+        try "SECRET_TOKEN=zzz-hidden\nnot a line\n".write(to: dir.appending(path: ".env.in"), atomically: true, encoding: .utf8)
+        let (data, _) = try fixtureWithKey()
+        let backend = FakeBackend(data: data)
+        let config = dir.appending(path: "gitconfig")
+        FileManager.default.createFile(atPath: config.path, contents: Data())
+        let env = ["HOME": dir.path, "GIT_CONFIG_GLOBAL": config.path, "GIT_CONFIG_NOSYSTEM": "1"]
+        let signing = GitSigning(socketPath: dir.appending(path: "agent.sock").path, supportDirectory: dir.appending(path: "s"), environment: env)
+        let commands: [[String]] = [
+            ["version"], ["signin"], ["status"], ["read", "vs://Work/API/PORT"], ["generate"], ["generate", "--list-kinds"],
+            ["item", "list"], ["item", "get", "Work/API"], ["item", "get", "Work/Stripe", "--field", "username"],
+            ["item", "types"], ["item", "types", "login"], ["item", "create", "--type", "login", "--title", "New"],
+            ["item", "edit", "Work/New", "username=x"], ["item", "delete", "Work/New"], ["ssh", "list"],
+            ["git", "signing"], ["git", "signing", "setup"], ["git", "signing", "status"], ["git", "signing", "off"],
+            ["env", "import", ".env.in", "--title", "Imported"], ["env", "link", "Work/API"], ["env", "link"], ["env", "get"],
+            ["env", "set", ".", "A=zzz-set"], ["env", "generate", "B"], ["env", "generate", "C", "--print"],
+            ["env", "write", "--path", "out.env"], ["signout"],
+        ]
+        for command in commands {
+            let captured = Captured()
+            let console = Console(out: { captured.addOut($0) }, err: { captured.addErr($0) }, readInput: { Data() },
+                                  environment: env, cwd: dir, outIsTerminal: false)
+            let code = await VSPCommand(backend: backend, console: console, signing: signing).main(command + ["--json"])
+            #expect(code == 0, "\(command): \(captured.err)")
+            #expect((try? JSONSerialization.jsonObject(with: Data(captured.out.utf8))) != nil, "\(command): \(captured.out)")
+            if ["import", "set", "write"].contains(command.dropFirst().first) {
+                #expect(!captured.out.contains("zzz-") && !captured.out.contains("hunter22"), "no values from \(command)")
+            }
+            if command == ["env", "generate", "B"] {
+                let value = try #require(backend.data.items.first { $0.id == "i2" }?.payload.variable("B")?.value)
+                #expect(!captured.out.contains(value), "the new value only shows with --print")
+            }
+        }
+    }
+}
