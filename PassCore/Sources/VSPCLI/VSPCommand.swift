@@ -43,7 +43,11 @@ public struct VSPCommand: Sendable {
         let rest = Array(args.dropFirst())
         switch command {
         case "help", "-h", "--help": me.console.out(Self.help); return ExitCode.ok
-        case "version", "--version": me.console.line("vsp \(Self.version)"); return ExitCode.ok
+        case "version", "--version":
+            let a = try Arguments(rest, valued: [], flags: ["json"])
+            try a.expect(0...0, "vsp version [--json]")
+            if a.flag("json") { try me.printJSON(["version": Self.version]) } else { me.console.line("vsp \(Self.version)") }
+            return ExitCode.ok
         case "signin": return try await me.signin(rest)
         case "signout": return try await me.signout(rest)
         case "status", "whoami": return try await me.status(rest)
@@ -92,8 +96,9 @@ public struct VSPCommand: Sendable {
     // MARK: Session
 
     private func signin(_ args: [String]) async throws -> Int32 {
-        _ = try Arguments(args, valued: [], flags: [])
+        let a = try Arguments(args, valued: [], flags: ["json"])
         let status = try await call(.signin).status
+        if a.flag("json"), let status { try printJSON(status); return ExitCode.ok }
         if let until = status?.sessionExpires {
             console.line("Approved for this terminal until \(until.formatted(date: .omitted, time: .shortened)).")
         } else {
@@ -103,8 +108,9 @@ public struct VSPCommand: Sendable {
     }
 
     private func signout(_ args: [String]) async throws -> Int32 {
-        _ = try Arguments(args, valued: [], flags: [])
+        let a = try Arguments(args, valued: [], flags: ["json"])
         _ = try await call(.signout)
+        if a.flag("json") { try printJSON(["ended": true]); return ExitCode.ok }
         console.line("This terminal's approval has ended. The next command asks again.")
         return ExitCode.ok
     }
@@ -126,13 +132,18 @@ public struct VSPCommand: Sendable {
     // MARK: Reading
 
     private func read(_ args: [String]) async throws -> Int32 {
-        let a = try Arguments(args, valued: [], flags: ["n", "no-newline"])
-        try a.expect(1...1, "vsp read vs://<vault>/<item>/<field> [-n]")
+        let a = try Arguments(args, valued: [], flags: ["n", "no-newline", "json"])
+        try a.expect(1...1, "vsp read vs://<vault>/<item>/<field> [-n] [--json]")
         let ref = a.positional[0]
         do { _ = try SecretReference(parsing: ref) } catch {
             throw VSPError.usage("“\(ref)” isn't a reference. They look like vs://Work/Stripe/credential.")
         }
-        guard let value = try await resolve([ref])[ref]?.value else { throw VSPError.failed("No value.") }
+        guard let found = try await resolve([ref])[ref], let value = found.value else { throw VSPError.failed("No value.") }
+        if a.flag("json") {
+            struct Out: Encodable { var reference: String; var value: String; var secret: Bool }
+            try printJSON(Out(reference: ref, value: value, secret: found.secret ?? true))
+            return ExitCode.ok
+        }
         console.out(value + (a.flag("n") || a.flag("no-newline") ? "" : "\n"))
         return ExitCode.ok
     }
@@ -243,7 +254,7 @@ public struct VSPCommand: Sendable {
                 let matches = detail.fields.filter { $0.name == name || $0.label.compare(name, options: .caseInsensitive) == .orderedSame }
                     + (detail.variables ?? []).filter { $0.key == name }.map { Control.Field(name: $0.key, label: $0.key, value: $0.value, secret: $0.secret ?? true, kind: "") }
                 guard let field = matches.first else { throw VSPError.failed("“\(detail.row.title)” has no field “\(name)”.") }
-                console.line(field.value)
+                if a.flag("json") { try printJSON(field) } else { console.line(field.value) }
                 return ExitCode.ok
             }
             if a.flag("json") { try printJSON(detail); return ExitCode.ok }
@@ -285,13 +296,16 @@ public struct VSPCommand: Sendable {
     // MARK: generate
 
     private func generate(_ args: [String]) throws -> Int32 {
-        let a = try Arguments(args, valued: ["kind", "length"], flags: ["list-kinds"])
+        let a = try Arguments(args, valued: ["kind", "length"], flags: ["list-kinds", "json"])
         if a.flag("list-kinds") {
+            struct Kind: Encodable { var kind: String; var summary: String }
+            if a.flag("json") { try printJSON(SecretKind.allCases.map { Kind(kind: $0.rawValue, summary: $0.summary) }); return ExitCode.ok }
             for kind in SecretKind.allCases { console.line("\(kind.rawValue.padding(toLength: 13, withPad: " ", startingAt: 0)) \(kind.summary)") }
             return ExitCode.ok
         }
         let kind = try Self.kind(a.value("kind"))
-        console.line(kind.generate(length: try a.int("length")))
+        let value = kind.generate(length: try a.int("length"))
+        if a.flag("json") { try printJSON(["kind": kind.rawValue, "value": value]) } else { console.line(value) }
         return ExitCode.ok
     }
 
@@ -313,6 +327,8 @@ public struct VSPCommand: Sendable {
 
     Secret references look like vs://<vault>/<item>/<field>, for example vs://Work/Stripe/credential.
     Names ignore case; IDs work too. For an Environment item the field is the variable's name.
+
+    Every command takes --json, except run, inject, completion and help.
 
     Commands
       signin                         Approve this terminal now
@@ -340,10 +356,12 @@ public struct VSPCommand: Sendable {
 
     Environments (projects' KEY=value sets)
       env import <.env> --title T [--vault V] [--project P] [--stage S] [--refs-out .env.vsp]
-      env get <vault>/<item> [KEY…] [--json] [--refs]
+      env link [<vault>/<item>] [--dir D] [--force]   Record this project's item in .vsp.toml, or show it.
+                                     The commands below then take . for it, or no item where that's clear.
+      env get [<vault>/<item>] [KEY…] [--refs]
       env set <vault>/<item> KEY=VALUE… [--secret | --plain]     (VALUE "-" reads it from stdin)
-      env generate <vault>/<item> KEY [--kind K] [--length N] [--print]
-      env write <vault>/<item> [--path .env] [--force] [--add-gitignore]
+      env generate [<vault>/<item>] KEY [--kind K] [--length N] [--print]
+      env write [<vault>/<item>] [--path .env] [--force] [--add-gitignore]
 
     Exit codes: 0 ok, 1 failed, 2 usage, 3 Pass not available, 4 declined, locked or signed out.
 

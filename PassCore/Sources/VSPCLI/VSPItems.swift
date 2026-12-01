@@ -86,18 +86,27 @@ extension VSPCommand {
     }
 
     func itemTypes(_ args: [String]) throws -> Int32 {
-        let a = try Arguments(args, valued: [], flags: [])
-        try a.expect(0...1, "vsp item types [TYPE]")
+        struct FieldOut: Encodable { var key: String; var label: String; var secret: Bool }
+        struct TypeOut: Encodable { var type: String; var name: String; var fields: [FieldOut] }
+        func out(_ type: ItemType) -> TypeOut {
+            TypeOut(type: type.wire, name: type.label, fields: type.fields.map { FieldOut(key: $0.key, label: $0.label, secret: $0.kind.secret) }
+                + [FieldOut(key: "notes", label: "Notes", secret: false)])
+        }
+        let a = try Arguments(args, valued: [], flags: ["json"])
+        try a.expect(0...1, "vsp item types [TYPE] [--json]")
         if let name = a.positional.first?.lowercased() {
             guard let type = ItemType.creatable.first(where: { $0.wire == name || $0.label.lowercased() == name }) else {
                 throw VSPError.usage("Unknown type “\(name)”. See vsp item types.")
             }
+            if a.flag("json") { try printJSON(out(type)); return ExitCode.ok }
             console.line("\(type.label) (\(type.wire))")
             var rows = type.fields.map { [$0.key, $0.label, $0.kind.secret ? "hidden" : ""] }
             rows.append(["notes", "Notes", ""])
             if type == .login { rows.append(["--url", "Website (repeat for more)", ""]) }
             if type == .environment { rows.append(["", "Variables: use vsp env set", ""]) }
             table(["FIELD", "LABEL", ""], rows)
+        } else if a.flag("json") {
+            try printJSON(ItemType.creatable.map(out))
         } else {
             table(["TYPE", "NAME", "FIELDS"], ItemType.creatable.map { type in
                 [type.wire, type.label, type.fields.map(\.key).joined(separator: " ")]
@@ -123,10 +132,18 @@ extension VSPCommand {
 
     func git(_ args: [String]) async throws -> Int32 {
         guard args.first == "signing" else { throw VSPError.usage("vsp git signing status|setup|off") }
-        let rest = Array(args.dropFirst())
+        var rest = Array(args.dropFirst())
+        if rest.first?.hasPrefix("-") == true { rest.insert("status", at: 0) }
+        struct Out: Encodable { var enabled: Bool; var signsTags: Bool; var publicKey: String?; var fingerprint: String?; var otherSetup: String? }
+        func printStatus() throws {
+            let status = try signing.status()
+            try printJSON(Out(enabled: status.enabled, signsTags: status.signsTags, publicKey: status.publicKey,
+                              fingerprint: status.publicKey.flatMap(SSHKeys.fingerprint), otherSetup: status.otherSetup))
+        }
         switch rest.first ?? "status" {
         case "status":
-            _ = try Arguments(Array(rest.dropFirst()), valued: [], flags: [])
+            let a = try Arguments(Array(rest.dropFirst()), valued: [], flags: ["json"])
+            if a.flag("json") { try printStatus(); return ExitCode.ok }
             let status = try signing.status()
             if status.enabled {
                 console.line("Git signs \(status.signsTags ? "commits and tags" : "commits") with your key from VaultSpec Pass.")
@@ -136,20 +153,22 @@ extension VSPCommand {
             }
             return ExitCode.ok
         case "setup", "on":
-            let a = try Arguments(Array(rest.dropFirst()), valued: ["key"], flags: ["tags"])
-            try a.expect(0...0, "vsp git signing setup [--key NAME] [--tags]")
+            let a = try Arguments(Array(rest.dropFirst()), valued: ["key"], flags: ["tags", "json"])
+            try a.expect(0...0, "vsp git signing setup [--key NAME] [--tags] [--json]")
             let keys = try await call(.sshKeys).sshKeys ?? []
             let key = try Self.pick(keys, a.value("key"))
             try signing.enable(publicKey: key.publicKey, signTags: a.flag("tags"))
-            console.line("Git now signs \(a.flag("tags") ? "commits and tags" : "commits") with “\(key.row.title)” (\(key.fingerprint)).")
+            if !a.flag("json") { console.line("Git now signs \(a.flag("tags") ? "commits and tags" : "commits") with “\(key.row.title)” (\(key.fingerprint)).") }
             if !FileManager.default.fileExists(atPath: signing.socketPath) {
                 console.warn("The SSH agent isn't on yet, so signing will fail. Turn it on in Pass ▸ Settings ▸ Developer.")
             }
+            if a.flag("json") { try printStatus(); return ExitCode.ok }
             console.line("Upload the public key to GitHub as a signing key so commits show as Verified.")
             return ExitCode.ok
         case "off":
-            _ = try Arguments(Array(rest.dropFirst()), valued: [], flags: [])
+            let a = try Arguments(Array(rest.dropFirst()), valued: [], flags: ["json"])
             try signing.disable()
+            if a.flag("json") { try printStatus(); return ExitCode.ok }
             console.line("Git no longer signs with VaultSpec Pass. Any earlier signing setup is back.")
             return ExitCode.ok
         default:
@@ -183,7 +202,7 @@ extension VSPCommand {
     static let commandTree: [(String, [String])] = [
         ("signin", []), ("signout", []), ("status", []), ("read", []), ("run", []), ("inject", []),
         ("item", ["list", "get", "create", "edit", "delete", "types"]), ("totp", []), ("generate", []),
-        ("env", ["import", "get", "set", "generate", "write"]), ("ssh", ["list"]), ("git", ["signing"]),
+        ("env", ["import", "link", "get", "set", "generate", "write"]), ("ssh", ["list"]), ("git", ["signing"]),
         ("completion", ["zsh", "bash", "fish"]), ("help", []), ("version", []),
     ]
 
