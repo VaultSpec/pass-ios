@@ -137,6 +137,8 @@ public nonisolated enum Control {
         public var title: String
         public var type: String
         public var subtitle: String
+        // Decoding "vault_id" looks for "vaultId".
+        enum CodingKeys: String, CodingKey { case id, vaultID = "vaultId", vault, title, type, subtitle }
         public init(id: String, vaultID: String, vault: String, title: String, type: String, subtitle: String) {
             self.id = id; self.vaultID = vaultID; self.vault = vault; self.title = title; self.type = type; self.subtitle = subtitle
         }

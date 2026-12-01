@@ -18,6 +18,7 @@ public nonisolated enum Shared {
 
     private static let usableContainer: URL = {
         let fm = FileManager.default
+        if isDemo { return URL.applicationSupportDirectory }
         if let group = fm.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
             try? fm.createDirectory(at: group, withIntermediateDirectories: true)
             if fm.isWritableFile(atPath: group.path) { return group }
@@ -26,7 +27,16 @@ public nonisolated enum Shared {
     }()
 
     /// Preferences both processes read: whether biometric unlock is on, the selected vault.
-    public nonisolated(unsafe) static let defaults: UserDefaults = UserDefaults(suiteName: appGroup) ?? .standard
+    public nonisolated(unsafe) static let defaults: UserDefaults = isDemo ? .standard : UserDefaults(suiteName: appGroup) ?? .standard
+
+    /// Debug builds run with `-demo` keep out of the group, which a real Pass on this device also uses.
+    private static var isDemo: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-demo")
+        #else
+        false
+        #endif
+    }
 
     /// Moves preferences the app kept in its own defaults before it had a group.
     public static func migrateDefaults(_ keys: [String]) {

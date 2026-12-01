@@ -592,3 +592,50 @@ struct JSONTests {
         }
     }
 }
+
+// MARK: - The wire
+
+/// The fake backend skips the socket, so everything that crosses it is checked here against the real coding.
+struct WireTests {
+    @Test func everyMessageSurvivesTheWire() throws {
+        let row = Control.ItemRow(id: "i", vaultID: "v", vault: "Work", title: "T", type: "login", subtitle: "s")
+        let variable = Control.Variable(key: "K", value: "V", secret: true)
+        let result = Control.Result(
+            status: .init(signedIn: true, unlocked: true, email: "a", sessionExpires: Date(timeIntervalSince1970: 1_000_000)),
+            vaults: [.init(id: "v", name: "Work", canEdit: true)], items: [row],
+            item: .init(row: row, fields: [.init(name: "n", label: "l", value: "v", secret: true, kind: "text")], variables: [variable], urls: ["u"]),
+            resolved: [.init(ref: "r", value: "v", secret: true), .init(ref: "r", error: .init(.notFound, "m"))],
+            totp: .init(code: "1", secondsLeft: 2), sshKeys: [.init(row: row, publicKey: "p", fingerprint: "f", keyType: "k")], deleted: row)
+        let back = try Control.decode(Control.Response.self, from: try Control.encode(Control.Response(id: 1, result: result)))
+        #expect(back.result == result)
+        let params = Control.Params(vault: "v", item: "i", type: "t", query: "q", refs: ["r"], variables: [variable], title: "t", project: "p",
+                                    stage: "s", fields: ["public_key": "x", "myField": "y"], urls: ["u"], command: "c", cwd: "d")
+        #expect(try Control.decode(Control.Request.self, from: try Control.encode(Control.Request(id: 1, method: .item, params: params))).params == params)
+        // Every optional is filled in above, so a new field can't be left out of this test unnoticed.
+        for value in [Mirror(reflecting: result), Mirror(reflecting: params)] {
+            for child in value.children {
+                let mirror = Mirror(reflecting: child.value)
+                #expect(!(mirror.displayStyle == .optional && mirror.children.isEmpty), "\(child.label ?? "") isn't covered")
+            }
+        }
+    }
+
+    @Test func commandsWorkOverTheRealSocket() async throws {
+        let path = FileManager.default.temporaryDirectory.appending(path: "vsp-\(UUID().uuidString.prefix(6)).sock").path
+        let (data, _) = try fixtureWithKey()
+        let fake = FakeBackend(data: data)
+        let server = ControlServer(path: path, accept: { $0.pid == getpid() }) { request, _ in
+            do { return Control.Response(id: request.id, result: try await fake.call(request.method, request.params)) }
+            catch { return Control.Response(id: request.id, error: .init(.failed, "\(error)")) }
+        }
+        try server.start()
+        defer { server.stop() }
+        let dir = try tempDir()
+        for command in [["status"], ["item", "list"], ["item", "get", "Work/Stripe"], ["item", "create", "--type", "login", "--title", "N"],
+                        ["item", "edit", "Work/N", "username=x"], ["item", "delete", "Work/N"], ["ssh", "list"], ["env", "link", "Work/API"],
+                        ["env", "get"], ["env", "set", ".", "A=b"], ["env", "generate", "B"], ["env", "write"], ["read", "vs://Work/API/PORT"]] {
+            let (vsp, io) = cli(SocketBackend(path: path, bundleID: "com.vaultspec.invalid.test"), cwd: dir)
+            #expect(await vsp.main(command) == 0, "\(command): \(io.err)")
+        }
+    }
+}

@@ -53,6 +53,8 @@ public final class SocketBackend: VSPBackend, @unchecked Sendable {
         }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
+        // What `vsp run` starts must not inherit an approved connection.
+        _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
         var nosigpipe: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, socklen_t(MemoryLayout<Int32>.size))
         let result = withUnsafePointer(to: &address) {
