@@ -27,7 +27,14 @@ final class ControlService {
     /// Approved terminal sessions and when each ends.
     private(set) var sessions: [ControlPeer.Session: Date] = [:]
 
+    /// What `vsp mcp` may see and do.
+    let agents = AgentAccess()
+
     @ObservationIgnored private weak var store: PassStore?
+    /// Connections that said agentHello. They can only make agent requests, and only they can.
+    @ObservationIgnored private var agentConnections: Set<UUID> = []
+    /// Connections that have made any other request: too late to become an agent's.
+    @ObservationIgnored private var terminalConnections: Set<UUID> = []
     @ObservationIgnored private var server: ControlServer?
     /// One approval prompt per session at a time; other requests from that session wait for it.
     @ObservationIgnored private var pending: [ControlPeer.Session: Task<Bool, Never>] = [:]
@@ -46,6 +53,7 @@ final class ControlService {
     func attach(_ store: PassStore) {
         guard self.store == nil else { return }
         self.store = store
+        agents.attach(store)
         watchLock()
         if enabled { start() }
     }
@@ -57,6 +65,7 @@ final class ControlService {
             Task { @MainActor in
                 guard let service = ref.value else { return }
                 if service.store?.phase != .unlocked { service.sessions.removeAll() }
+                service.agents.phaseChanged()
                 service.watchLock()
             }
         }
@@ -66,7 +75,10 @@ final class ControlService {
         guard server == nil else { return }
         let ref = ControlRef(self)
         let allowed = Self.allowedClient()
-        let server = ControlServer(path: Control.socketPath, accept: { peer in allowed.accepts(peer) }) { request, peer in
+        let server = ControlServer(path: Control.socketPath, accept: { peer in allowed.accepts(peer) }, closed: { peer in
+            let id = peer.connection
+            Task { @MainActor in ref.value?.closed(id) }
+        }) { request, peer in
             await ref.value?.handle(request, peer)
                 ?? Control.Response(id: request.id, error: .init(.failed, "VaultSpec Pass is quitting."))
         }
@@ -86,6 +98,12 @@ final class ControlService {
         server = nil
         isRunning = false
         sessions.removeAll()
+    }
+
+    private func closed(_ connection: UUID) {
+        agentConnections.remove(connection)
+        terminalConnections.remove(connection)
+        agents.disconnect(connection)
     }
 
     func endAllSessions() { sessions.removeAll() }
@@ -109,6 +127,17 @@ final class ControlService {
     private func answer(_ request: Control.Request, _ peer: ControlPeer) async throws -> Control.Result {
         guard let store else { throw Control.Failure(.failed, "VaultSpec Pass isn't ready.") }
         let params = request.params
+        if request.method == .agentHello {
+            guard !terminalConnections.contains(peer.connection) else { throw Control.Failure(.notAllowed, "Too late to be an agent.") }
+            agentConnections.insert(peer.connection)
+            agents.connect(peer)
+            return Control.Result()
+        }
+        guard request.method.isAgent == agentConnections.contains(peer.connection) else {
+            throw Control.Failure(.notAllowed, "That isn't allowed on this connection.")
+        }
+        if request.method.isAgent { return try await agents.answer(request, peer) }
+        terminalConnections.insert(peer.connection)
         switch request.method {
         case .status:
             return Control.Result(status: status(peer))
@@ -163,6 +192,8 @@ final class ControlService {
             throw Control.Failure(.failed, "Unreachable.")
         case .sshKeys:
             return Control.Result(sshKeys: data.sshKeys)
+        default:
+            throw Control.Failure(.notAllowed, "That isn't allowed on this connection.")
         }
     }
 

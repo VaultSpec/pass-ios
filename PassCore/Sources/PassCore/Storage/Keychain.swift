@@ -11,6 +11,10 @@ public nonisolated enum Keychain {
         case cloudRefreshToken = "cloud.refresh-token"
         /// accountKey, readable only after Face ID / Touch ID (quick unlock).
         case biometricAccountKey = "account.biometric-key"
+        /// Mac: what agents may see (AgentState).
+        case agentState = "agent.state"
+        /// Mac: encrypts the agent activity log.
+        case agentLogKey = "agent.log-key"
     }
 
     public enum KeychainError: LocalizedError {

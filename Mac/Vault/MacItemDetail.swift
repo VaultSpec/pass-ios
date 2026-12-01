@@ -11,6 +11,7 @@ struct MacItemDetail: View {
     @State private var preview: URL?
     @State private var opening: String?
     @State private var error: String?
+    @State private var sharing: AgentGrant?
 
     private var vault: VaultInfo? { store.vaults.first { $0.id == item.vaultID } }
     private var canEdit: Bool { vault?.canEdit == true }
@@ -118,7 +119,17 @@ struct MacItemDetail: View {
         }
         .formStyle(.grouped)
         .quickLookPreview($preview)
+        .sheet(item: $sharing) { AgentGrantEditor(grant: $0).environment(store).environment(AppServices.shared.control) }
         .toolbar {
+            if AppServices.shared.control.enabled {
+                ToolbarItem {
+                    Button("Agent Access", systemImage: "apple.terminal") {
+                        let grants = AppServices.shared.control.agents.state.grants
+                        sharing = grants.first { $0.itemID == item.id } ?? AgentGrant(vaultID: item.vaultID, itemID: item.id)
+                    }
+                    .help("Choose what coding agents can do with this item")
+                }
+            }
             if canEdit {
                 ToolbarItem {
                     Button("Edit") { browser.editing = .init(existing: item, type: p.type) }

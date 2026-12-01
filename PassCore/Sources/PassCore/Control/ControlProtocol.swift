@@ -34,6 +34,15 @@ public nonisolated enum Control {
         case itemDelete = "item_delete"
         /// SSH key items: public keys and fingerprints only.
         case sshKeys = "ssh_keys"
+
+        // For `vsp mcp`. A connection that says agentHello may only use these from then on, and no other
+        // connection may; what each may touch is decided by the app from the grants you've given.
+        case agentHello = "agent_hello", agentList = "agent_list", agentGetEnv = "agent_get_env"
+        case agentResolve = "agent_resolve", agentTOTP = "agent_totp", agentSSHKey = "agent_ssh_key"
+        case agentSet = "agent_set", agentGenerate = "agent_generate", agentCreate = "agent_create"
+        case agentDeleteKey = "agent_delete_key"
+
+        public var isAgent: Bool { rawValue.hasPrefix("agent_") }
     }
 
     public struct Request: Codable, Sendable {
@@ -67,15 +76,16 @@ public nonisolated enum Control {
         /// What the terminal ran (`vsp run -- npm start`), shown in approval prompts.
         public var command: String?
         public var cwd: String?
+        public var agent: AgentParams?
 
         public init(vault: String? = nil, item: String? = nil, type: String? = nil, query: String? = nil,
                     refs: [String]? = nil, variables: [Variable]? = nil, title: String? = nil, project: String? = nil,
                     stage: String? = nil, fields: [String: String]? = nil, urls: [String]? = nil,
-                    command: String? = nil, cwd: String? = nil) {
+                    command: String? = nil, cwd: String? = nil, agent: AgentParams? = nil) {
             self.vault = vault; self.item = item; self.type = type; self.query = query; self.refs = refs
             self.variables = variables; self.title = title; self.project = project; self.stage = stage
             self.fields = fields; self.urls = urls
-            self.command = command; self.cwd = cwd
+            self.command = command; self.cwd = cwd; self.agent = agent
         }
     }
 
@@ -105,8 +115,12 @@ public nonisolated enum Control {
         public var sshKeys: [SSHKeyRow]?
         /// The row of an item that was deleted.
         public var deleted: ItemRow?
+        public var agentItems: [AgentItem]?
+        public var variables: [Variable]?
         public init(status: Status? = nil, vaults: [VaultRow]? = nil, items: [ItemRow]? = nil, item: ItemDetail? = nil,
-                    resolved: [Resolved]? = nil, totp: TOTP? = nil, sshKeys: [SSHKeyRow]? = nil, deleted: ItemRow? = nil) {
+                    resolved: [Resolved]? = nil, totp: TOTP? = nil, sshKeys: [SSHKeyRow]? = nil, deleted: ItemRow? = nil,
+                    agentItems: [AgentItem]? = nil, variables: [Variable]? = nil) {
+            self.agentItems = agentItems; self.variables = variables
             self.status = status; self.vaults = vaults; self.items = items; self.item = item
             self.resolved = resolved; self.totp = totp; self.sshKeys = sshKeys; self.deleted = deleted
         }

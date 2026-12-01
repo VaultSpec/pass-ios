@@ -1,7 +1,7 @@
 import SwiftUI
 import PassCore
 
-/// Settings ▸ Developer: the SSH agent, git commit signing and the vsp command line; agent access (MCP) next.
+/// Settings ▸ Developer: the SSH agent, git commit signing and the vsp command line, and agent access (MCP).
 struct DeveloperPane: View {
     @Environment(PassStore.self) private var store
     @Environment(SSHAgentService.self) private var agent
@@ -113,16 +113,7 @@ struct DeveloperPane: View {
 
             commandLineSection
 
-            Section {
-                LabeledContent("Agent access for Claude Code, Cursor and others") {
-                    Text("In development").foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Coming Next")
-            } footer: {
-                Text("Let coding agents read and generate a project's environment values once you've given them access.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
+            AgentAccessSections()
         }
         .formStyle(.grouped)
         .onAppear { setup.refresh() }
