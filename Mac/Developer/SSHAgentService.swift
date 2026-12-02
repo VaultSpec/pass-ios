@@ -247,19 +247,20 @@ final class SSHAgentService {
         } else {
             what = AgentPlan.clean(what, 80)
         }
-        if approvals.covers(identity.itemID, app, rule, forwarded: forwarded, running: SSHAgentServer.isRunning) {
+        if approvals.covers(identity.itemID, app, forwarded: forwarded, running: SSHAgentServer.isRunning) {
             log(identity, what, client, app, allowed: true)
             return true
         }
         let warning = forwarded ? ". This connection was forwarded: the request may come from another computer" : ""
-        let reason = "let \(AgentPlan.clean(app.name, 40)) use the SSH key “\(AgentPlan.clean(identity.name, 60))” to \(what)\(warning)"
+        let appName = AgentPlan.clean(app.name, 40)
+        let reason = "let \(appName) use the SSH key “\(AgentPlan.clean(identity.name, 60))” to \(what)\(warning)"
         let before = lockCount
-        let context = LAContext()
-        context.localizedCancelTitle = "Deny"
-        let answer = (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false
+        let answer = await ApprovalPanel.ask(.init(
+            appName: appName, appPID: app.pid, keyName: AgentPlan.clean(identity.name, 60), action: what,
+            forwarded: forwarded, lasts: rule, reason: reason))
         // Locked, or the key's settings changed, while the prompt was up: the answer no longer counts.
-        let allowed = answer && before == lockCount && offered(identity.itemID)
-        if allowed, !forwarded, rule != .everyTime { approvals.record(identity.itemID, app) }
+        let allowed = answer != nil && before == lockCount && offered(identity.itemID)
+        if allowed, !forwarded, let answer { approvals.record(identity.itemID, app, lasting: answer) }
         log(identity, what, client, app, allowed: allowed)
         return allowed
     }

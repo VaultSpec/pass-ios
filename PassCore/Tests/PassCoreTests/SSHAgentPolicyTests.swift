@@ -146,9 +146,10 @@ struct SSHAgentPolicyTests {
         let app = SSHApprovals.App(name: "Terminal", pid: 5, started: 100)
         var a = SSHApprovals()
         let now = Date()
-        a.record("k", app, now: now)
+        // Each check records the approval for as long as the prompt said, then asks.
         func covers(_ rule: SSHApproval, key: String = "k", app other: SSHApprovals.App? = nil, forwarded: Bool = false, after: Double = 0, running: Bool = true) -> Bool {
-            a.covers(key, other ?? app, rule, forwarded: forwarded, now: now.addingTimeInterval(after)) { _ in running }
+            a.record("k", app, lasting: rule, now: now)
+            return a.covers(key, other ?? app, forwarded: forwarded, now: now.addingTimeInterval(after)) { _ in running }
         }
         #expect(covers(.untilLocked) && covers(.untilAppQuits) && covers(.minutes(5), after: 299))
         #expect(!covers(.minutes(5), after: 300) && !covers(.minutes(5), after: -1) && !covers(.everyTime))
@@ -156,8 +157,13 @@ struct SSHAgentPolicyTests {
         // The same name, or a reused PID, is another program.
         #expect(!covers(.untilLocked, app: .init(name: "Terminal", pid: 6, started: 100)))
         #expect(!covers(.untilLocked, app: .init(name: "Terminal", pid: 5, started: 101)))
+        a.record("k", app, lasting: .untilLocked, now: now)
         a.endAll()
-        #expect(!covers(.untilLocked))
+        #expect(!a.covers("k", app, forwarded: false, now: now) { _ in true })
+        // "Every time" from the prompt replaces a longer approval.
+        a.record("k", app, lasting: .minutes(30), now: now)
+        a.record("k", app, lasting: .everyTime, now: now)
+        #expect(!a.covers("k", app, forwarded: false, now: now) { _ in true })
         #expect(SSHAgentServer.isRunning(.init(name: "", pid: getpid(), started: SSHAgentServer.started(getpid()))))
         #expect(!SSHAgentServer.isRunning(.init(name: "", pid: getpid(), started: 1)) && !SSHAgentServer.isRunning(.init(name: "", pid: 0, started: 0)))
         // An app that has ended, whose start was never known.

@@ -40,18 +40,21 @@ public nonisolated struct SSHApprovals: Sendable {
         public init(name: String, pid: pid_t, started: UInt64) { self.name = name; self.pid = pid; self.started = started }
     }
     private struct Entry: Hashable { let item: String; let app: App }
-    private var given: [Entry: Date] = [:]
+    /// When each approval was given, and for how long: chosen in the prompt each time.
+    private var given: [Entry: (date: Date, lasts: SSHApproval)] = [:]
     public init() {}
 
     /// Forwarded connections always ask: what's asking is on another computer.
-    public func covers(_ item: String, _ app: App, _ approval: SSHApproval, forwarded: Bool, now: Date = .now,
-                       running: (App) -> Bool) -> Bool {
-        guard !forwarded, approval != .everyTime, let date = given[Entry(item: item, app: app)], running(app) else { return false }
-        if case .minutes(let n) = approval { return now >= date && now < date.addingTimeInterval(Double(n) * 60) }
+    public func covers(_ item: String, _ app: App, forwarded: Bool, now: Date = .now, running: (App) -> Bool) -> Bool {
+        guard !forwarded, let grant = given[Entry(item: item, app: app)], grant.lasts != .everyTime, running(app) else { return false }
+        if case .minutes(let n) = grant.lasts { return now >= grant.date && now < grant.date.addingTimeInterval(Double(n) * 60) }
         return true
     }
 
-    public mutating func record(_ item: String, _ app: App, now: Date = .now) { given[Entry(item: item, app: app)] = now }
+    public mutating func record(_ item: String, _ app: App, lasting: SSHApproval, now: Date = .now) {
+        if lasting == .everyTime { given[Entry(item: item, app: app)] = nil; return }
+        given[Entry(item: item, app: app)] = (now, lasting)
+    }
     public mutating func endAll() { given = [:] }
 }
 

@@ -11,14 +11,19 @@ struct ApprovalPicker: View {
     static func text(_ approval: SSHApproval) -> String {
         switch approval {
         case .everyTime: "Every time a key is used"
-        case .minutes(let n): "Once per app, for \(n) minutes"
+        case .minutes(let n): "Once per app, then again after \(duration(n))"
         case .untilAppQuits: "Once per app, until it quits or Pass locks"
         case .untilLocked: "Once per app, until Pass locks"
         }
     }
 
-    // Until Pass locks and until the app quits are the same while the app runs, so only one is offered.
-    static let choices: [SSHApproval] = [.everyTime, .minutes(5), .minutes(30), .untilAppQuits]
+    static func duration(_ minutes: Int) -> String {
+        minutes % 60 == 0 ? (minutes == 60 ? "1 hour" : "\(minutes / 60) hours") : "\(minutes) minutes"
+    }
+
+    /// Until Pass locks and until the app quits are the same while the app runs, so only one is offered.
+    /// The prompt offers the same choices, starting from this one.
+    static let choices: [SSHApproval] = [.everyTime, .minutes(5), .minutes(15), .minutes(30), .minutes(60), .untilAppQuits]
 
     var body: some View {
         Picker(label, selection: Binding(get: { choice == .untilLocked ? .untilAppQuits : choice }, set: { set($0) })) {
