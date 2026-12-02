@@ -68,6 +68,9 @@ final class AppServices {
         locker.attach(store)
         agent.attach(store)
         control.attach(store)
+        #if DEBUG
+        control.agents.shareDemoForTesting()
+        #endif
     }
 }
 

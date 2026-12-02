@@ -60,6 +60,7 @@ public struct VSPCommand: Sendable {
         case "env": return try await me.env(rest)
         case "ssh": return try await me.ssh(rest)
         case "git": return try await me.git(rest)
+        case "mcp": return try await me.mcp(rest)
         case "completion", "completions": return try me.completion(rest)
         default: throw VSPError.usage("Unknown command “\(command)”. See `vsp help`.")
         }
@@ -362,6 +363,10 @@ public struct VSPCommand: Sendable {
       env set <vault>/<item> KEY=VALUE… [--secret | --plain]     (VALUE "-" reads it from stdin)
       env generate [<vault>/<item>] KEY [--kind K] [--length N] [--print]
       env write [<vault>/<item>] [--path .env] [--force] [--add-gitignore]
+
+    For coding agents
+      mcp                            The MCP server, started by Claude Code, Cursor and others.
+                                     Set it up in Pass ▸ Settings ▸ Developer.
 
     Exit codes: 0 ok, 1 failed, 2 usage, 3 Pass not available, 4 declined, locked or signed out.
 

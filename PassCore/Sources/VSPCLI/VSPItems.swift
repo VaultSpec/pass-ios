@@ -202,7 +202,7 @@ extension VSPCommand {
     static let commandTree: [(String, [String])] = [
         ("signin", []), ("signout", []), ("status", []), ("read", []), ("run", []), ("inject", []),
         ("item", ["list", "get", "create", "edit", "delete", "types"]), ("totp", []), ("generate", []),
-        ("env", ["import", "link", "get", "set", "generate", "write"]), ("ssh", ["list"]), ("git", ["signing"]),
+        ("env", ["import", "link", "get", "set", "generate", "write"]), ("ssh", ["list"]), ("mcp", []), ("git", ["signing"]),
         ("completion", ["zsh", "bash", "fish"]), ("help", []), ("version", []),
     ]
 
