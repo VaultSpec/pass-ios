@@ -57,6 +57,8 @@ public nonisolated final class SSHAgentServer: @unchecked Sendable {
         }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw Failure.system("socket", errno) }
+        // Never inherited by the programs the app starts.
+        _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
         let bound = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
@@ -71,13 +73,21 @@ public nonisolated final class SSHAgentServer: @unchecked Sendable {
         while true {
             let client = accept(fd, nil, nil)
             if client < 0 {
-                if errno == EINTR { continue }
-                return nil
+                switch errno {
+                case EINTR: continue
+                case EMFILE, ENFILE, ENOBUFS, ENOMEM: usleep(100_000); continue // Room may come back.
+                default: return nil
+                }
             }
+            _ = fcntl(client, F_SETFD, FD_CLOEXEC)
             var uid: uid_t = 0, gid: gid_t = 0
             guard getpeereid(client, &uid, &gid) == 0, uid == getuid() else { close(client); continue }
             var nosigpipe: Int32 = 1
-            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, socklen_t(MemoryLayout<Int32>.size))
+            // This fails when the client has already hung up, and then a write would end the app.
+            guard setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                close(client)
+                continue
+            }
             var pid: pid_t = 0
             var size = socklen_t(MemoryLayout<pid_t>.size)
             getsockopt(client, SOL_LOCAL, LOCAL_PEERPID, &pid, &size)
@@ -105,8 +115,9 @@ public nonisolated final class SSHAgentServer: @unchecked Sendable {
             let peer = SSHAgentClient(pid: pid, name: Self.describe(pid))
             let thread = Thread { [weak self] in
                 self?.serve(client, peer)
-                close(client)
+                // Before closing: the number may be reused at once.
                 self?.lock.withLock { _ = self?.clients.remove(client) }
+                close(client)
             }
             thread.name = "SSH agent client"
             thread.start()

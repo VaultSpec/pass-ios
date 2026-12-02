@@ -512,6 +512,14 @@ public final class PassStore {
               removed: [Attachment] = []) async throws -> Item {
         guard let vault = vaults.first(where: { $0.id == vaultID }) else { throw VSP.Failure.badKey }
         let id = existing?.id ?? UUID().uuidString.lowercased()
+        #if DEBUG
+        // The demo vault stays in memory: it must never reach the server with a real session's token.
+        if isDemo {
+            let item = Item(id: id, vaultID: vaultID, version: (existing?.version ?? 0) + 1, payload: payload)
+            items = items.filter { $0.id != id } + [item]
+            return item
+        }
+        #endif
         var uploaded: [Attachment] = []
         do {
             for file in newFiles { uploaded.append(try await upload(file, vault: vaultID, item: id)) }
@@ -586,6 +594,9 @@ public final class PassStore {
     public func storageUsage() async throws -> APIClient.StorageUsage { try await api.storageUsage() }
 
     public func delete(_ item: Item) async throws {
+        #if DEBUG
+        if isDemo { items.removeAll { $0.id == item.id }; return }
+        #endif
         do {
             try await api.deleteItem(vault: item.vaultID, item: item.id, expectedVersion: item.version)
             cache.items[item.id] = nil

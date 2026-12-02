@@ -37,7 +37,8 @@ struct VaultSpecPassMacApp: App {
                 .environment(services.control)
         }
 
-        MenuBarExtra(isInserted: $showInMenuBar) {
+        // SwiftUI sets this again on every update. Writing the same value would update the scenes again, without end.
+        MenuBarExtra(isInserted: Binding(get: { showInMenuBar }, set: { if $0 != showInMenuBar { showInMenuBar = $0 } })) {
             MenuBarContent()
                 .environment(services.store)
                 .environment(services.agent)

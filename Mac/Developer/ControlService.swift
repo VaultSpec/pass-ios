@@ -240,7 +240,8 @@ final class ControlService {
         func accepts(_ peer: ControlPeer) -> Bool {
             guard let path = peer.executablePath, paths.contains(Self.real(path)) else { return false }
             guard let teamID else { return true }
-            return Self.signedByTeam(pid: peer.pid, teamID: teamID)
+            guard let token = peer.auditToken else { return false }
+            return Self.signedByTeam(auditToken: token, teamID: teamID)
         }
 
         static func real(_ path: String) -> String {
@@ -249,9 +250,9 @@ final class ControlService {
             return String(cString: resolved)
         }
 
-        static func signedByTeam(pid: pid_t, teamID: String) -> Bool {
+        static func signedByTeam(auditToken: Data, teamID: String) -> Bool {
             var code: SecCode?
-            let attributes = [kSecGuestAttributePid: NSNumber(value: pid)] as CFDictionary
+            let attributes = [kSecGuestAttributeAudit: auditToken] as CFDictionary
             guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code else { return false }
             var requirement: SecRequirement?
             let text = "anchor apple generic and certificate leaf[subject.OU] = \"\(teamID)\""
