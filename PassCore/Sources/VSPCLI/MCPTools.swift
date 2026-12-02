@@ -82,7 +82,8 @@ enum MCPTools {
         MCPTool(name: "run_with_secrets", about: "Runs a command in the project with values in its environment, hidden from the output. Asks the user every time, showing the command.",
                 destructive: true, params: [.init(name: "command", kind: .strings, about: "Program and arguments. No shell.", required: true),
                                             .init(name: "env", kind: .map, about: "{NAME: vs://Vault/Item/field}", required: true),
-                                            .init(name: "cwd", kind: .string, about: "Folder inside the project. Default: the project."), reason]),
+                                            .init(name: "cwd", kind: .string, about: "Folder inside the project. Default: the project."),
+                                            .init(name: "timeout", kind: .integer, about: "Seconds before it's stopped, 1 to 3600. Default 300."), reason]),
         MCPTool(name: "get_totp", about: "The current one-time code of an item. Asks the user every time.", readOnly: true,
                 params: [.init(name: "ref", kind: .string, about: "vs://Vault/Item", required: true), reason]),
         MCPTool(name: "ssh_public_key", about: "The public key of a shared SSH key item.", readOnly: true,
@@ -244,6 +245,8 @@ enum MCPTools {
         for name in env.keys {
             guard name.range(of: "^[A-Za-z_][A-Za-z0-9_]*$", options: .regularExpression) != nil else { throw VSPError.usage("“\(name)” isn't a valid variable name.") }
         }
+        let seconds = args["timeout"] as? Int ?? 300
+        guard (1...3600).contains(seconds) else { throw VSPError.usage("timeout must be 1 to 3600 seconds.") }
         let cwd = try folder(args["cwd"] as? String ?? ".", server)
         let shown = command.map { $0.contains(where: \.isWhitespace) || $0.isEmpty ? "'\($0)'" : $0 }.joined(separator: " ")
         // The prompt has to show all of it: what you approve is what runs.
@@ -265,9 +268,10 @@ enum MCPTools {
         let full = environment, mask = secrets
         let output = Collected(limit: maxOutput)
         let status = try await Task.detached {
-            try Runner.run(command, environment: full, cwd: cwd, mask: mask, out: output.add, err: output.add, input: false)
+            try Runner.run(command, environment: full, cwd: cwd, mask: mask, out: output.add, err: output.add, input: false, timeout: Double(seconds))
         }.value
-        return "Exit code \(status)\n\(output.text)"
+        let ended = status == Runner.timedOut ? "Stopped after \(seconds) seconds (exit code \(status))" : "Exit code \(status)"
+        return "\(ended)\n\(output.text)"
     }
 
     final class Collected: @unchecked Sendable {

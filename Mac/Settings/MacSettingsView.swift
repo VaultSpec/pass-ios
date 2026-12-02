@@ -1,18 +1,75 @@
+import AuthenticationServices
 import SwiftUI
 import PassCore
 
-/// VaultSpec Pass ▸ Settings… (⌘,)
+/// VaultSpec Pass ▸ Settings… (⌘,): a sidebar of panes, laid out like the main window.
 struct MacSettingsView: View {
-    var body: some View {
-        TabView {
-            Tab("General", systemImage: "gearshape") { GeneralPane() }
-            Tab("Security", systemImage: "lock.shield") { SecurityPane() }
-            Tab("Developer", systemImage: "chevron.left.forwardslash.chevron.right") { DeveloperPane() }
-            Tab("Account", systemImage: "person.crop.circle") { AccountPane() }
+    enum Pane: String, CaseIterable, Identifiable {
+        case general, security, developer, account
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .general: "General"
+            case .security: "Security"
+            case .developer: "Developer"
+            case .account: "Account"
+            }
         }
-        .frame(width: 620)
-        .frame(minHeight: 420)
-        .scenePadding()
+
+        var symbol: String {
+            switch self {
+            case .general: "gearshape.fill"
+            case .security: "lock.fill"
+            case .developer: "chevron.left.forwardslash.chevron.right"
+            case .account: "person.fill"
+            }
+        }
+
+        var tint: Color {
+            switch self {
+            case .general: Color(hex: 0x8E8E93)
+            case .security: Ember
+            case .developer: Magenta
+            case .account: Color(hex: 0x0A84FF)
+            }
+        }
+    }
+
+    @AppStorage("mac.settingsPane") private var pane: Pane = .general
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: Binding(get: { pane }, set: { if let value = $0 { pane = value } })) {
+                ForEach(Pane.allCases) { pane in
+                    Label {
+                        Text(pane.title)
+                    } icon: {
+                        Image(systemName: pane.symbol)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 22, height: 22)
+                            .background(pane.tint.gradient, in: .rect(cornerRadius: 6, style: .continuous))
+                    }
+                    .tag(pane)
+                }
+            }
+            .listStyle(.sidebar)
+            .safeAreaInset(edge: .top, spacing: 0) { SidebarBrand() }
+            .navigationSplitViewColumnWidth(min: 210, ideal: 210, max: 210)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            Group {
+                switch pane {
+                case .general: GeneralPane()
+                case .security: SecurityPane()
+                case .developer: DeveloperPane()
+                case .account: AccountPane()
+                }
+            }
+            .navigationTitle(pane.title)
+        }
+        .frame(width: 780, height: 620)
     }
 }
 
@@ -22,6 +79,7 @@ private struct GeneralPane: View {
     var body: some View {
         Form {
             LoginItemSection()
+            QuickAccessSection()
             Section {
             Picker("Clear copied secrets after", selection: $clearClipboard) {
                 ForEach(MacPrefs.clipboardChoices, id: \.self) { Text(MacPrefs.clipboardLabel($0)).tag($0) }
@@ -31,6 +89,25 @@ private struct GeneralPane: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private struct QuickAccessSection: View {
+    @Environment(QuickAccess.self) private var quickAccess
+
+    var body: some View {
+        @Bindable var quickAccess = quickAccess
+        Section {
+            Toggle(isOn: $quickAccess.enabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Quick Access with ⌥⌘\\")
+                    Text("Search your vault and copy from any app.").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            if quickAccess.unavailable {
+                Label("Another app uses this shortcut.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+        }
     }
 }
 
@@ -69,10 +146,24 @@ private struct SecurityPane: View {
     @Environment(PassStore.self) private var store
     @AppStorage(MacPrefs.autoLockKey, store: Shared.defaults) private var autoLock = 10
     @AppStorage(MacPrefs.lockOnSleepKey, store: Shared.defaults) private var lockOnSleep = true
+    @Environment(ExpiryReminder.self) private var reminder
     @State private var error: String?
 
     var body: some View {
         Form {
+            AutoFillSection()
+            Section {
+                Toggle("Remind me when credentials are about to expire", isOn: Binding(get: { reminder.enabled }, set: { on in
+                    Task { await reminder.set(on) }
+                }))
+                if let error = reminder.error { Text(error).foregroundStyle(.red).font(.callout) }
+                LabeledContent("Weak, reused and breached passwords") {
+                    Button("Security Check…") { AppServices.shared.showSecurityCheck() }.disabled(store.phase != .unlocked)
+                }
+            } footer: {
+                Text("Reminders come once a day while Pass is unlocked, and say how many, never which.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             Section {
                 Picker("Lock after the Mac is idle for", selection: $autoLock) {
                     ForEach(MacPrefs.autoLockChoices, id: \.self) { Text(MacPrefs.autoLockLabel($0)).tag($0) }
@@ -159,6 +250,32 @@ private struct AccountPane: View {
             Button("Sign Out", role: .destructive) { Task { await store.signOut() } }
         } message: {
             Text("Your vault stays in your account. You'll need your password to sign in again.")
+        }
+    }
+}
+
+/// Filling passwords, passkeys and codes in Safari and other apps.
+private struct AutoFillSection: View {
+    @State private var on: Bool?
+
+    /// Builds without the extension don't offer it.
+    private var included: Bool {
+        FileManager.default.fileExists(atPath: Bundle.main.bundleURL.appending(path: "Contents/PlugIns/VaultSpecPassAutoFillMac.appex").path)
+    }
+
+    var body: some View {
+        if included {
+            Section {
+                LabeledContent("AutoFill passwords and passkeys") {
+                    HStack {
+                        if let on { Text(on ? "On" : "Off").foregroundStyle(.secondary) }
+                        Button("Open AutoFill Settings…") { Task { try? await ASSettingsHelper.openCredentialProviderAppSettings() } }
+                    }
+                }
+            } footer: {
+                Text("Fills in Safari and apps that support AutoFill, after Touch ID.").font(.callout).foregroundStyle(.secondary)
+            }
+            .task { on = await ASCredentialIdentityStore.shared.state().isEnabled }
         }
     }
 }

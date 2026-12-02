@@ -135,6 +135,9 @@ struct PassCommands: Commands {
                 .keyboardShortcut("r", modifiers: [.command, .option])
                 .disabled(item == nil)
             Divider()
+            Button("Open in New Window") { if let item { ItemWindow.open(item.id) } }
+                .keyboardShortcut("o", modifiers: [.command, .option])
+                .disabled(item == nil)
             Button("Edit") { if let item { browser?.editing = .init(existing: item, type: item.payload.type) } }
                 .keyboardShortcut("e")
                 .disabled(!editable)
@@ -148,6 +151,11 @@ struct PassCommands: Commands {
         CommandMenu("Vault") {
             Button("New Vault…") { browser?.vaultEditor = .init(vault: nil) }
                 .disabled(!unlocked || browser == nil)
+            Divider()
+            Button("Quick Access") { AppServices.shared.quickAccess.show() }
+                .disabled(!unlocked)
+            Button("Security Check…") { AppServices.shared.showSecurityCheck() }
+                .disabled(!unlocked)
             Divider()
             Button("Sync Now") { Task { await store.sync() } }
                 .keyboardShortcut("r")

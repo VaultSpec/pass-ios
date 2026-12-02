@@ -81,5 +81,6 @@ public nonisolated enum LocalStore {
         Keychain.delete(.biometricAccountKey)
         Keychain.delete(.agentState)
         Keychain.delete(.agentLogKey)
+        Keychain.delete(.sshAgentSettings)
     }
 }

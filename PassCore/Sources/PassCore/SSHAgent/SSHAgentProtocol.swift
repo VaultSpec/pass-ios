@@ -23,6 +23,13 @@ public nonisolated enum SSHSignPurpose: Sendable, Equatable {
         self = .other
     }
 
+    /// The SSH session a login is for.
+    func sessionID(in data: Data) -> Data? {
+        guard case .login = self else { return nil }
+        var r = SSHKeys.Reader(data)
+        return try? r.string()
+    }
+
     /// "sign in as git", "sign a git commit": for approval prompts and the activity log.
     public var summary: String {
         switch self {
@@ -43,6 +50,7 @@ public nonisolated final class SSHAgentClient: @unchecked Sendable {
     private let lock = NSLock()
     private var _hostKey: Data?
     private var _forwarded = false
+    private var _sessions: [Data: Data] = [:]
 
     public init(pid: pid_t, name: String) {
         self.pid = pid
@@ -52,9 +60,20 @@ public nonisolated final class SSHAgentClient: @unchecked Sendable {
     public var hostKey: Data? { lock.withLock { _hostKey } }
     public var isForwarded: Bool { lock.withLock { _forwarded } }
 
-    func bind(hostKey: Data, forwarded: Bool) {
+    /// The host whose key signed this session's ID, for a login that's for that session.
+    public func host(for session: Data) -> Data? { lock.withLock { _sessions[session] } }
+
+    /// What the signature being asked for is bound to, if anything. Set for each request.
+    public var signingFor: Data? {
+        get { lock.withLock { _signingFor } }
+        set { lock.withLock { _signingFor = newValue } }
+    }
+    private var _signingFor: Data?
+
+    func bind(hostKey: Data, session: Data? = nil, forwarded: Bool) {
         lock.withLock {
             _hostKey = hostKey
+            if let session, _sessions.count < 16, _sessions[session] == nil { _sessions[session] = hostKey }
             _forwarded = _forwarded || forwarded
         }
     }
@@ -107,6 +126,7 @@ public nonisolated enum SSHAgentProtocol {
             let flags = (try? r.uint32()) ?? 0
             guard let identity = await identities().first(where: { $0.key.publicBlob == blob }) else { return Data([failure]) }
             let purpose = SSHSignPurpose(data)
+            client.signingFor = purpose.sessionID(in: data).flatMap(client.host(for:))
             guard await approve(identity, purpose, client), let signature = try? identity.key.sign(data, flags: flags) else {
                 return Data([failure])
             }
@@ -114,9 +134,14 @@ public nonisolated enum SSHAgentProtocol {
         case extensionRequest:
             guard let name = try? r.string() else { return Data([failure]) }
             if String(decoding: name, as: UTF8.self) == "session-bind@openssh.com",
-               let hostKey = try? r.string(), (try? r.string()) != nil, (try? r.string()) != nil {
+               let hostKey = try? r.string(), let session = try? r.string(), let signature = try? r.string() {
                 let forwarded = ((try? r.take(1)) ?? Data([0])) != Data([0])
-                client.bind(hostKey: hostKey, forwarded: forwarded)
+                #if os(macOS)
+                let proven = SSHHostKey.verify(hostKey: hostKey, sessionID: session, signature: signature)
+                #else
+                let proven = false
+                #endif
+                client.bind(hostKey: hostKey, session: proven ? session : nil, forwarded: forwarded)
                 return Data([success])
             }
             return Data([failure])
