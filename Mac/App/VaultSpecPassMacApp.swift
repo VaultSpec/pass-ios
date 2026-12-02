@@ -129,6 +129,7 @@ struct MacRootView: View {
                     case .welcome: MacWelcomeView()
                     case .verifyEmail(let email): MacVerifyEmailView(email: email)
                     case .verifyAuthenticator(let email): MacVerifyEmailView(email: email, totp: true)
+                    case .approveSignIn(let approval): MacApproveSignInView(approval: approval)
                     case .recoveryKit: MacRecoveryKitView()
                     case .unlockPassword(let previous): MacUnlockPasswordView(previous: previous)
                     default: MacLockView()

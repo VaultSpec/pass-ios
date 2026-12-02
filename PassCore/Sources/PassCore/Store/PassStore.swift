@@ -17,6 +17,8 @@ public final class PassStore {
         case verifyEmail(String)
         /// Sign-in to an account with two-step sign-in on: its authenticator app's code, or a recovery code.
         case verifyAuthenticator(String)
+        /// Sign-in waiting for the user's phone (VaultSpec Authenticator) to approve it.
+        case approveSignIn(SignInApproval)
         /// First use of Pass by this account: keys are made, the recovery key is shown.
         case recoveryKit
         /// Signed in, but the account password doesn't open the vault: `previous` = it was reset; else a second password is on.
@@ -155,11 +157,58 @@ public final class PassStore {
         startCode(email: email, password: password)
     }
 
-    /// Password step of signing in: Cloud checks it and emails a code, or asks for the authenticator app's.
+    /// A sign-in waiting for approval on the user's phone, which shows `number` among two others.
+    public struct SignInApproval: Equatable, Sendable {
+        public let email: String
+        public let number: Int
+        public let requestId: String
+        let pollToken: String
+        public let expiresAt: Date
+    }
+
+    /// Password step of signing in: Cloud checks it, then asks the user's phone to approve when they
+    /// have one set up, or emails a code, or asks for the authenticator app's.
     public func signIn(email: String, password: String) async throws {
         let email = email.trimmingCharacters(in: .whitespaces).lowercased()
-        let totp = try await api.cloudLogin(email: email, password: password)
-        startCode(email: email, password: password, totp: totp)
+        let login = try await api.cloudLogin(email: email, password: password, approval: true)
+        startSignIn(login, email: email, password: password)
+    }
+
+    private func startSignIn(_ login: APIClient.CloudLogin, email: String, password: String) {
+        switch login {
+        case .approvalPending(let requestId, let number, let pollToken, let expiresAt):
+            self.email = email
+            pendingCredentials = (email, password)
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let expires = formatter.date(from: expiresAt) ?? ISO8601DateFormatter().date(from: expiresAt) ?? .now.addingTimeInterval(120)
+            phase = .approveSignIn(SignInApproval(email: email, number: number, requestId: requestId,
+                                                  pollToken: pollToken, expiresAt: expires))
+        case .totpRequired: startCode(email: email, password: password, totp: true)
+        case .codeSent: startCode(email: email, password: password)
+        }
+    }
+
+    /// Sends a fresh request to the phone.
+    public func requestApprovalAgain() async throws {
+        guard let (email, password) = pendingCredentials else { return cancelSignUp() }
+        startSignIn(try await api.cloudLogin(email: email, password: password, approval: true), email: email, password: password)
+    }
+
+    /// From the approval screen: an emailed or authenticator code instead.
+    public func useCodeInstead() async throws {
+        guard let (email, password) = pendingCredentials else { return cancelSignUp() }
+        startSignIn(try await api.cloudLogin(email: email, password: password), email: email, password: password)
+    }
+
+    /// Asks whether the phone has answered. True once signed in; throws if it was denied or expired.
+    public func checkApproval() async throws -> Bool {
+        guard case .approveSignIn(let approval) = phase, let (_, password) = pendingCredentials else { return false }
+        guard let cloud = try await api.cloudApproval(id: approval.requestId, pollToken: approval.pollToken) else { return false }
+        // The phone may have been answered after this screen moved on
+        guard case .approveSignIn(let current) = phase, current.requestId == approval.requestId else { return false }
+        try await finishSignIn(cloud, password: password)
+        return true
     }
 
     private func startCode(email: String, password: String, totp: Bool = false) {
@@ -177,7 +226,11 @@ public final class PassStore {
     public func verify(code: String) async throws {
         guard let (email, password) = pendingCredentials else { return }
         let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cloud = try await api.cloudVerify(email: email, password: password, code: code)
+        try await finishSignIn(try await api.cloudVerify(email: email, password: password, code: code), password: password)
+    }
+
+    /// After the second step (a code or the phone's approval): a Pass session, then the vault.
+    private func finishSignIn(_ cloud: APIClient.CloudTokens, password: String) async throws {
         try? Keychain.save(Data(cloud.refreshToken.utf8), as: .cloudRefreshToken)
         let result = try await api.signIn(cloudToken: cloud.accessToken, device: deviceName)
         self.email = result.email

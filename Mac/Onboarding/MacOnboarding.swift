@@ -223,6 +223,79 @@ struct MacWelcomeView: View {
     }
 }
 
+/// Waiting for the user's phone: VaultSpec Authenticator shows three numbers and they tap this one.
+/// Polls every 2 seconds; offers a new request or a code instead once it's denied or expired.
+struct MacApproveSignInView: View {
+    @Environment(PassStore.self) private var store
+    let approval: PassStore.SignInApproval
+    @State private var problem: String?
+    @State private var working = false
+    @State private var error: String?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let left = max(0, Int(approval.expiresAt.timeIntervalSince(context.date).rounded(.up)))
+            let ended = problem != nil || left == 0
+            Card {
+                Heading(title: ended ? "Not Approved" : "Approve on Your Phone",
+                        message: ended ? (problem ?? "The request expired before it was approved.")
+                                       : "Open the notification from VaultSpec Authenticator and tap this number to sign in as \(approval.email).",
+                        symbol: ended ? "iphone.slash" : "iphone.radiowaves.left.and.right")
+                if ended {
+                    WideButton(title: "Send a New Request", working: working) {
+                        act { try await store.requestApprovalAgain() }
+                    }
+                    .disabled(working)
+                } else {
+                    Text("\(approval.number)")
+                        .font(.system(size: 64, weight: .bold, design: .rounded).monospacedDigit())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 14))
+                        .accessibilityLabel("Number \(approval.number)")
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Waiting for your phone · \(left / 60):\(String(format: "%02d", left % 60))")
+                            .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
+                ErrorLine(message: error)
+                HStack(spacing: 20) {
+                    Button("Use a Code Instead") { act { try await store.useCodeInstead() } }
+                    Button("Cancel") { store.cancelSignUp() }
+                }
+                .buttonStyle(.link)
+                .disabled(working)
+            }
+        }
+        .task(id: approval.requestId) { await poll() }
+    }
+
+    private func poll() async {
+        problem = nil
+        try? await Task.sleep(for: .milliseconds(1500))
+        while !Task.isCancelled, approval.expiresAt > .now {
+            do {
+                if try await store.checkApproval() { return }
+            } catch {
+                if !Task.isCancelled { problem = error.localizedDescription }
+                return
+            }
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    private func act(_ work: @escaping () async throws -> Void) {
+        guard !working else { return }
+        working = true
+        error = nil
+        Task {
+            defer { working = false }
+            do { try await work() } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
 /// The code step of signing in: the emailed code, or, with two-step sign-in on, the
 /// authenticator app's code or one of the account's recovery codes.
 struct MacVerifyEmailView: View {

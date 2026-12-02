@@ -192,6 +192,95 @@ struct RecoveryKitView: View {
     }
 }
 
+/// Waiting for the user's phone: VaultSpec Authenticator shows three numbers and they tap this one.
+/// Polls every 2 seconds; offers a new request or a code instead once it's denied or expired.
+struct ApproveSignInView: View {
+    @Environment(PassStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
+    let approval: PassStore.SignInApproval
+    @State private var problem: String?
+    @State private var working = false
+    @State private var error: String?
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        CenteredScroll {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let left = max(0, Int(approval.expiresAt.timeIntervalSince(context.date).rounded(.up)))
+                let ended = problem != nil || left == 0
+                VStack(spacing: 22) {
+                    VStack(spacing: 10) {
+                        Image(systemName: ended ? "iphone.slash" : "iphone.radiowaves.left.and.right")
+                            .font(.system(size: 44, weight: .medium)).foregroundStyle(p.accentText)
+                        Text(ended ? "Not Approved" : "Approve on Your Phone")
+                            .font(.title.weight(.bold)).foregroundStyle(p.text).multilineTextAlignment(.center)
+                        Text(ended ? (problem ?? "The request expired before it was approved.")
+                             : "Open the notification from VaultSpec Authenticator and tap this number to sign in as \(approval.email).")
+                            .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if ended {
+                        PrimaryButton(title: "Send a New Request", working: working) {
+                            act { try await store.requestApprovalAgain() }
+                        }
+                    } else {
+                        Text("\(approval.number)")
+                            .font(.system(size: 72, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(p.text)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 18)
+                            .passCard(radius: Radius.medium)
+                            .accessibilityLabel("Number \(approval.number)")
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Waiting for your phone · \(left / 60):\(String(format: "%02d", left % 60))")
+                                .font(.footnote.monospacedDigit()).foregroundStyle(p.muted)
+                        }
+                    }
+                    ErrorText(message: error)
+                    HStack(spacing: 20) {
+                        Button("Use a Code Instead") { act { try await store.useCodeInstead() } }
+                        Button("Cancel", role: .cancel) { store.cancelSignUp() }.foregroundStyle(p.muted)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.callout)
+                    .foregroundStyle(p.accentText)
+                    .disabled(working)
+                }
+                .padding(24)
+                .frame(maxWidth: 480)
+            }
+        }
+        .background { Backdrop() }
+        .task(id: approval.requestId) { await poll() }
+    }
+
+    private func poll() async {
+        problem = nil
+        try? await Task.sleep(for: .milliseconds(1500))
+        while !Task.isCancelled, approval.expiresAt > .now {
+            do {
+                if try await store.checkApproval() { return }
+            } catch {
+                // Denied, expired, or a problem after approval (e.g. unlocking): the wait is over
+                if !Task.isCancelled { problem = error.localizedDescription }
+                return
+            }
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    private func act(_ work: @escaping () async throws -> Void) {
+        guard !working else { return }
+        working = true
+        error = nil
+        Task {
+            defer { working = false }
+            do { try await work() } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
 /// The code step of signing in: the emailed code, or, with two-step sign-in on, the
 /// authenticator app's code or one of the account's recovery codes.
 struct VerifyEmailView: View {

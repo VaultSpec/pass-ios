@@ -22,7 +22,7 @@ struct AutoFillRoot: View {
                     case .credential(let request): ProgressView().task { model.fillTappedSuggestion(request) }
                     case .configuration, nil: ProgressView()
                     }
-                case .welcome, .verifyEmail, .verifyAuthenticator, .recoveryKit, .unlockPassword:
+                case .welcome, .verifyEmail, .verifyAuthenticator, .approveSignIn, .recoveryKit, .unlockPassword:
                     MessageView(symbol: "person.crop.circle.badge.exclamationmark", title: "Sign in to VaultSpec Pass",
                                 text: "Open VaultSpec Pass and sign in. Then you can fill passwords, passkeys and codes from it.")
                 case .locked:

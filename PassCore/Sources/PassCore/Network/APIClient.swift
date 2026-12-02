@@ -192,13 +192,48 @@ public actor APIClient {
         let _: Empty = try await cloud("POST", "/v1/auth/register", body: ["email": email, "password": password])
     }
 
-    /// Checks the account password and emails a code. Returns true instead, sending no email, when
-    /// the account has two-step sign-in on: the code is then the authenticator app's, or a recovery code.
+    /// What Cloud wants after the account password.
+    public nonisolated enum CloudLogin: Sendable {
+        /// A code was emailed.
+        case codeSent
+        /// Two-step sign-in is on: the code is the authenticator app's, or a recovery code. Nothing was emailed.
+        case totpRequired
+        /// The user's phone (VaultSpec Authenticator) was asked to approve; it shows `number` among others.
+        case approvalPending(requestId: String, number: Int, pollToken: String, expiresAt: String)
+    }
+
+    /// Checks the account password. With `approval`, Cloud asks the user's phone to approve first when
+    /// they have one set up; otherwise (or without one) it emails a code, or asks for the
+    /// authenticator app's when two-step sign-in is on.
     @discardableResult
-    public func cloudLogin(email: String, password: String) async throws -> Bool {
-        struct Reply: Decodable { let status: String? }
-        let reply: Reply = try await cloud("POST", "/v1/auth/login", body: ["email": email, "password": password])
-        return reply.status == "totp_required"
+    public func cloudLogin(email: String, password: String, approval: Bool = false) async throws -> CloudLogin {
+        struct Body: Encodable { let email: String; let password: String; let app = "pass"; let approval: Bool?; let device: String? }
+        struct Reply: Decodable { let status: String?; let requestId: String?; let number: Int?; let pollToken: String?; let expiresAt: String? }
+        #if os(macOS)
+        let device = "mac"
+        #else
+        let device = "ios"
+        #endif
+        let reply: Reply = try await cloud("POST", "/v1/auth/login", body: Body(
+            email: email, password: password, approval: approval ? true : nil, device: approval ? device : nil))
+        switch reply.status {
+        case "approval_pending":
+            guard let id = reply.requestId, let number = reply.number, let token = reply.pollToken, let expires = reply.expiresAt else {
+                throw Failure(status: 200, code: "bad_response", message: "VaultSpec Cloud sent a response this version can't read.")
+            }
+            return .approvalPending(requestId: id, number: number, pollToken: token, expiresAt: expires)
+        case "totp_required": return .totpRequired
+        default: return .codeSent
+        }
+    }
+
+    /// Whether the phone has answered a sign-in approval: nil while waiting, the tokens once approved.
+    /// Throws "approval_denied" (401) or "approval_expired" (410).
+    public func cloudApproval(id: String, pollToken: String) async throws -> CloudTokens? {
+        struct Reply: Decodable { let status: String; let accessToken: String?; let refreshToken: String? }
+        let reply: Reply = try await cloud("POST", "/v1/auth/approval", body: ["id": id, "pollToken": pollToken])
+        guard reply.status == "approved", let access = reply.accessToken, let refresh = reply.refreshToken else { return nil }
+        return CloudTokens(accessToken: access, refreshToken: refresh)
     }
 
     public func cloudVerify(email: String, password: String, code: String) async throws -> CloudTokens {
