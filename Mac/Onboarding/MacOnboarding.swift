@@ -1,23 +1,73 @@
 import SwiftUI
 import PassCore
 
-/// A centred card on the brand backdrop, used by every screen before the vault opens.
+/// Every screen before the vault opens fills the window: the brand on the left, the form on the right.
 private struct Card<Content: View>: View {
     @ViewBuilder var content: () -> Content
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        ZStack {
-            Backdrop()
-            ScrollView {
-                VStack(spacing: 20, content: content)
-                    .padding(32)
-                    .frame(width: 420)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 26))
-                    .padding(40)
-                    .frame(maxWidth: .infinity, minHeight: 520)
+        GeometryReader { geo in
+            let showsBrand = geo.size.width >= 760
+            HStack(spacing: 0) {
+                if showsBrand {
+                    BrandPanel()
+                        .frame(width: min(max(geo.size.width * 0.42, 340), 560))
+                        .padding(10)
+                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22, content: content)
+                        .frame(maxWidth: 380, alignment: .leading)
+                        .padding(.horizontal, 48)
+                        .padding(.vertical, 56)
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
+        .background(PassColors.current(scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+/// The left half of the sign-in and lock screens: the mark, the name, and a slow ember glow.
+private struct BrandPanel: View {
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            MeshGradient(width: 3, height: 3, points: [
+                [0, 0], [0.5, 0], [1, 0],
+                [0, 0.55], [0.6, 0.5], [1, 0.45],
+                [0, 1], [0.45, 1], [1, 1],
+            ], colors: [
+                Color(hex: 0x121214), Color(hex: 0x121214), Color(hex: 0x16121A),
+                Color(hex: 0x2A1210), Color(hex: 0x1A1216), Color(hex: 0x141218),
+                Ember.opacity(0.85), Magenta.opacity(0.55), Color(hex: 0x1E1020),
+            ])
+            LogoMark()
+                .foregroundStyle(.white.opacity(0.05))
+                .frame(width: 240, height: 240)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.bottom, 160)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 14) {
+                LogoBadge(size: 56)
+                    .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+                Text("VaultSpec Pass")
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(.white)
+                Text("Passwords, codes, SSH keys and secrets, encrypted on this Mac.")
+                    .font(.title3)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(40)
+        }
+        .clipShape(.rect(cornerRadius: 22, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(.white.opacity(0.08), lineWidth: 1)
+        }
+        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -27,17 +77,46 @@ private struct Heading: View {
     var symbol: String?
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             if let symbol {
-                Image(systemName: symbol).font(.system(size: 38, weight: .medium)).foregroundStyle(.tint)
-            } else {
-                LogoBadge(size: 64)
+                Image(systemName: symbol)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.tint)
+                    .frame(width: 44, height: 44)
+                    .background(.tint.opacity(0.14), in: .rect(cornerRadius: 12, style: .continuous))
+                    .padding(.bottom, 4)
+                    .accessibilityHidden(true)
             }
-            Text(title).font(.title.weight(.bold)).multilineTextAlignment(.center)
-            Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(title).font(.system(size: 28, weight: .bold))
+            Text(message).font(.body).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
+}
+
+/// A tall, quiet field on the sign-in screens: one tone up from the page, the accent ring when focused.
+private struct AuthField: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let focused: Bool
+
+    func body(content: Content) -> some View {
+        let p = PassColors.current(scheme)
+        content
+            .textFieldStyle(.plain)
+            .font(.body)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 40)
+            .background(p.surface, in: .rect(cornerRadius: 10, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(focused ? p.accent : p.outline, lineWidth: focused ? 1.5 : 1)
+            }
+            .animation(.easeOut(duration: 0.15), value: focused)
+    }
+}
+
+extension View {
+    fileprivate func authField(focused: Bool) -> some View { modifier(AuthField(focused: focused)) }
 }
 
 private struct ErrorLine: View {
@@ -65,7 +144,7 @@ private struct WideButton: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .controlSize(.large)
+        .controlSize(.extraLarge)
         .buttonStyle(.glassProminent)
         .keyboardShortcut(.defaultAction)
     }
@@ -95,23 +174,24 @@ struct MacWelcomeView: View {
                 TextField("Email", text: $email)
                     .textContentType(.username)
                     .focused($focus, equals: .email)
+                    .authField(focused: focus == .email)
                     .onSubmit { focus = .password }
                 SecureField(creating ? "Password" : "Account password", text: $password)
                     .textContentType(creating ? .newPassword : .password)
                     .focused($focus, equals: .password)
+                    .authField(focused: focus == .password)
                     .onSubmit { if creating { focus = .confirmation } else { submit() } }
                 if creating {
                     SecureField("Confirm password", text: $confirmation)
                         .textContentType(.newPassword)
                         .focused($focus, equals: .confirmation)
+                        .authField(focused: focus == .confirmation)
                         .onSubmit(submit)
                     StrengthMeter(password: password)
                     Text("At least \(PassStore.minimumPasswordLength) characters. A few unrelated words make a strong, memorable password.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .textFieldStyle(.roundedBorder)
-            .controlSize(.large)
             ErrorLine(message: error)
             WideButton(title: working ? (creating ? "Creating your account…" : "Checking…") : "Continue",
                        working: working, action: submit)
@@ -160,9 +240,8 @@ struct MacVerifyEmailView: View {
                 .font(.system(size: 30, weight: .semibold, design: .monospaced))
                 .multilineTextAlignment(.center)
                 .textContentType(.oneTimeCode)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 220)
                 .focused($focused)
+                .authField(focused: focused)
                 .onChange(of: code) { _, value in
                     let digits = String(value.filter(\.isNumber).prefix(6))
                     if digits != value { code = digits; return }
@@ -257,6 +336,7 @@ struct MacUnlockPasswordView: View {
     @State private var password = ""
     @State private var working = false
     @State private var error: String?
+    @FocusState private var focused: Bool
 
     var body: some View {
         Card {
@@ -267,8 +347,8 @@ struct MacUnlockPasswordView: View {
                     symbol: previous ? "key.horizontal" : "lock.shield")
             SecureField(previous ? "Previous account password" : "Second password", text: $password)
                 .textContentType(.password)
-                .textFieldStyle(.roundedBorder)
-                .controlSize(.large)
+                .focused($focused)
+                .authField(focused: focused)
                 .onSubmit(submit)
             ErrorLine(message: error)
             WideButton(title: "Unlock", working: working, action: submit).disabled(password.isEmpty || working)
@@ -303,17 +383,23 @@ struct MacLockView: View {
 
     var body: some View {
         Card {
-            VStack(spacing: 10) {
-                LogoBadge(size: 72)
-                Text("VaultSpec Pass").font(.largeTitle.weight(.bold))
-                Text(store.email).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 14) {
+                Text(String(store.email.prefix(1)).uppercased())
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 52, height: 52)
+                    .background(LogoGradient.fill, in: .circle)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Unlock Your Vault").font(.system(size: 28, weight: .bold))
+                    Text(store.email).foregroundStyle(.secondary)
+                }
             }
             HStack(spacing: 8) {
                 SecureField(store.usesSecondPassword ? "Second password" : "Account password", text: $password)
                     .textContentType(.password)
-                    .textFieldStyle(.roundedBorder)
-                    .controlSize(.large)
                     .focused($focused)
+                    .authField(focused: focused)
                     .onSubmit(unlock)
                     .phaseAnimator([0, 1, 0], trigger: attempts) { content, phase in
                         content.offset(x: phase * 8)

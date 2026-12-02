@@ -61,6 +61,7 @@ public struct VSPCommand: Sendable {
         case "ssh": return try await me.ssh(rest)
         case "git": return try await me.git(rest)
         case "mcp": return try await me.mcp(rest)
+        case "scan": return try me.scan(rest)
         case "completion", "completions": return try me.completion(rest)
         default: throw VSPError.usage("Unknown command “\(command)”. See `vsp help`.")
         }
@@ -363,6 +364,10 @@ public struct VSPCommand: Sendable {
       env set <vault>/<item> KEY=VALUE… [--secret | --plain]     (VALUE "-" reads it from stdin)
       env generate [<vault>/<item>] KEY [--kind K] [--length N] [--print]
       env write [<vault>/<item>] [--path .env] [--force] [--add-gitignore]
+
+    Checking a project
+      scan [folder] [--json]         Finds secrets written in plain text. Nothing leaves this Mac.
+                                     Exits 1 if it finds any.
 
     For coding agents
       mcp                            The MCP server, started by Claude Code, Cursor and others.

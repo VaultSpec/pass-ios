@@ -34,9 +34,10 @@ struct DeveloperPane: View {
                     LabeledContent("Socket") {
                         Text(SSHAgentService.displayPath).font(.body.monospaced()).textSelection(.enabled)
                     }
-                    Picker("Ask for approval", selection: $agent.approval) {
-                        ForEach(SSHAgentService.Approval.allCases) { Text($0.label).tag($0) }
+                    ApprovalPicker(label: "Ask for approval", choice: agent.settings.approval) { new in
+                        Task { await agent.change("change how often SSH keys ask", stricter: new == .everyTime) { if let new { $0.approval = new } } }
                     }
+                    .disabled(store.phase != .unlocked)
                     Toggle(isOn: Binding(get: { loginItem.isEnabled }, set: { loginItem.set($0) })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Open at login")
@@ -73,42 +74,7 @@ struct DeveloperPane: View {
             }
 
             if agent.enabled {
-                Section("Keys") {
-                    let keys = agent.keyStatuses
-                    if store.phase != .unlocked {
-                        Text("Unlock Pass to see your keys.").foregroundStyle(.secondary)
-                    } else if keys.isEmpty {
-                        Text("No SSH keys yet. Add an SSH Key item, or import one, and it's offered automatically.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(keys) { key in
-                        HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: key.problem == nil ? "key.fill" : "exclamationmark.triangle")
-                                .foregroundStyle(key.problem == nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.orange))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(key.title)
-                                Text(key.problem ?? "\(key.type) · \(key.fingerprint)")
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                            }
-                        }
-                    }
-                }
-
-                if !agent.events.isEmpty {
-                    Section("Recent Activity") {
-                        ForEach(agent.events.prefix(12)) { event in
-                            HStack(alignment: .firstTextBaseline) {
-                                Image(systemName: event.allowed ? "checkmark.circle" : "xmark.circle")
-                                    .foregroundStyle(event.allowed ? .green : .red)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(event.client) · \(event.keyName)")
-                                    Text("\(event.purpose) · \(event.date.formatted(date: .omitted, time: .shortened))")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                }
+                SSHKeySections()
             }
 
             commandLineSection
@@ -191,7 +157,7 @@ struct DeveloperPane: View {
         } header: {
             Text("Command Line")
         } footer: {
-            Text("Each terminal window is approved with Touch ID for 10 minutes, and locking Pass ends every approval. Only the vsp that comes with Pass can connect. Run vsp help to see the commands.")
+            Text("Each terminal window is approved with Touch ID for 10 minutes. Coding agents ask for every command, even in a window you approved. Locking Pass ends every approval. Only the vsp that comes with Pass can connect. Run vsp help to see the commands.")
                 .font(.callout).foregroundStyle(.secondary)
         }
     }

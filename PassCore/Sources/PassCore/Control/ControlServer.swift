@@ -75,13 +75,17 @@ public nonisolated struct ControlPeer: Sendable, Hashable {
         public let pid: pid_t
         public let name: String
         public let path: String?
+        public init(pid: pid_t, name: String, path: String?) { self.pid = pid; self.name = name; self.path = path }
     }
 
     /// The processes that started this one, nearest first.
-    public var ancestors: [Ancestor] {
+    public var ancestors: [Ancestor] { Self.chain(from: SSHAgentServer.process(pid)?.1 ?? 0) }
+
+    /// `pid` and the processes above it.
+    public static func chain(from pid: pid_t) -> [Ancestor] {
         var out: [Ancestor] = []
-        var next = SSHAgentServer.process(pid)?.1 ?? 0
-        while next > 1, out.count < 12, let (name, parent) = SSHAgentServer.process(next) {
+        var next = pid
+        while next > 1, out.count < 64, let (name, parent) = SSHAgentServer.process(next) {
             var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
             let length = proc_pidpath(next, &buffer, UInt32(buffer.count))
             out.append(Ancestor(pid: next, name: name, path: length > 0 ? String(cString: buffer) : nil))

@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 import LocalAuthentication
 import Observation
 import PassCore
@@ -15,6 +14,8 @@ final class AgentAccess {
     private(set) var events: [AgentEvent] = []
     /// Set when grants can't be kept in the Keychain: they're then gone when Pass quits.
     private(set) var storageError: String?
+    /// The programs that started the agents connected now. What they run in a terminal isn't you typing.
+    @ObservationIgnored private(set) var processes: [UUID: pid_t] = [:]
     /// Agents connected now.
     private(set) var connected: [UUID: AgentClient] = [:]
 
@@ -41,7 +42,7 @@ final class AgentAccess {
 
     private func load() {
         guard persists else { return }
-        events = readLog()
+        events = EncryptedLog.read("agent-activity") ?? []
         if let data = Keychain.read(.agentState), let saved = try? JSONDecoder().decode(Saved.self, from: data) {
             state = saved.state
             loadedFor = saved.account
@@ -88,26 +89,8 @@ final class AgentAccess {
         writeLog()
     }
 
-    /// Item titles are as private as the vault's, so the log is encrypted with a key only Pass can read.
-    private static var logFile: URL { LocalStore.file("agent-activity") }
-
-    private func logKey() -> SymmetricKey? {
-        if let data = Keychain.read(.agentLogKey) { return SymmetricKey(data: data) }
-        let key = SymmetricKey(size: .bits256)
-        do { try Keychain.save(key.withUnsafeBytes { Data($0) }, as: .agentLogKey) } catch { return nil }
-        return key
-    }
-
-    private func readLog() -> [AgentEvent] {
-        guard let key = logKey(), let data = try? Data(contentsOf: Self.logFile), let box = try? ChaChaPoly.SealedBox(combined: data),
-              let plain = try? ChaChaPoly.open(box, using: key) else { return [] }
-        return (try? JSONDecoder().decode([AgentEvent].self, from: plain)) ?? []
-    }
-
     private func writeLog() {
-        guard persists, let key = logKey(), let plain = try? JSONEncoder().encode(events),
-              let box = try? ChaChaPoly.seal(plain, using: key) else { return }
-        try? box.combined.write(to: Self.logFile, options: [.atomic, .completeFileProtection])
+        if persists { EncryptedLog.write(events, "agent-activity") }
     }
 
     private func log(_ client: AgentClient, _ plan: AgentPlan, allowed: Bool) {
@@ -171,6 +154,8 @@ final class AgentAccess {
     func connect(_ peer: ControlPeer) {
         let client = Self.client(of: peer)
         connected[peer.connection] = client
+        // `vsp mcp` typed into a terminal doesn't make the terminal an agent.
+        if let process = Self.process(of: peer), !Self.isTerminal(process) { processes[peer.connection] = process.pid }
         if !state.clients.contains(client) {
             state.clients.removeAll { $0.key == client.key }
             state.clients.append(client)
@@ -181,6 +166,7 @@ final class AgentAccess {
 
     func disconnect(_ connection: UUID) {
         connected[connection] = nil
+        processes[connection] = nil
         approvals.end(connection)
     }
 
@@ -286,11 +272,21 @@ final class AgentAccess {
     /// The first program above vsp that isn't a shell, and who signed it. This names the app honestly; it isn't
     /// what keeps a hostile program out, since that could drive an allowed app. Your approval is.
     static func client(of peer: ControlPeer) -> AgentClient {
-        for process in peer.ancestors {
-            if ["sh", "bash", "zsh", "fish", "login", "env"].contains(process.name) { continue }
-            return describe(process)
-        }
-        return AgentClient(key: "unknown", name: "An unknown app", verified: false, detail: "")
+        process(of: peer).map(describe) ?? AgentClient(key: "unknown", name: "An unknown app", verified: false, detail: "")
+    }
+
+    private static func process(of peer: ControlPeer) -> ControlPeer.Ancestor? {
+        peer.ancestors.first { !["sh", "bash", "zsh", "fish", "login", "env"].contains($0.name) }
+    }
+
+    /// The connected agent among these programs.
+    func name(amongst ancestors: [ControlPeer.Ancestor]) -> String? {
+        processes.first { entry in ancestors.contains { $0.pid == entry.value } }.flatMap { connected[$0.key]?.name }
+    }
+
+    private static func isTerminal(_ process: ControlPeer.Ancestor) -> Bool {
+        let names = ["Terminal", "iTerm", "iTerm2", "Ghostty", "kitty", "WezTerm", "Alacritty", "Warp"]
+        return names.contains { process.path?.contains("/\($0).app/") == true } || ["tmux", "screen"].contains(process.name)
     }
 
     private static func describe(_ process: ControlPeer.Ancestor) -> AgentClient {

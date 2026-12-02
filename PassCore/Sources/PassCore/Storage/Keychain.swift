@@ -15,6 +15,8 @@ public nonisolated enum Keychain {
         case agentState = "agent.state"
         /// Mac: encrypts the agent activity log.
         case agentLogKey = "agent.log-key"
+        /// Mac: which keys the SSH agent offers, and how long approvals last (SSHAgentSettings).
+        case sshAgentSettings = "ssh-agent.settings"
     }
 
     public enum KeychainError: LocalizedError {

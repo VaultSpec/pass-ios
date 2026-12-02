@@ -13,6 +13,8 @@ final class DeveloperSetup {
     /// What's running now, and how the last thing went, so each step shows its own result.
     private(set) var working: Job?
     private(set) var outcome: Outcome?
+    /// The fingerprint of the key GitHub accepted in the last test, so the assistant can name it and sign with it.
+    private(set) var gitHubKey: String?
 
     enum Job: Equatable { case git, test, github, ssh, key }
 
@@ -73,10 +75,15 @@ final class DeveloperSetup {
         run(.github) {
             let (_, output) = try await Task.detached {
                 try GitSigning.run(URL(fileURLWithPath: "/usr/bin/ssh"),
-                                   ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "git@github.com"])
+                                   ["-v", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "git@github.com"])
             }.value
-            let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let line = text.components(separatedBy: .newlines).first(where: { $0.contains("successfully authenticated") }) {
+            let lines = output.components(separatedBy: .newlines)
+            let text = lines.filter { !$0.hasPrefix("debug") && !$0.hasPrefix("OpenSSH_") }
+                .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let line = lines.first(where: { $0.contains("successfully authenticated") }) {
+                // ssh -v names the key the server took: "debug1: Server accepts key: <comment> <type> SHA256:… agent".
+                self.gitHubKey = lines.first { $0.contains("Server accepts key:") }?
+                    .split(separator: " ").first { $0.hasPrefix("SHA256:") }.map(String.init)
                 return line.replacingOccurrences(of: " but GitHub does not provide shell access.", with: "")
             }
             if text.contains("Permission denied") {

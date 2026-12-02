@@ -1,0 +1,84 @@
+#if os(macOS)
+import Foundation
+
+/// How long approving a key for an app lasts.
+public nonisolated enum SSHApproval: Codable, Sendable, Hashable {
+    case everyTime
+    case minutes(Int)
+    /// Until the app that asked quits.
+    case untilAppQuits
+    case untilLocked
+}
+
+/// What you've decided about the SSH agent's keys.
+public nonisolated struct SSHAgentSettings: Codable, Sendable, Equatable {
+    public struct Key: Codable, Sendable, Equatable {
+        public var off = false
+        /// nil: as for every other key.
+        public var approval: SSHApproval?
+        public init(off: Bool = false, approval: SSHApproval? = nil) { self.off = off; self.approval = approval }
+    }
+
+    public var approval: SSHApproval = .untilLocked
+    public var keys: [String: Key] = [:]
+    /// Vaults whose keys the agent doesn't offer.
+    public var hiddenVaults: Set<String> = []
+    public init() {}
+
+    public func offers(item id: String, vault: String) -> Bool { !hiddenVaults.contains(vault) && keys[id]?.off != true }
+    public func approval(for id: String) -> SSHApproval { keys[id]?.approval ?? approval }
+}
+
+/// Approvals you've given, per key and app. Locking forgets them.
+public nonisolated struct SSHApprovals: Sendable {
+    /// The app that asked: a name alone could be another program's.
+    public struct App: Hashable, Sendable {
+        public let name: String
+        public let pid: pid_t
+        /// When it started: PIDs are reused.
+        public let started: UInt64
+        public init(name: String, pid: pid_t, started: UInt64) { self.name = name; self.pid = pid; self.started = started }
+    }
+    private struct Entry: Hashable { let item: String; let app: App }
+    private var given: [Entry: Date] = [:]
+    public init() {}
+
+    /// Forwarded connections always ask: what's asking is on another computer.
+    public func covers(_ item: String, _ app: App, _ approval: SSHApproval, forwarded: Bool, now: Date = .now,
+                       running: (App) -> Bool) -> Bool {
+        guard !forwarded, approval != .everyTime, let date = given[Entry(item: item, app: app)], running(app) else { return false }
+        if case .minutes(let n) = approval { return now >= date && now < date.addingTimeInterval(Double(n) * 60) }
+        return true
+    }
+
+    public mutating func record(_ item: String, _ app: App, now: Date = .now) { given[Entry(item: item, app: app)] = now }
+    public mutating func endAll() { given = [:] }
+}
+
+public nonisolated extension SSHAgentServer {
+    /// The app behind a client: the coding agent if one is above it, or else the outermost program, like Terminal.
+    /// An agent's approvals are its own, not those of the terminal it runs in.
+    static func app(of pid: pid_t) -> SSHApprovals.App {
+        app(in: ControlPeer.chain(from: pid))
+    }
+
+    static func app(in chain: [ControlPeer.Ancestor]) -> SSHApprovals.App {
+        let plumbing: Set<String> = ["login", "launchd", "sshd", "tmux", "screen"]
+        let chosen = chain.last { ControlPeer.agent(in: [$0]) != nil } ?? chain.last { !plumbing.contains($0.name) }
+        guard let chosen else { return SSHApprovals.App(name: "Unknown app", pid: 0, started: 0) }
+        return SSHApprovals.App(name: ControlPeer.agent(in: [chosen]) ?? chosen.name, pid: chosen.pid, started: started(chosen.pid))
+    }
+
+    /// Microseconds since 1970, or 0.
+    static func started(_ pid: pid_t) -> UInt64 {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return 0 }
+        let t = info.kp_proc.p_un.__p_starttime
+        return UInt64(t.tv_sec) * 1_000_000 + UInt64(t.tv_usec)
+    }
+
+    static func isRunning(_ app: SSHApprovals.App) -> Bool { app.started != 0 && started(app.pid) == app.started }
+}
+#endif

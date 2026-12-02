@@ -11,14 +11,27 @@ struct SSHSetupAssistant: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
-    @State private var keyID: String?
+    /// Only for git signing: ssh needs no choice, the agent offers every key and the server takes the one it knows.
+    @State private var signingKeyID: String?
     @State private var keyName = "GitHub"
     @State private var signTags = true
-    @State private var copied = false
+    @State private var copiedID: String?
     @State private var confirmingSwitch = false
 
-    private var keys: [SSHAgentService.KeyStatus] { agent.keyStatuses.filter { $0.problem == nil } }
-    private var key: SSHAgentService.KeyStatus? { keys.first { $0.id == keyID } ?? keys.first }
+    /// The keys the agent offers to ssh.
+    private var keys: [SSHAgentService.KeyStatus] { agent.keyStatuses.filter { $0.problem == nil && agent.offers($0) } }
+    private var turnedOff: Int { agent.keyStatuses.filter { $0.problem == nil && !agent.offers($0) }.count }
+    /// The key GitHub accepted in the last test.
+    private var gitHubKey: SSHAgentService.KeyStatus? { setup.gitHubKey.flatMap { fp in keys.first { $0.fingerprint == fp } } }
+    /// The key git signs with now, if it's in Pass.
+    private var gitKey: SSHAgentService.KeyStatus? {
+        guard let blob = setup.git.publicKey.flatMap(SSHKeys.publicBlob) else { return nil }
+        return keys.first { SSHKeys.publicBlob($0.publicKey) == blob }
+    }
+    /// Picked for you: the one you chose, else the one git uses, else the one GitHub accepted, else the first.
+    private var signingKey: SSHAgentService.KeyStatus? {
+        keys.first { $0.id == signingKeyID } ?? gitKey ?? gitHubKey ?? keys.first
+    }
     private var unlocked: Bool { store.phase == .unlocked }
     private var onlyElsewhere: [String] { setup.keysOnlyInOtherAgent(agent.keyStatuses) }
 
@@ -26,7 +39,7 @@ struct SSHSetupAssistant: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Set Up SSH and Git Signing").font(.title2.weight(.semibold))
-                Text("Use the SSH keys in Pass for ssh, git and GitHub. Private keys never leave Pass; each use asks for Touch ID.")
+                Text("ssh, git and GitHub use the keys in Pass. Private keys never leave Pass, and each use asks for Touch ID.")
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -36,12 +49,10 @@ struct SSHSetupAssistant: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    agentStep
                     keyStep
                     sshStep
                     gitHubStep
                     signingStep
-                    loginStep
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 8)
@@ -57,36 +68,42 @@ struct SSHSetupAssistant: View {
             }
             .padding(16)
         }
-        .frame(width: 640, height: 680)
+        .frame(width: 640, height: 580)
         .onAppear {
             setup.refresh()
             Shared.defaults.set(true, forKey: SSHAgentService.setupShownKey)
         }
-        .onChange(of: keys.map(\.id)) { if keyID == nil || !keys.contains(where: { $0.id == keyID }) { keyID = keys.first?.id } }
     }
 
     // MARK: Steps
 
-    private var agentStep: some View {
-        @Bindable var agent = agent
-        return SetupStep(number: 1, title: "Turn on the SSH agent", done: agent.isRunning) {
-            if agent.isRunning {
-                Text("Running at \(SSHAgentService.displayPath).").foregroundStyle(.secondary)
-            } else {
-                if let error = agent.error { Text(error).foregroundStyle(.red) }
-                Button("Turn On") { agent.enabled = true }
-            }
-        }
-    }
-
     private var keyStep: some View {
-        SetupStep(number: 2, title: "Have an SSH key in Pass", done: !keys.isEmpty) {
+        SetupStep(number: 1, title: "Your SSH keys", done: !keys.isEmpty) {
             if !keys.isEmpty {
-                Picker("Key", selection: Binding(get: { key?.id }, set: { keyID = $0 })) {
-                    ForEach(keys) { Text("\($0.title) · \($0.type)").tag(Optional($0.id)) }
+                Text(keys.count == 1
+                     ? "Pass found 1 key."
+                     : "Pass found \(keys.count) keys and offers them all. Each server takes the one it knows, so there's nothing to choose.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(keys) { key in
+                        HStack(spacing: 8) {
+                            Image(systemName: "key.fill").foregroundStyle(.secondary).accessibilityHidden(true)
+                            Text(key.title).lineLimit(1)
+                            Text(key.type).foregroundStyle(.secondary)
+                            if key.id == gitHubKey?.id { Badge(text: "GitHub") }
+                            if key.id == gitKey?.id && setup.git.enabled { Badge(text: "Signs commits") }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
                 }
-                .frame(maxWidth: 380)
-                Text("The next steps use this key.").font(.caption).foregroundStyle(.secondary)
+                if keys.count > 5 {
+                    Label("Servers usually stop after 6 tries, so with \(keys.count) keys some hosts may refuse you. In Settings ▸ Developer, use “Use for a Host…” on a key to send only that key to a host.", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+                if turnedOff > 0 {
+                    Text("\(turnedOff) more \(turnedOff == 1 ? "key is" : "keys are") turned off for ssh in Settings ▸ Developer.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             } else {
                 Text("Create a new Ed25519 key, the kind GitHub recommends, or add an existing one as an SSH Key item (File ▸ New Item…, then Import).")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -101,17 +118,25 @@ struct SSHSetupAssistant: View {
         }
     }
 
+    /// ssh goes through Pass: the agent is running and ~/.ssh/config points at it.
+    private var connected: Bool { agent.isRunning && setup.usesPass }
+
+    /// One click: start the agent, point ssh at it, and open Pass at login so the agent is always there.
+    private func turnOn() {
+        agent.enabled = true
+        if !setup.usesPass { setup.useForSSH(true) }
+        if !loginItem.isEnabled { loginItem.set(true) }
+    }
+
     private var sshStep: some View {
-        SetupStep(number: 3, title: "Have ssh use Pass", done: setup.usesPass) {
-            if setup.usesPass {
-                Text("~/.ssh/config sends every ssh connection to Pass.").foregroundStyle(.secondary)
-                if let other = setup.otherAgentName {
-                    Text("Your \(other) agent is still in the file, after Pass, but ssh uses the first one it finds.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+        SetupStep(number: 2, title: "Use Pass for ssh", done: connected) {
+            if connected {
+                Text("Every ssh connection, git push and pull goes through Pass.").foregroundStyle(.secondary)
+                Toggle("Open Pass at login, in the background, so the agent is always there",
+                       isOn: Binding(get: { loginItem.isEnabled }, set: { loginItem.set($0) }))
                 Button("Stop Using Pass for ssh") { setup.useForSSH(false) }
             } else {
-                Text("Adds three lines to the top of ~/.ssh/config. The current file is kept as config.before-vaultspec, and you can undo this here.")
+                Text("Turns on the agent, adds three lines to the top of ~/.ssh/config (the old file is kept as config.before-vaultspec) and opens Pass at login. You can undo it here.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let other = setup.otherAgentName {
                     Label("ssh uses \(other)'s agent now. After this it uses Pass for every host.", systemImage: "info.circle")
@@ -120,38 +145,48 @@ struct SSHSetupAssistant: View {
                             .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Button("Use Pass for ssh") {
-                    if onlyElsewhere.isEmpty { setup.useForSSH(true) } else { confirmingSwitch = true }
+                if let error = agent.error { Text(error).foregroundStyle(.red).font(.callout) }
+                Button("Turn On") {
+                    if onlyElsewhere.isEmpty || setup.usesPass { turnOn() } else { confirmingSwitch = true }
                 }
+                .buttonStyle(.borderedProminent)
                 .confirmationDialog("Use Pass for ssh anyway?", isPresented: $confirmingSwitch) {
-                    Button("Use Pass for ssh") { setup.useForSSH(true) }
+                    Button("Use Pass for ssh") { turnOn() }
                 } message: {
                     Text("\(onlyElsewhere.count) key\(onlyElsewhere.count == 1 ? "" : "s") in \(setup.otherAgentName ?? "the other agent") won't be offered until you add them to Pass.")
                 }
             }
+            if let error = loginItem.error { Text(error).foregroundStyle(.red).font(.callout) }
             outcome(.ssh)
         }
     }
 
     private var gitHubStep: some View {
-        SetupStep(number: 4, title: "Add the key to GitHub", done: setup.outcome(for: .github)?.failed == false) {
-            Text("In GitHub, add the public key twice: as an Authentication key (for push and pull) and as a Signing key (for Verified commits). Servers take the same line in ~/.ssh/authorized_keys.")
+        SetupStep(number: 3, title: "Connect GitHub", done: setup.outcome(for: .github)?.failed == false || gitHubKey != nil) {
+            Text("Add a public key in GitHub twice: as an Authentication key, and as a Signing key for Verified commits. If GitHub already has it, just test.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if let key {
-                Text(key.publicKey)
-                    .font(.caption.monospaced()).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
-                    .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(keys) { key in
+                    HStack {
+                        Text(key.title).lineLimit(1)
+                        Text(key.fingerprint).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button(copiedID == key.id ? "Copied" : "Copy Public Key") {
+                            Clipboard.copy(key.publicKey, secret: false); copiedID = key.id
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
+            if let gitHubKey {
+                Text("GitHub accepted “\(gitHubKey.title)”.").font(.callout).foregroundStyle(.secondary)
             }
             HStack {
-                Button(copied ? "Copied" : "Copy Public Key") {
-                    if let key { Clipboard.copy(key.publicKey, secret: false); copied = true }
-                }
-                .disabled(key == nil)
                 Button("Open GitHub SSH Keys") { openURL(URL(string: "https://github.com/settings/ssh/new")!) }
                 Button("Test Connection") { setup.testGitHub() }
-                    .disabled(!agent.isRunning || !setup.usesPass || setup.working == .github)
-                    .help(setup.usesPass ? "Runs ssh -T git@github.com" : "Do step 3 first")
+                    .disabled(!connected || setup.working == .github)
+                    .help(connected ? "Runs ssh -T git@github.com" : "Turn on step 2 first")
                 if setup.working == .github { ProgressView().controlSize(.small) }
             }
             outcome(.github)
@@ -159,17 +194,18 @@ struct SSHSetupAssistant: View {
     }
 
     private var signingStep: some View {
-        SetupStep(number: 5, title: "Sign git commits", done: setup.git.enabled) {
+        SetupStep(number: 4, title: "Sign git commits", done: setup.git.enabled) {
             if let other = setup.git.otherSetup {
                 Label("\(other) Pass takes over, and puts that back if you turn this off.", systemImage: "info.circle")
                     .fixedSize(horizontal: false, vertical: true)
             }
             if setup.git.enabled {
-                let current = keys.first { SSHKeys.publicBlob($0.publicKey) == setup.git.publicKey.flatMap(SSHKeys.publicBlob) }
+                let current = gitKey
                 Text("Every commit\(setup.git.signsTags ? " and tag" : "") is signed with \(current.map { "“\($0.title)”" } ?? "a key that isn't in Pass any more"), in every repository\(setup.git.email.map { ", as \($0)" } ?? "").")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if keys.count > 1 { signingPicker }
                 HStack {
-                    if let key, current?.id != key.id {
+                    if let key = signingKey, current?.id != key.id {
                         Button("Use “\(key.title)” Instead") { setup.setGitSigning(true, publicKey: key.publicKey, signTags: setup.git.signsTags) }
                     }
                     Button("Test Signing") { if let current { setup.testSigning(publicKey: current.publicKey) } }
@@ -180,18 +216,19 @@ struct SSHSetupAssistant: View {
                     if setup.working == .git || setup.working == .test { ProgressView().controlSize(.small) }
                 }
             } else {
-                Text("Sets git's global config to sign with the key above through Pass. A copy of ~/.gitconfig is kept as .gitconfig.before-vaultspec.")
+                Text("Sets git's global config to sign through Pass. Git needs one key for this; Pass picks the one GitHub accepted, or you can choose. A copy of ~/.gitconfig is kept as .gitconfig.before-vaultspec.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if setup.git.email == nil {
                     Label("Set your git email first: git config --global user.email you@example.com", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                 }
+                signingPicker
                 Toggle("Sign tags too", isOn: $signTags)
                 HStack {
-                    Button("Sign Commits with “\(key?.title ?? "this key")”") {
-                        setup.setGitSigning(true, publicKey: key?.publicKey, signTags: signTags)
+                    Button("Sign Commits") {
+                        setup.setGitSigning(true, publicKey: signingKey?.publicKey, signTags: signTags)
                     }
-                    .disabled(key == nil || setup.working == .git)
+                    .disabled(signingKey == nil || setup.working == .git)
                     if setup.working == .git { ProgressView().controlSize(.small) }
                 }
             }
@@ -200,11 +237,17 @@ struct SSHSetupAssistant: View {
         }
     }
 
-    private var loginStep: some View {
-        SetupStep(number: 6, title: "Keep the agent available", done: loginItem.isEnabled) {
-            Toggle("Open Pass at login, in the background", isOn: Binding(get: { loginItem.isEnabled }, set: { loginItem.set($0) }))
-            Text("Otherwise ssh and git find no agent until you open Pass.").font(.caption).foregroundStyle(.secondary)
-            if let error = loginItem.error { Text(error).foregroundStyle(.red).font(.callout) }
+    @ViewBuilder
+    private var signingPicker: some View {
+        if keys.count > 1 {
+            Picker("Sign with", selection: Binding(get: { signingKey?.id }, set: { signingKeyID = $0 })) {
+                ForEach(keys) { key in
+                    Text(key.id == gitHubKey?.id ? "\(key.title) · \(key.type) (GitHub)" : "\(key.title) · \(key.type)").tag(Optional(key.id))
+                }
+            }
+            .frame(maxWidth: 380)
+        } else if let key = signingKey {
+            Text("Signs with “\(key.title)”.").foregroundStyle(.secondary)
         }
     }
 
@@ -217,6 +260,16 @@ struct SSHSetupAssistant: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
+    }
+}
+
+/// A small tag next to a key: "GitHub", "Signs commits".
+private struct Badge: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.caption2.weight(.medium)).foregroundStyle(.green)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .background(.green.opacity(0.15), in: .capsule)
     }
 }
 
