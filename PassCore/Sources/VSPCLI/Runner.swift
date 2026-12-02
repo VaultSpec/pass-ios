@@ -7,7 +7,8 @@ import Foundation
 /// child's status (128 + signal if it was killed).
 enum Runner {
     static func run(_ command: [String], environment: [String: String], cwd: URL,
-                    mask: [String]?, out: @escaping @Sendable (Data) -> Void, err: @escaping @Sendable (Data) -> Void) throws -> Int32 {
+                    mask: [String]?, out: @escaping @Sendable (Data) -> Void, err: @escaping @Sendable (Data) -> Void, input: Bool = true,
+                    timeout: TimeInterval? = nil) throws -> Int32 {
         guard let program = command.first else { throw VSPError.usage("Give a command after --.") }
 
         var actions: posix_spawn_file_actions_t?
@@ -24,8 +25,10 @@ enum Runner {
         var empty = sigset_t()
         sigemptyset(&empty)
         posix_spawnattr_setsigmask(&attributes, &empty)
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | (timeout == nil ? 0 : POSIX_SPAWN_SETPGROUP)))
         posix_spawn_file_actions_addchdir_np(&actions, cwd.path)
+        // `vsp mcp`: stdin is the client's connection, which the command mustn't read.
+        if !input { posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) }
 
         var outPipe: [Int32] = [-1, -1], errPipe: [Int32] = [-1, -1]
         if mask != nil {
@@ -65,13 +68,38 @@ enum Runner {
         }
 
         var waitStatus: Int32 = 0
-        while waitpid(pid, &waitStatus, 0) < 0, errno == EINTR {}
-        group.wait()
+        if let timeout {
+            // In a group of its own, so what the command started can be ended with it.
+            let deadline = Date.now.addingTimeInterval(timeout)
+            var ended: pid_t = 0
+            repeat {
+                ended = waitpid(pid, &waitStatus, WNOHANG)
+                if ended == 0 { usleep(20_000) }
+            } while (ended == 0 || (ended < 0 && errno == EINTR)) && Date.now < deadline
+            let late = ended == 0
+            if late {
+                kill(-pid, SIGTERM)
+                for _ in 0..<100 where ended == 0 { usleep(20_000); ended = waitpid(pid, &waitStatus, WNOHANG) }
+                kill(-pid, SIGKILL)
+                if ended == 0 { while waitpid(pid, &waitStatus, 0) < 0, errno == EINTR {} }
+            } else {
+                // Anything it left behind would hold the output open.
+                if group.wait(timeout: .now() + 1) == .timedOut { kill(-pid, SIGKILL) }
+            }
+            _ = group.wait(timeout: .now() + 2)
+            if late { return timedOut }
+        } else {
+            while waitpid(pid, &waitStatus, 0) < 0, errno == EINTR {}
+            group.wait()
+        }
         // WIFEXITED / WEXITSTATUS / WTERMSIG, which Swift doesn't import as functions.
         let signalNumber = waitStatus & 0x7f
         if signalNumber == 0 { return (waitStatus >> 8) & 0xff }
         return 128 + signalNumber
     }
+
+    /// What a command that ran out of time returns, like timeout(1).
+    static let timedOut: Int32 = 124
 
     private static func pump(_ fd: Int32, masker: Masker, sink: (Data) -> Void) {
         var buffer = [UInt8](repeating: 0, count: 16 * 1024)

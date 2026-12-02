@@ -64,6 +64,9 @@ public nonisolated enum LocalStore {
         try JSONEncoder().encode(value).write(to: directory.appending(path: name), options: [.atomic, .completeFileProtection])
     }
 
+    /// Where a file of the app's own lives beside these, erased with them.
+    public static func file(_ name: String) -> URL { directory.appending(path: name) }
+
     public static func loadAccount() -> Account? { load(Account.self, "account.json") }
     public static func save(account: Account) throws { try save(account, "account.json") }
 
@@ -76,5 +79,8 @@ public nonisolated enum LocalStore {
         Keychain.delete(.refreshToken)
         Keychain.delete(.cloudRefreshToken)
         Keychain.delete(.biometricAccountKey)
+        Keychain.delete(.agentState)
+        Keychain.delete(.agentLogKey)
+        Keychain.delete(.sshAgentSettings)
     }
 }

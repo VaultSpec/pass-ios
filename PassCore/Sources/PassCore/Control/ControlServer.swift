@@ -13,6 +13,8 @@ public nonisolated struct ControlPeer: Sendable, Hashable {
     /// stops matching when the process execs. macOS works it out when asked, from the last process to use the
     /// socket, so on its own it doesn't show who made the connection: see `opened`.
     public let auditToken: Data?
+    /// One per connection.
+    public let connection = UUID()
     /// The terminal session: its controlling terminal and session ID. Approvals are kept per session, so
     /// another terminal window, or a process outside any terminal, asks again.
     public let session: Session
@@ -69,6 +71,29 @@ public nonisolated struct ControlPeer: Sendable, Hashable {
         return info
     }
 
+    public struct Ancestor: Sendable {
+        public let pid: pid_t
+        public let name: String
+        public let path: String?
+        public init(pid: pid_t, name: String, path: String?) { self.pid = pid; self.name = name; self.path = path }
+    }
+
+    /// The processes that started this one, nearest first.
+    public var ancestors: [Ancestor] { Self.chain(from: SSHAgentServer.process(pid)?.1 ?? 0) }
+
+    /// `pid` and the processes above it.
+    public static func chain(from pid: pid_t) -> [Ancestor] {
+        var out: [Ancestor] = []
+        var next = pid
+        while next > 1, out.count < 64, let (name, parent) = SSHAgentServer.process(next) {
+            var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+            let length = proc_pidpath(next, &buffer, UInt32(buffer.count))
+            out.append(Ancestor(pid: next, name: name, path: length > 0 ? String(cString: buffer) : nil))
+            next = parent
+        }
+        return out
+    }
+
     /// The peer of a connected socket.
     static func of(socket: Int32, pid: pid_t) -> ControlPeer {
         var token = audit_token_t()
@@ -107,12 +132,14 @@ public nonisolated final class ControlServer: @unchecked Sendable {
     public let path: String
     private let accept: @Sendable (ControlPeer) -> Bool
     private let handle: Handler
+    private let closed: @Sendable (ControlPeer) -> Void
     private let lock = NSLock()
     private var listener: Int32 = -1
     private var clients: Set<Int32> = []
 
     public init(path: String = Control.socketPath, accept: @escaping @Sendable (ControlPeer) -> Bool,
-                handle: @escaping Handler) {
+                closed: @escaping @Sendable (ControlPeer) -> Void = { _ in }, handle: @escaping Handler) {
+        self.closed = closed
         self.path = path
         self.accept = accept
         self.handle = handle
@@ -156,6 +183,7 @@ public nonisolated final class ControlServer: @unchecked Sendable {
             lock.withLock { _ = clients.insert(client) }
             let thread = Thread { [weak self] in
                 self?.serve(client, peer)
+                self?.closed(peer)
                 // Before closing: the number may be reused at once.
                 self?.lock.withLock { _ = self?.clients.remove(client) }
                 close(client)

@@ -27,6 +27,32 @@ struct MenuBarContent: View {
             Text(agent.isRunning ? "SSH agent running" : "SSH agent stopped")
         }
         Divider()
+        if store.phase == .unlocked {
+            let expiring = VaultHealth(store.items, within: 14).expiring.count
+            if expiring > 0 {
+                Button(expiring == 1 ? "1 credential needs renewing…" : "\(expiring) credentials need renewing…") {
+                    AppServices.shared.showSecurityCheck()
+                }
+            }
+            let recent = AppServices.shared.recents.ids.compactMap { id in store.items.first { $0.id == id } }
+            if !recent.isEmpty {
+                Section("Recent") {
+                    ForEach(recent) { item in
+                        Menu(item.payload.displayTitle) {
+                            if let (spec, value) = item.payload.primarySecret { Button("Copy \(spec.label)") { Clipboard.copy(value) } }
+                            let username = ItemClipboard.username(item)
+                            if !username.isEmpty { Button("Copy Username") { Clipboard.copy(username, secret: false) } }
+                            if item.payload.oneTimeSetup != nil {
+                                Button("Copy One-Time Code") { if let code = ItemClipboard.code(item) { Clipboard.copy(code) } }
+                            }
+                            Divider()
+                            Button("Open") { ItemWindow.open(item.id) }
+                        }
+                    }
+                }
+            }
+        }
+        Button("Quick Access  ⌥⌘\\") { AppServices.shared.quickAccess.show() }
         Button("Open VaultSpec Pass") { MainWindowOpener.show() }
         if store.phase == .unlocked {
             Button("Lock") { store.lock() }

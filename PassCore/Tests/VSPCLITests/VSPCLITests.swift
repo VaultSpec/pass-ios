@@ -60,6 +60,8 @@ final class FakeBackend: VSPBackend, @unchecked Sendable {
                     return Control.Result(deleted: row)
                 case .sshKeys:
                     return Control.Result(sshKeys: data.sshKeys)
+                default:
+                    throw Control.Failure(.notAllowed, "Only vsp mcp.")
                 }
             } catch let failure as Control.Failure {
                 throw VSPError.from(failure)
@@ -605,14 +607,17 @@ struct WireTests {
             vaults: [.init(id: "v", name: "Work", canEdit: true)], items: [row],
             item: .init(row: row, fields: [.init(name: "n", label: "l", value: "v", secret: true, kind: "text")], variables: [variable], urls: ["u"]),
             resolved: [.init(ref: "r", value: "v", secret: true), .init(ref: "r", error: .init(.notFound, "m"))],
-            totp: .init(code: "1", secondsLeft: 2), sshKeys: [.init(row: row, publicKey: "p", fingerprint: "f", keyType: "k")], deleted: row)
+            totp: .init(code: "1", secondsLeft: 2), sshKeys: [.init(row: row, publicKey: "p", fingerprint: "f", keyType: "k")], deleted: row,
+            agentItems: [.init(ref: "r", title: "t", vault: "v", type: "login", fields: ["a"], access: "read")], variables: [variable])
         let back = try Control.decode(Control.Response.self, from: try Control.encode(Control.Response(id: 1, result: result)))
         #expect(back.result == result)
+        let agent = Control.AgentParams(reason: "r", keys: ["k"], key: "k", kind: "hex", length: 1, replace: true, generate: ["MY_KEY": "hex"],
+                                        purpose: .run, detail: "d")
         let params = Control.Params(vault: "v", item: "i", type: "t", query: "q", refs: ["r"], variables: [variable], title: "t", project: "p",
-                                    stage: "s", fields: ["public_key": "x", "myField": "y"], urls: ["u"], command: "c", cwd: "d")
+                                    stage: "s", fields: ["public_key": "x", "myField": "y"], urls: ["u"], command: "c", cwd: "d", agent: agent)
         #expect(try Control.decode(Control.Request.self, from: try Control.encode(Control.Request(id: 1, method: .item, params: params))).params == params)
         // Every optional is filled in above, so a new field can't be left out of this test unnoticed.
-        for value in [Mirror(reflecting: result), Mirror(reflecting: params)] {
+        for value in [Mirror(reflecting: result), Mirror(reflecting: params), Mirror(reflecting: agent)] {
             for child in value.children {
                 let mirror = Mirror(reflecting: child.value)
                 #expect(!(mirror.displayStyle == .optional && mirror.children.isEmpty), "\(child.label ?? "") isn't covered")

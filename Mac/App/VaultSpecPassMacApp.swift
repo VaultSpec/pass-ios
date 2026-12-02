@@ -27,6 +27,16 @@ struct VaultSpecPassMacApp: App {
         .windowToolbarStyle(.unified)
         .commands { PassCommands(store: services.store) }
 
+        WindowGroup("Item", id: ItemWindow.id, for: String.self) { $id in
+            ItemWindow(itemID: id)
+                .environment(services.store)
+                .environment(services.agent)
+        }
+        .defaultSize(width: 520, height: 620)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
         Settings {
             MacSettingsView()
                 .environment(services.store)
@@ -35,6 +45,8 @@ struct VaultSpecPassMacApp: App {
                 .environment(services.loginItem)
                 .environment(services.developer)
                 .environment(services.control)
+                .environment(services.reminder)
+                .environment(services.quickAccess)
         }
 
         // SwiftUI sets this again on every update. Writing the same value would update the scenes again, without end.
@@ -59,6 +71,17 @@ final class AppServices {
     let loginItem = LoginItem()
     let developer = DeveloperSetup()
     let control = ControlService()
+    let recents = RecentItems()
+    let reminder = ExpiryReminder()
+    let quickAccess = QuickAccess()
+
+    /// The main window opens it: set from the menu bar, which has no window of its own.
+    let requests = WindowRequests()
+
+    func showSecurityCheck() {
+        MainWindowOpener.show()
+        requests.securityCheck = true
+    }
 
     private init() {
         store = PassStore()
@@ -68,7 +91,17 @@ final class AppServices {
         locker.attach(store)
         agent.attach(store)
         control.attach(store)
+        reminder.attach(store)
+        quickAccess.attach(store)
+        #if DEBUG
+        control.agents.shareDemoForTesting()
+        #endif
     }
+}
+
+@Observable
+final class WindowRequests {
+    var securityCheck = false
 }
 
 /// Keeps the app running from the Dock while the window is closed, like other password managers, and locks on quit.
@@ -87,13 +120,21 @@ struct MacRootView: View {
 
     var body: some View {
         Group {
-            switch store.phase {
-            case .welcome: MacWelcomeView()
-            case .verifyEmail(let email): MacVerifyEmailView(email: email)
-            case .recoveryKit: MacRecoveryKitView()
-            case .unlockPassword(let previous): MacUnlockPasswordView(previous: previous)
-            case .locked: MacLockView()
-            case .unlocked: MainWindow()
+            if store.phase == .unlocked {
+                MainWindow()
+            } else {
+                // Before the vault opens the screen runs to the window's edges, under a clear title bar.
+                Group {
+                    switch store.phase {
+                    case .welcome: MacWelcomeView()
+                    case .verifyEmail(let email): MacVerifyEmailView(email: email)
+                    case .recoveryKit: MacRecoveryKitView()
+                    case .unlockPassword(let previous): MacUnlockPasswordView(previous: previous)
+                    default: MacLockView()
+                    }
+                }
+                .toolbar(removing: .title)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             }
         }
         .animation(.smooth(duration: 0.3), value: store.phase)

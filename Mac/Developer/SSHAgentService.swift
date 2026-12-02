@@ -7,21 +7,8 @@ import PassCore
 /// `~/.vaultspec/agent.sock`, and asks for Touch ID (or the Mac password) before a key is used.
 @Observable
 final class SSHAgentService {
-    enum Approval: String, CaseIterable, Identifiable {
-        /// Once per key and app, until Pass locks.
-        case untilLocked
-        case everyTime
-        var id: String { rawValue }
-        var label: String {
-            switch self {
-            case .untilLocked: "Once for each app, until Pass locks"
-            case .everyTime: "Every time a key is used"
-            }
-        }
-    }
-
-    struct Event: Identifiable {
-        let id = UUID()
+    struct Event: Identifiable, Codable {
+        var id = UUID()
         let date: Date
         let keyName: String
         let client: String
@@ -32,6 +19,7 @@ final class SSHAgentService {
     /// An SSH key item and whether the agent can use it.
     struct KeyStatus: Identifiable {
         let id: String
+        let vaultID: String
         let title: String
         let fingerprint: String
         let type: String
@@ -41,7 +29,8 @@ final class SSHAgentService {
     }
 
     static let enabledKey = "mac.sshAgent.enabled"
-    static let approvalKey = "mac.sshAgent.approval"
+    static let maxEvents = 500
+    private static let logName = "ssh-activity"
 
     /// Short, so it fits a Unix socket path, and the same on every Mac.
     static let socketPath = URL.homeDirectory.appending(path: ".vaultspec/agent.sock").path
@@ -53,8 +42,14 @@ final class SSHAgentService {
 
     @ObservationIgnored private weak var store: PassStore?
     @ObservationIgnored private var server: SSHAgentServer?
-    /// "itemID|client" pairs approved since Pass last unlocked.
-    @ObservationIgnored private var approved: Set<String> = []
+    @ObservationIgnored private var approvals = SSHApprovals()
+    /// Locked since a prompt was shown: the answer doesn't count.
+    @ObservationIgnored private var lockCount = 0
+    /// Prompts show one at a time.
+    @ObservationIgnored private var lastPrompt: Task<Void, Never>?
+    /// In the Keychain, which only apps signed by this team can write: a preference could be changed by any program.
+    private(set) var settings = SSHAgentSettings()
+    private(set) var storageError: String?
     /// A Touch ID unlock is on screen; other connections wait for it instead of asking again.
     @ObservationIgnored private var unlocking = false
 
@@ -66,17 +61,65 @@ final class SSHAgentService {
         }
     }
 
-    var approval: Approval {
-        get {
-            access(keyPath: \.approval)
-            return Shared.defaults.string(forKey: Self.approvalKey).flatMap(Approval.init(rawValue:)) ?? .untilLocked
+    /// A demo vault never touches your real settings or log.
+    private var persists: Bool { store?.isDemo == false }
+    @ObservationIgnored private var loaded = false
+
+    private func load() {
+        guard persists else { return }
+        if let data = Keychain.read(.sshAgentSettings), let saved = try? JSONDecoder().decode(SSHAgentSettings.self, from: data) {
+            settings = saved
+            loaded = true
         }
-        set { withMutation(keyPath: \.approval) { Shared.defaults.set(newValue.rawValue, forKey: Self.approvalKey) } }
+        events = EncryptedLog.read(Self.logName) ?? []
+    }
+
+    private func phaseChanged() {
+        guard let store else { return }
+        if store.phase != .unlocked {
+            approvals.endAll()
+            lockCount += 1
+        } else if !loaded {
+            // The Keychain can be unreadable at launch; by now it isn't.
+            load()
+        }
+        if case .welcome = store.phase {
+            settings = SSHAgentSettings()
+            events = []
+            loaded = false
+        }
+    }
+
+    /// Changes the settings. Anything but a stricter choice needs Touch ID or your password.
+    func change(_ reason: String, stricter: Bool = false, _ edit: (inout SSHAgentSettings) -> Void) async {
+        guard store?.phase == .unlocked else { return }
+        if !stricter {
+            let context = LAContext()
+            guard (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true,
+                  store?.phase == .unlocked else { return }
+        }
+        edit(&settings)
+        approvals.endAll()
+        lockCount += 1
+        guard persists else { return }
+        do {
+            try Keychain.save(try JSONEncoder().encode(settings), as: .sshAgentSettings)
+            loaded = true
+            storageError = nil
+        } catch {
+            storageError = "These choices can't be saved, so they last until Pass quits: \(error.localizedDescription)"
+        }
+    }
+
+    func clearLog() {
+        events = []
+        if persists { EncryptedLog.write(events, Self.logName) }
     }
 
     func attach(_ store: PassStore) {
         guard self.store == nil else { return }
         self.store = store
+        load()
         watchLock()
         if enabled { start() }
     }
@@ -88,7 +131,7 @@ final class SSHAgentService {
         withObservationTracking { _ = store?.phase } onChange: {
             Task { @MainActor in
                 guard let agent = ref.value else { return }
-                if agent.store?.phase != .unlocked { agent.approved.removeAll() }
+                agent.phaseChanged()
                 agent.watchLock()
             }
         }
@@ -131,11 +174,11 @@ final class SSHAgentService {
             let publicKey = p.text("public_key")
             do {
                 let key = try SSHSigningKey(privateKey: p.text("private_key"), comment: p.displayTitle)
-                return KeyStatus(id: item.id, title: p.displayTitle, fingerprint: key.fingerprint,
+                return KeyStatus(id: item.id, vaultID: item.vaultID, title: p.displayTitle, fingerprint: key.fingerprint,
                                  type: SSHKeys.describe(key.publicKeyLine) ?? key.keyType, problem: nil,
                                  publicKey: key.publicKeyLine)
             } catch {
-                return KeyStatus(id: item.id, title: p.displayTitle, fingerprint: SSHKeys.fingerprint(publicKey) ?? "",
+                return KeyStatus(id: item.id, vaultID: item.vaultID, title: p.displayTitle, fingerprint: SSHKeys.fingerprint(publicKey) ?? "",
                                  type: SSHKeys.describe(publicKey) ?? "", problem: error.localizedDescription,
                                  publicKey: publicKey)
             }
@@ -160,7 +203,7 @@ final class SSHAgentService {
             }
             guard store.phase == .unlocked else { return [] }
         }
-        return store.items.filter { $0.payload.type == .sshKey }.compactMap { item in
+        return store.items.filter { $0.payload.type == .sshKey && settings.offers(item: $0.id, vault: $0.vaultID) }.compactMap { item in
             let p = item.payload
             guard let key = try? SSHSigningKey(privateKey: p.text("private_key"), comment: p.displayTitle) else { return nil }
             return .init(key: key, name: p.displayTitle, itemID: item.id)
@@ -171,26 +214,63 @@ final class SSHAgentService {
 
     private func approve(_ identity: SSHAgentProtocol.Identity, _ purpose: SSHSignPurpose,
                          _ client: SSHAgentClient) async -> Bool {
-        let app = client.name.components(separatedBy: " → ").first ?? client.name
-        let remember = "\(identity.itemID)|\(app)"
-        if approval == .untilLocked, approved.contains(remember) {
-            log(identity, purpose, client, allowed: true)
+        let app = SSHAgentServer.app(of: client.pid)
+        let signing = client.signingFor
+        let forwarded = client.isForwarded
+        // One at a time, so approving the first covers the others waiting for the same key and app.
+        let previous = lastPrompt
+        let task = Task { () -> Bool in
+            await previous?.value
+            return await self.decide(identity, purpose, client, app, signing, forwarded)
+        }
+        lastPrompt = Task { _ = await task.value }
+        return await task.value
+    }
+
+    /// Whether the agent hands this key to ssh (its own switch and its vault's are on).
+    func offers(_ key: KeyStatus) -> Bool { settings.offers(item: key.id, vault: key.vaultID) }
+
+    private func offered(_ id: String) -> Bool {
+        guard let store, store.phase == .unlocked, let item = store.items.first(where: { $0.id == id }) else { return false }
+        return settings.offers(item: id, vault: item.vaultID)
+    }
+
+    private func decide(_ identity: SSHAgentProtocol.Identity, _ purpose: SSHSignPurpose, _ client: SSHAgentClient,
+                        _ app: SSHApprovals.App, _ signing: Data?, _ forwarded: Bool) async -> Bool {
+        guard offered(identity.itemID) else { return false }
+        let rule = settings.approval(for: identity.itemID)
+        var what = purpose.summary
+        if case .login(let user) = purpose {
+            let known = (try? String(contentsOf: URL.homeDirectory.appending(path: ".ssh/known_hosts"), encoding: .utf8)) ?? ""
+            let host = signing.map { SSHHostKey.name(of: $0, knownHosts: known) } ?? "a server that isn't verified"
+            what = "sign in to \(host) as \(AgentPlan.clean(user, 40))"
+        } else {
+            what = AgentPlan.clean(what, 80)
+        }
+        if approvals.covers(identity.itemID, app, forwarded: forwarded, running: SSHAgentServer.isRunning) {
+            log(identity, what, client, app, allowed: true)
             return true
         }
-        let forwarded = client.isForwarded ? " over a forwarded connection" : ""
-        let reason = "use the SSH key “\(identity.name)” to \(purpose.summary) for \(app)\(forwarded)"
-        let context = LAContext()
-        context.localizedCancelTitle = "Deny"
-        let allowed = (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false
-        if allowed, approval == .untilLocked { approved.insert(remember) }
-        log(identity, purpose, client, allowed: allowed)
+        let warning = forwarded ? ". This connection was forwarded: the request may come from another computer" : ""
+        let appName = AgentPlan.clean(app.name, 40)
+        let reason = "let \(appName) use the SSH key “\(AgentPlan.clean(identity.name, 60))” to \(what)\(warning)"
+        let before = lockCount
+        let answer = await ApprovalPanel.ask(.init(
+            appName: appName, appPID: app.pid, keyName: AgentPlan.clean(identity.name, 60), action: what,
+            forwarded: forwarded, lasts: rule, reason: reason))
+        // Locked, or the key's settings changed, while the prompt was up: the answer no longer counts.
+        let allowed = answer != nil && before == lockCount && offered(identity.itemID)
+        if allowed, !forwarded, let answer { approvals.record(identity.itemID, app, lasting: answer) }
+        log(identity, what, client, app, allowed: allowed)
         return allowed
     }
 
-    private func log(_ identity: SSHAgentProtocol.Identity, _ purpose: SSHSignPurpose, _ client: SSHAgentClient, allowed: Bool) {
-        events.insert(Event(date: .now, keyName: identity.name, client: client.name, purpose: purpose.summary,
+    private func log(_ identity: SSHAgentProtocol.Identity, _ what: String, _ client: SSHAgentClient, _ app: SSHApprovals.App, allowed: Bool) {
+        let who = app.name == client.name ? app.name : "\(app.name) (\(client.name))"
+        events.insert(Event(date: .now, keyName: identity.name, client: who, purpose: what + (client.isForwarded ? ", forwarded" : ""),
                             allowed: allowed), at: 0)
-        if events.count > 50 { events.removeLast(events.count - 50) }
+        if events.count > Self.maxEvents { events.removeLast(events.count - Self.maxEvents) }
+        if persists { EncryptedLog.write(events, Self.logName) }
     }
 
     // MARK: Setup

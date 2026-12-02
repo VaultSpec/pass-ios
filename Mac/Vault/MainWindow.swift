@@ -61,6 +61,18 @@ struct MainWindow: View {
         .sheet(item: $browser.vaultEditor) { request in
             MacVaultEditor(vault: request.vault) { id in browser.sidebar = .vault(id) }
         }
+        .sheet(isPresented: Binding(get: { AppServices.shared.requests.securityCheck },
+                                    set: { AppServices.shared.requests.securityCheck = $0 })) {
+            SecurityCheckView { item in
+                browser.search = ""
+                browser.sidebar = .all
+                // Changing the sidebar clears the selection first.
+                Task { browser.selection = item.id }
+            }
+            .environment(store)
+        }
+        .onChange(of: browser.selection) { if let id = browser.selection { AppServices.shared.recents.add(id) } }
+        .onChange(of: store.phase) { AppServices.shared.requests.securityCheck = false }
         .sheet(isPresented: $browser.newItemPicker) {
             NewItemPicker { type in
                 browser.newItemPicker = false
@@ -110,6 +122,23 @@ struct MainWindow: View {
 }
 
 // MARK: - Sidebar
+
+/// The mark and name at the top of the main window and Settings sidebars.
+struct SidebarBrand: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            LogoBadge(size: 28)
+            Text("VaultSpec Pass").font(.headline).lineLimit(1).fixedSize()
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("VaultSpec Pass")
+        .accessibilityAddTraits(.isHeader)
+    }
+}
 
 private struct SidebarView: View {
     @Environment(PassStore.self) private var store
@@ -164,6 +193,7 @@ private struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .top, spacing: 0) { SidebarBrand() }
         .safeAreaInset(edge: .bottom) { SyncFooter() }
     }
 
@@ -257,6 +287,8 @@ private struct ItemListView: View {
     @ViewBuilder
     private func menu(for item: Item) -> some View {
         let p = item.payload
+        Button("Open in New Window") { ItemWindow.open(item.id) }
+        Divider()
         if !p.username.isEmpty { Button("Copy Username") { browser.copyUsername(item) } }
         if let (spec, _) = p.primarySecret { Button("Copy \(spec.label)") { browser.copyPassword(item) } }
         if p.oneTimeSetup != nil { Button("Copy One-Time Code") { browser.copyCode(item) } }

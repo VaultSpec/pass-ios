@@ -27,8 +27,19 @@ final class ControlService {
     /// Approved terminal sessions and when each ends.
     private(set) var sessions: [ControlPeer.Session: Date] = [:]
 
+    /// What `vsp mcp` may see and do.
+    let agents = AgentAccess()
+
     @ObservationIgnored private weak var store: PassStore?
+    /// Connections that said agentHello. They can only make agent requests, and only they can.
+    @ObservationIgnored private var agentConnections: Set<UUID> = []
+    /// Connections that have made any other request: too late to become an agent's.
+    @ObservationIgnored private var terminalConnections: Set<UUID> = []
     @ObservationIgnored private var server: ControlServer?
+    /// Approved connections of coding agents and other programs a terminal's approval doesn't cover.
+    @ObservationIgnored private var approvedConnections: Set<UUID> = []
+    /// Locked since a prompt was shown: the answer doesn't count.
+    @ObservationIgnored private var lockCount = 0
     /// One approval prompt per session at a time; other requests from that session wait for it.
     @ObservationIgnored private var pending: [ControlPeer.Session: Task<Bool, Never>] = [:]
 
@@ -46,6 +57,7 @@ final class ControlService {
     func attach(_ store: PassStore) {
         guard self.store == nil else { return }
         self.store = store
+        agents.attach(store)
         watchLock()
         if enabled { start() }
     }
@@ -56,7 +68,8 @@ final class ControlService {
         withObservationTracking { _ = store?.phase } onChange: {
             Task { @MainActor in
                 guard let service = ref.value else { return }
-                if service.store?.phase != .unlocked { service.sessions.removeAll() }
+                if service.store?.phase != .unlocked { service.endAllSessions(); service.lockCount += 1 }
+                service.agents.phaseChanged()
                 service.watchLock()
             }
         }
@@ -66,7 +79,10 @@ final class ControlService {
         guard server == nil else { return }
         let ref = ControlRef(self)
         let allowed = Self.allowedClient()
-        let server = ControlServer(path: Control.socketPath, accept: { peer in allowed.accepts(peer) }) { request, peer in
+        let server = ControlServer(path: Control.socketPath, accept: { peer in allowed.accepts(peer) }, closed: { peer in
+            let id = peer.connection
+            Task { @MainActor in ref.value?.closed(id) }
+        }) { request, peer in
             await ref.value?.handle(request, peer)
                 ?? Control.Response(id: request.id, error: .init(.failed, "VaultSpec Pass is quitting."))
         }
@@ -85,10 +101,21 @@ final class ControlService {
         server?.stop()
         server = nil
         isRunning = false
-        sessions.removeAll()
+        endAllSessions()
+        lockCount += 1
     }
 
-    func endAllSessions() { sessions.removeAll() }
+    private func closed(_ connection: UUID) {
+        agentConnections.remove(connection)
+        terminalConnections.remove(connection)
+        approvedConnections.remove(connection)
+        agents.disconnect(connection)
+    }
+
+    func endAllSessions() {
+        sessions.removeAll()
+        approvedConnections.removeAll()
+    }
 
     var activeSessions: [(session: ControlPeer.Session, until: Date)] {
         sessions.filter { $0.value > .now }.map { ($0.key, $0.value) }.sorted { $0.until > $1.until }
@@ -109,11 +136,23 @@ final class ControlService {
     private func answer(_ request: Control.Request, _ peer: ControlPeer) async throws -> Control.Result {
         guard let store else { throw Control.Failure(.failed, "VaultSpec Pass isn't ready.") }
         let params = request.params
+        if request.method == .agentHello {
+            guard !terminalConnections.contains(peer.connection) else { throw Control.Failure(.notAllowed, "Too late to be an agent.") }
+            agentConnections.insert(peer.connection)
+            agents.connect(peer)
+            return Control.Result()
+        }
+        guard request.method.isAgent == agentConnections.contains(peer.connection) else {
+            throw Control.Failure(.notAllowed, "That isn't allowed on this connection.")
+        }
+        if request.method.isAgent { return try await agents.answer(request, peer) }
+        terminalConnections.insert(peer.connection)
         switch request.method {
         case .status:
             return Control.Result(status: status(peer))
         case .signout:
-            sessions[peer.session] = nil
+            if mayReuse(peer) { sessions[peer.session] = nil }
+            approvedConnections.remove(peer.connection)
             return Control.Result(status: status(peer))
         default:
             break
@@ -163,12 +202,14 @@ final class ControlService {
             throw Control.Failure(.failed, "Unreachable.")
         case .sshKeys:
             return Control.Result(sshKeys: data.sshKeys)
+        default:
+            throw Control.Failure(.notAllowed, "That isn't allowed on this connection.")
         }
     }
 
     private func status(_ peer: ControlPeer) -> Control.Status {
         let signedIn = store.map { $0.phase == .locked || $0.phase == .unlocked } ?? false
-        let until = sessions[peer.session].flatMap { $0 > .now ? $0 : nil }
+        let until = mayReuse(peer) ? sessions[peer.session].flatMap { $0 > .now ? $0 : nil } : nil
         return Control.Status(signedIn: signedIn, unlocked: store?.phase == .unlocked,
                               email: signedIn ? store?.email : nil, sessionExpires: until)
     }
@@ -183,13 +224,27 @@ final class ControlService {
         case .locked, .unlocked: break
         default: throw Control.Failure(.signedOut, "Sign in to VaultSpec Pass on this Mac first.")
         }
+        guard mayReuse(peer) else {
+            if store.phase == .unlocked, approvedConnections.contains(peer.connection) { return }
+            let before = lockCount
+            let allowed = await ask(peer, command: command, reason: agentReason(peer, command))
+            // Unlocking for this request changes the phase but doesn't lock.
+            let counts = allowed && store.phase == .unlocked && before == lockCount
+            log(command, peer, allowed: counts)
+            guard counts else { throw Control.Failure(.denied, "Not approved.") }
+            approvedConnections.insert(peer.connection)
+            return
+        }
         if store.phase == .unlocked, let until = sessions[peer.session], until > .now { return }
 
         if let running = pending[peer.session] {
             guard await running.value else { throw Control.Failure(.denied, "Not approved.") }
             return
         }
-        let task = Task { await self.ask(peer, command: command) }
+        let before = lockCount
+        let terminal = peer.session.terminalName ?? "a process outside a terminal"
+        let reason = "allow “\(Self.shorten(command))” in \(terminal) to use your vault for 10 minutes"
+        let task = Task { let answer = await self.ask(peer, command: command, reason: reason); return answer && before == self.lockCount }
         pending[peer.session] = task
         let allowed = await task.value
         pending[peer.session] = nil
@@ -201,10 +256,16 @@ final class ControlService {
         sessions[peer.session] = Date.now.addingTimeInterval(Self.sessionLength)
     }
 
-    private func ask(_ peer: ControlPeer, command: String) async -> Bool {
+    /// Whether this is you at your terminal, whose approval lasts 10 minutes, rather than a coding agent.
+    private func mayReuse(_ peer: ControlPeer) -> Bool { peer.mayReuseApproval(agentPIDs: Set(agents.processes.values)) }
+
+    private func agentReason(_ peer: ControlPeer, _ command: String) -> String {
+        let who = ControlPeer.agent(in: peer.ancestors) ?? agents.name(amongst: peer.ancestors) ?? "a program you may not have started"
+        return "let \(AgentPlan.clean(who, 40)) run “\(AgentPlan.clean(Self.shorten(command), 80))” with your vault, this once"
+    }
+
+    private func ask(_ peer: ControlPeer, command: String, reason: String) async -> Bool {
         guard let store else { return false }
-        let terminal = peer.session.terminalName ?? "a process outside a terminal"
-        let reason = "allow “\(Self.shorten(command))” in \(terminal) to use your vault for 10 minutes"
         if store.phase == .locked {
             if store.biometricsEnabled, (try? await store.unlockWithBiometrics(reason: reason)) != nil,
                store.phase == .unlocked {
