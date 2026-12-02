@@ -15,6 +15,8 @@ public final class PassStore {
         case welcome
         /// The emailed code of a VaultSpec account sign-in or sign-up.
         case verifyEmail(String)
+        /// Sign-in to an account with two-step sign-in on: its authenticator app's code, or a recovery code.
+        case verifyAuthenticator(String)
         /// First use of Pass by this account: keys are made, the recovery key is shown.
         case recoveryKit
         /// Signed in, but the account password doesn't open the vault: `previous` = it was reset; else a second password is on.
@@ -153,17 +155,17 @@ public final class PassStore {
         startCode(email: email, password: password)
     }
 
-    /// Password step of signing in: Cloud checks it and emails a code.
+    /// Password step of signing in: Cloud checks it and emails a code, or asks for the authenticator app's.
     public func signIn(email: String, password: String) async throws {
         let email = email.trimmingCharacters(in: .whitespaces).lowercased()
-        try await api.cloudLogin(email: email, password: password)
-        startCode(email: email, password: password)
+        let totp = try await api.cloudLogin(email: email, password: password)
+        startCode(email: email, password: password, totp: totp)
     }
 
-    private func startCode(email: String, password: String) {
+    private func startCode(email: String, password: String, totp: Bool = false) {
         self.email = email
         pendingCredentials = (email, password)
-        phase = .verifyEmail(email)
+        phase = totp ? .verifyAuthenticator(email) : .verifyEmail(email)
     }
 
     public func resendCode() async throws {
@@ -171,9 +173,10 @@ public final class PassStore {
         try await api.cloudLogin(email: pendingCredentials.email, password: pendingCredentials.password)
     }
 
-    /// The emailed code: signs in to Cloud, then to Pass; unlocks, or sets Pass up the first time.
+    /// The emailed, authenticator or recovery code: signs in to Cloud, then to Pass; unlocks, or sets Pass up the first time.
     public func verify(code: String) async throws {
         guard let (email, password) = pendingCredentials else { return }
+        let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
         let cloud = try await api.cloudVerify(email: email, password: password, code: code)
         try? Keychain.save(Data(cloud.refreshToken.utf8), as: .cloudRefreshToken)
         let result = try await api.signIn(cloudToken: cloud.accessToken, device: deviceName)

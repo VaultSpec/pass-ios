@@ -169,7 +169,7 @@ struct MacWelcomeView: View {
             Heading(title: creating ? "Create Your Account" : "Sign In to VaultSpec Pass",
                     message: creating
                         ? "One VaultSpec account for Pass and Authenticator. Its password also unlocks your vault, which is encrypted on this Mac."
-                        : "Use your VaultSpec account, the same one as VaultSpec Authenticator. We'll email you a code.")
+                        : "Use your VaultSpec account, the same one as VaultSpec Authenticator. Next you'll enter a code from your email or authenticator app.")
             VStack(spacing: 10) {
                 TextField("Email", text: $email)
                     .textContentType(.username)
@@ -223,54 +223,97 @@ struct MacWelcomeView: View {
     }
 }
 
+/// The code step of signing in: the emailed code, or, with two-step sign-in on, the
+/// authenticator app's code or one of the account's recovery codes.
 struct MacVerifyEmailView: View {
     @Environment(PassStore.self) private var store
     let email: String
+    var totp = false
+    @State private var recovery = false
     @State private var code = ""
     @State private var working = false
     @State private var error: String?
     @State private var notice: String?
     @FocusState private var focused: Bool
 
+    private var usingRecovery: Bool { totp && recovery }
+    private var ready: Bool { usingRecovery ? !code.trimmingCharacters(in: .whitespaces).isEmpty : code.count == 6 }
+
     var body: some View {
         Card {
-            Heading(title: "Check Your Email", message: "Enter the 6-digit code we sent to \(email).",
-                    symbol: "envelope.badge")
-            TextField("000000", text: $code)
-                .font(.system(size: 30, weight: .semibold, design: .monospaced))
-                .multilineTextAlignment(.center)
-                .textContentType(.oneTimeCode)
-                .focused($focused)
-                .authField(focused: focused)
-                .onChange(of: code) { _, value in
-                    let digits = String(value.filter(\.isNumber).prefix(6))
-                    if digits != value { code = digits; return }
-                    if digits.count == 6 { submit() }
-                }
+            if usingRecovery {
+                Heading(title: "Use a Recovery Code",
+                        message: "Enter one of the recovery codes you saved when you set up your authenticator app. Each code works once.",
+                        symbol: "key")
+                TextField("xxxxx-xxxxx", text: $code)
+                    .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                    .multilineTextAlignment(.center)
+                    .autocorrectionDisabled()
+                    .focused($focused)
+                    .authField(focused: focused)
+                    .onSubmit(submit)
+            } else {
+                Heading(title: totp ? "Enter Your Authenticator Code" : "Check Your Email",
+                        message: totp ? "Open the authenticator app you set up for \(email) and enter its 6-digit code."
+                                      : "Enter the 6-digit code we sent to \(email).",
+                        symbol: totp ? "lock.shield" : "envelope.badge")
+                TextField("000000", text: $code)
+                    .font(.system(size: 30, weight: .semibold, design: .monospaced))
+                    .multilineTextAlignment(.center)
+                    .textContentType(.oneTimeCode)
+                    .focused($focused)
+                    .authField(focused: focused)
+                    .onChange(of: code) { _, value in
+                        let digits = String(value.filter(\.isNumber).prefix(6))
+                        if digits != value { code = digits; return }
+                        if digits.count == 6 { submit() }
+                    }
+            }
             ErrorLine(message: error)
             if let notice { Text(notice).font(.callout).foregroundStyle(.secondary) }
-            WideButton(title: "Verify", working: working, action: submit).disabled(code.count != 6 || working)
+            WideButton(title: usingRecovery ? "Sign In" : "Verify", working: working, action: submit).disabled(!ready || working)
             HStack(spacing: 20) {
-                Button("Send a New Code") {
-                    Task {
-                        do { try await store.resendCode(); notice = "A new code is on its way." }
-                        catch { self.error = error.localizedDescription }
+                if usingRecovery {
+                    Button("Use the Authenticator App") { switchTo(recovery: false) }
+                } else if totp {
+                    Button("Use a Recovery Code") { switchTo(recovery: true) }
+                } else {
+                    Button("Send a New Code") {
+                        Task {
+                            do { try await store.resendCode(); notice = "A new code is on its way." }
+                            catch { self.error = error.localizedDescription }
+                        }
                     }
                 }
                 Button("Cancel") { store.cancelSignUp() }
             }
             .buttonStyle(.link)
+            if usingRecovery {
+                Text("Lost your app and your recovery codes? Your data is encrypted, so we can't restore access for you.")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .onAppear { focused = true }
     }
 
+    private func switchTo(recovery: Bool) {
+        self.recovery = recovery
+        code = ""
+        error = nil
+        focused = true
+    }
+
     private func submit() {
-        guard code.count == 6, !working else { return }
+        guard ready, !working else { return }
         working = true
         error = nil
         Task {
             defer { working = false }
-            do { try await store.verify(code: code) } catch { self.error = error.localizedDescription; code = "" }
+            do { try await store.verify(code: code) } catch {
+                self.error = error.localizedDescription
+                if !usingRecovery { code = "" }
+            }
         }
     }
 }

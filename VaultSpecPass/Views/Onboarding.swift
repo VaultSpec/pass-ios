@@ -192,49 +192,82 @@ struct RecoveryKitView: View {
     }
 }
 
+/// The code step of signing in: the emailed code, or, with two-step sign-in on, the
+/// authenticator app's code or one of the account's recovery codes.
 struct VerifyEmailView: View {
     @Environment(PassStore.self) private var store
     @Environment(\.colorScheme) private var scheme
     let email: String
+    var totp = false
+    @State private var recovery = false
     @State private var code = ""
     @State private var working = false
     @State private var error: String?
     @State private var notice: String?
     @FocusState private var focused: Bool
 
+    private var usingRecovery: Bool { totp && recovery }
+    private var ready: Bool { usingRecovery ? !code.trimmingCharacters(in: .whitespaces).isEmpty : code.count == 6 }
+
     var body: some View {
         let p = PassColors.current(scheme)
         CenteredScroll {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
-                    Image(systemName: "envelope.badge").font(.system(size: 44, weight: .medium)).foregroundStyle(p.accentText)
-                    Text("Check Your Email").font(.title.weight(.bold)).foregroundStyle(p.text)
-                    Text("Enter the 6-digit code we sent to \(email).")
+                    Image(systemName: usingRecovery ? "key" : totp ? "lock.shield" : "envelope.badge")
+                        .font(.system(size: 44, weight: .medium)).foregroundStyle(p.accentText)
+                    Text(usingRecovery ? "Use a Recovery Code" : totp ? "Enter Your Authenticator Code" : "Check Your Email")
+                        .font(.title.weight(.bold)).foregroundStyle(p.text).multilineTextAlignment(.center)
+                    Text(usingRecovery
+                         ? "Enter one of the recovery codes you saved when you set up your authenticator app. Each code works once."
+                         : totp ? "Open the authenticator app you set up for \(email) and enter its 6-digit code."
+                         : "Enter the 6-digit code we sent to \(email).")
                         .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                TextField("000000", text: $code)
-                    .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
-                    .multilineTextAlignment(.center)
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode)
-                    .focused($focused)
-                    .foregroundStyle(p.text)
-                    .padding(18)
-                    .passCard(radius: Radius.medium)
-                    .onChange(of: code) { _, value in
-                        let digits = String(value.filter(\.isNumber).prefix(6))
-                        if digits != value { code = digits; return }
-                        if digits.count == 6 { submit(digits) }
-                    }
+                if usingRecovery {
+                    TextField("xxxxx-xxxxx", text: $code)
+                        .font(.system(size: 24, weight: .semibold, design: .monospaced))
+                        .multilineTextAlignment(.center)
+                        .keyboardType(.asciiCapable)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focused)
+                        .foregroundStyle(p.text)
+                        .padding(18)
+                        .passCard(radius: Radius.medium)
+                        .submitLabel(.go)
+                        .onSubmit { submit(code) }
+                } else {
+                    TextField("000000", text: $code)
+                        .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
+                        .multilineTextAlignment(.center)
+                        .keyboardType(.numberPad)
+                        .textContentType(.oneTimeCode)
+                        .focused($focused)
+                        .foregroundStyle(p.text)
+                        .padding(18)
+                        .passCard(radius: Radius.medium)
+                        .onChange(of: code) { _, value in
+                            let digits = String(value.filter(\.isNumber).prefix(6))
+                            if digits != value { code = digits; return }
+                            if digits.count == 6 { submit(digits) }
+                        }
+                }
                 ErrorText(message: error)
                 if let notice { Text(notice).font(.footnote).foregroundStyle(p.muted) }
-                PrimaryButton(title: "Verify", working: working) { submit(code) }.disabled(code.count != 6)
+                PrimaryButton(title: usingRecovery ? "Sign In" : "Verify", working: working) { submit(code) }.disabled(!ready)
                 HStack(spacing: 20) {
-                    Button("Send a New Code") {
-                        Task {
-                            do { try await store.resendCode(); notice = "A new code is on its way." }
-                            catch { self.error = error.localizedDescription }
+                    if usingRecovery {
+                        Button("Use the Authenticator App") { switchTo(recovery: false) }
+                    } else if totp {
+                        Button("Use a Recovery Code") { switchTo(recovery: true) }
+                    } else {
+                        Button("Send a New Code") {
+                            Task {
+                                do { try await store.resendCode(); notice = "A new code is on its way." }
+                                catch { self.error = error.localizedDescription }
+                            }
                         }
                     }
                     Button("Cancel", role: .cancel) { store.cancelSignUp() }.foregroundStyle(p.muted)
@@ -242,6 +275,11 @@ struct VerifyEmailView: View {
                 .buttonStyle(.plain)
                 .font(.callout)
                 .foregroundStyle(p.accentText)
+                if usingRecovery {
+                    Text("Lost your app and your recovery codes? Your data is encrypted, so we can't restore access for you.")
+                        .font(.footnote).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(24)
             .frame(maxWidth: 480)
@@ -250,13 +288,23 @@ struct VerifyEmailView: View {
         .onAppear { focused = true }
     }
 
+    private func switchTo(recovery: Bool) {
+        self.recovery = recovery
+        code = ""
+        error = nil
+        focused = true
+    }
+
     private func submit(_ code: String) {
-        guard code.count == 6, !working else { return }
+        guard ready, !working else { return }
         working = true
         error = nil
         Task {
             defer { working = false }
-            do { try await store.verify(code: code) } catch { self.error = error.localizedDescription; self.code = "" }
+            do { try await store.verify(code: code) } catch {
+                self.error = error.localizedDescription
+                if !usingRecovery { self.code = "" }
+            }
         }
     }
 }
@@ -277,7 +325,7 @@ struct SignInView: View {
                 VStack(spacing: 10) {
                     LogoBadge(size: 64)
                     Text("Sign In").font(.title.weight(.bold)).foregroundStyle(p.text)
-                    Text("Use your VaultSpec account, the same one as VaultSpec Authenticator. We'll email you a code.")
+                    Text("Use your VaultSpec account, the same one as VaultSpec Authenticator. Next you'll enter a code from your email or authenticator app.")
                         .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }

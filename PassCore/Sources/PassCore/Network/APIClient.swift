@@ -192,9 +192,13 @@ public actor APIClient {
         let _: Empty = try await cloud("POST", "/v1/auth/register", body: ["email": email, "password": password])
     }
 
-    /// Checks the account password and emails a code.
-    public func cloudLogin(email: String, password: String) async throws {
-        let _: Empty = try await cloud("POST", "/v1/auth/login", body: ["email": email, "password": password])
+    /// Checks the account password and emails a code. Returns true instead, sending no email, when
+    /// the account has two-step sign-in on: the code is then the authenticator app's, or a recovery code.
+    @discardableResult
+    public func cloudLogin(email: String, password: String) async throws -> Bool {
+        struct Reply: Decodable { let status: String? }
+        let reply: Reply = try await cloud("POST", "/v1/auth/login", body: ["email": email, "password": password])
+        return reply.status == "totp_required"
     }
 
     public func cloudVerify(email: String, password: String, code: String) async throws -> CloudTokens {

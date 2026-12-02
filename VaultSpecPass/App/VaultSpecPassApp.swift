@@ -36,6 +36,7 @@ struct RootView: View {
             case .welcome: WelcomeView().transition(.opacity)
             case .recoveryKit: RecoveryKitView().transition(.opacity)
             case .verifyEmail(let email): VerifyEmailView(email: email).transition(.opacity)
+            case .verifyAuthenticator(let email): VerifyEmailView(email: email, totp: true).transition(.opacity)
             case .unlockPassword(let previous): UnlockPasswordView(previous: previous).transition(.opacity)
             case .locked: LockView().transition(.opacity)
             case .unlocked: HomeView().transition(.opacity)

@@ -128,6 +128,7 @@ struct MacRootView: View {
                     switch store.phase {
                     case .welcome: MacWelcomeView()
                     case .verifyEmail(let email): MacVerifyEmailView(email: email)
+                    case .verifyAuthenticator(let email): MacVerifyEmailView(email: email, totp: true)
                     case .recoveryKit: MacRecoveryKitView()
                     case .unlockPassword(let previous): MacUnlockPasswordView(previous: previous)
                     default: MacLockView()
