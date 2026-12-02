@@ -213,16 +213,7 @@ struct MacItemEditor: View {
         case .concealed:
             HStack {
                 RevealableField(label: spec.label, text: text)
-                Button { generatorFor = spec.key } label: { Image(systemName: "wand.and.sparkles") }
-                    .buttonStyle(.borderless)
-                    .help("Generate a password")
-                    .popover(isPresented: Binding(get: { generatorFor == spec.key },
-                                                  set: { if !$0 { generatorFor = nil } })) {
-                        GeneratorPopover { value in
-                            values[spec.key] = value
-                            generatorFor = nil
-                        }
-                    }
+                generateButton(spec.key, kind: spec.key == "pin" ? .pin : .password)
             }
             if spec.key == "password", !(values[spec.key] ?? "").isEmpty {
                 StrengthMeter(password: values[spec.key] ?? "")
@@ -247,9 +238,29 @@ struct MacItemEditor: View {
         case .url:
             TextField(spec.label, text: text).textContentType(.URL)
         default:
-            TextField(spec.label, text: text)
-                .textContentType(spec.key == "username" ? .username : nil)
+            if spec.key == "username", editType != .oneTimeCode {
+                HStack {
+                    TextField(spec.label, text: text).textContentType(.username)
+                    generateButton(spec.key, kind: .username)
+                }
+            } else {
+                TextField(spec.label, text: text)
+                    .textContentType(spec.key == "username" ? .username : nil)
+            }
         }
+    }
+
+    private func generateButton(_ key: String, kind: GeneratorPopover.Kind) -> some View {
+        Button { generatorFor = key } label: { Image(systemName: "wand.and.sparkles") }
+            .buttonStyle(.borderless)
+            .help("Generate a \(kind == .pin ? "PIN" : kind.rawValue)")
+            .popover(isPresented: Binding(get: { generatorFor == key },
+                                          set: { if !$0 { generatorFor = nil } })) {
+                GeneratorPopover(kind: kind) { value in
+                    values[key] = value
+                    generatorFor = nil
+                }
+            }
     }
 
     private func save() {
@@ -301,14 +312,22 @@ private struct RevealableField: View {
     }
 }
 
-/// Random password options with a live preview.
+/// Random password, username or PIN options with a live preview.
 struct GeneratorPopover: View {
+    enum Kind: String { case password, username, pin }
+
+    var kind = Kind.password
     var use: (String) -> Void
     @AppStorage("mac.generator.length") private var length = 20.0
     @AppStorage("mac.generator.digits") private var digits = true
     @AppStorage("mac.generator.symbols") private var symbols = true
     @AppStorage("mac.generator.uppercase") private var uppercase = true
     @AppStorage("mac.generator.avoidAmbiguous") private var avoidAmbiguous = true
+    @AppStorage("mac.generator.username.words") private var words = 2
+    @AppStorage("mac.generator.username.separator") private var separator = ""
+    @AppStorage("mac.generator.username.capitalize") private var capitalize = true
+    @AppStorage("mac.generator.username.digits") private var usernameDigits = true
+    @AppStorage("mac.generator.pinLength") private var pinLength = 6
     @State private var value = ""
 
     private var generator: PasswordGenerator {
@@ -316,35 +335,112 @@ struct GeneratorPopover: View {
                           avoidAmbiguous: avoidAmbiguous)
     }
 
+    private var usernameGenerator: UsernameGenerator {
+        UsernameGenerator(words: words, separator: .init(rawValue: separator) ?? .none, capitalize: capitalize, digits: usernameDigits)
+    }
+
+    /// Changes whenever an option that shapes the next value changes.
+    private var config: String {
+        switch kind {
+        case .password: "\(Int(length))\(uppercase)\(digits)\(symbols)\(avoidAmbiguous)"
+        case .username: "\(words)\(separator)\(capitalize)\(usernameDigits)"
+        case .pin: "\(pinLength)"
+        }
+    }
+
+    private var noun: String { kind == .pin ? "PIN" : kind.rawValue.capitalized }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(value)
-                    .font(.system(.title3, design: .monospaced))
-                    .textSelection(.enabled)
-                    .lineLimit(2)
+                preview
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button { value = generator.generate() } label: { Image(systemName: "arrow.clockwise") }
+                Button(action: regenerate) { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.borderless)
                     .help("Generate another")
             }
-            StrengthMeter(password: value)
-            LabeledContent("Length: \(Int(length))") {
-                Slider(value: $length, in: 8...64, step: 1).frame(width: 180)
+            switch kind {
+            case .password:
+                StrengthMeter(password: value)
+                LabeledContent("Length: \(Int(length))") {
+                    Slider(value: $length, in: 8...64, step: 1).frame(width: 180)
+                }
+                Toggle("Uppercase letters", isOn: $uppercase)
+                Toggle("Numbers", isOn: $digits)
+                Toggle("Symbols", isOn: $symbols)
+                Toggle("Avoid look-alike characters", isOn: $avoidAmbiguous)
+            case .username:
+                Picker("Words", selection: $words) {
+                    Text("Two").tag(2)
+                    Text("Three").tag(3)
+                }
+                .pickerStyle(.segmented)
+                Picker("Separator", selection: $separator) {
+                    ForEach(UsernameGenerator.Separator.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Capitalize", isOn: $capitalize)
+                Toggle("Add numbers", isOn: $usernameDigits)
+            case .pin:
+                Picker("Digits", selection: Binding(
+                    get: { pinLength == 4 || pinLength == 6 ? pinLength : 0 },
+                    set: { pinLength = $0 != 0 ? $0 : (pinLength == 4 || pinLength == 6 ? 8 : pinLength) }
+                )) {
+                    Text("4").tag(4)
+                    Text("6").tag(6)
+                    Text("Custom").tag(0)
+                }
+                .pickerStyle(.segmented)
+                if pinLength != 4 && pinLength != 6 {
+                    Stepper("Length: \(pinLength)", value: $pinLength, in: PinGenerator.lengths)
+                }
             }
-            Toggle("Uppercase letters", isOn: $uppercase)
-            Toggle("Numbers", isOn: $digits)
-            Toggle("Symbols", isOn: $symbols)
-            Toggle("Avoid look-alike characters", isOn: $avoidAmbiguous)
             HStack {
-                Text("\(Int(generator.entropy)) bits").font(.caption).foregroundStyle(.secondary)
+                Text(caption).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Use Password") { use(value) }.keyboardShortcut(.defaultAction)
+                Button("Use \(noun)") { use(value) }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(16)
-        .frame(width: 340)
-        .onAppear { value = generator.generate() }
-        .onChange(of: generator) { value = generator.generate() }
+        .frame(width: 360)
+        .onAppear(perform: regenerate)
+        .onChange(of: config) { regenerate() }
+    }
+
+    @ViewBuilder
+    private var preview: some View {
+        if kind == .pin {
+            HStack(spacing: 4) {
+                ForEach(Array(value.enumerated()), id: \.offset) { _, digit in
+                    Text(String(digit))
+                        .font(.system(.title3, design: .monospaced).weight(.semibold))
+                        .frame(minWidth: 18, maxWidth: 26, minHeight: 34)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(value.map(String.init).joined(separator: " "))
+        } else {
+            Text(value)
+                .font(kind == .username ? .system(.title3, design: .rounded).weight(.semibold) : .system(.title3, design: .monospaced))
+                .textSelection(.enabled)
+                .lineLimit(2)
+        }
+    }
+
+    private var caption: String {
+        switch kind {
+        case .password: "\(Int(generator.entropy)) bits"
+        case .username: "\(value.count) characters"
+        case .pin: "Skips easy guesses like 1234"
+        }
+    }
+
+    private func regenerate() {
+        value = switch kind {
+        case .password: generator.generate()
+        case .username: usernameGenerator.generate()
+        case .pin: PinGenerator.generate(length: pinLength)
+        }
     }
 }

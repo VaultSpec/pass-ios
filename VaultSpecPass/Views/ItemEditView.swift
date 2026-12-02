@@ -39,7 +39,9 @@ struct ItemEditView: View {
     @State private var scanTarget: String?
 
     /// - Parameter codeLink: an otpauth:// link to start a new item with (its issuer and account fill the title and fields).
-    init(item: Item?, kind: ItemType, defaultVault: String?, codeLink: String? = nil, onSaved: @escaping (Item) -> Void = { _ in }) {
+    /// - Parameter prefill: field values to start a new item with, such as a generated password or username.
+    init(item: Item?, kind: ItemType, defaultVault: String?, codeLink: String? = nil, prefill: [String: String] = [:],
+         onSaved: @escaping (Item) -> Void = { _ in }) {
         self.item = item
         self.kind = kind
         self.defaultVault = defaultVault
@@ -50,6 +52,9 @@ struct ItemEditView: View {
         var initial: [String: String] = [:]
         for spec in fieldType.fields {
             initial[spec.key] = payload.text(spec.key)
+        }
+        if item == nil {
+            for (key, value) in prefill where fieldType.fields.contains(where: { $0.key == key }) { initial[key] = value }
         }
         var title = payload.title
         if let codeLink, item == nil {
@@ -278,12 +283,12 @@ struct ItemEditView: View {
             }
         }
         .sheet(isPresented: $showingGenerator) {
-            GeneratorView { password in
+            GeneratorView(onUse: { password in
                 if let key = generatorKey {
                     values[key] = password
                     showPasswordKeys.insert(key)
                 }
-            }
+            })
         }
         .sheet(isPresented: $generatingKey) {
             GenerateSSHKeySheet(defaultComment: title.trimmingCharacters(in: .whitespaces)) { pair in
@@ -365,14 +370,18 @@ struct ItemEditView: View {
         case .concealed, .concealedMultiline:
             FormRow(label: spec.label, text: binding, secret: true, multiline: spec.kind == .concealedMultiline, monospace: true) {
                 // An SSH key's passphrase is the one its file already has, so it isn't generated
-                if spec.kind == .concealed, spec.key != "passphrase" {
+                if spec.key == "pin" {
+                    RoundAction(symbol: "dice", label: "Generate PIN") {
+                        values[spec.key] = PinGenerator.generate(length: GeneratorPrefs.pinLength)
+                    }
+                } else if spec.kind == .concealed, spec.key != "passphrase" {
                     RoundAction(symbol: "dice", label: "Generate") {
                         generatorKey = spec.key
                         showingGenerator = true
                     }
                 }
             }
-            if spec.kind == .concealed, !(values[spec.key] ?? "").isEmpty {
+            if spec.kind == .concealed, spec.key != "pin", !(values[spec.key] ?? "").isEmpty {
                 StrengthMeter(password: values[spec.key] ?? "")
                     .padding(.horizontal, Space.lg)
                     .padding(.bottom, Space.md)
@@ -407,7 +416,15 @@ struct ItemEditView: View {
         case .date:
             FormRow(label: spec.label, text: binding)
         case .text:
-            FormRow(label: spec.label, text: binding)
+            if spec.key == "username", editType != .oneTimeCode {
+                FormRow(label: spec.label, text: binding) {
+                    RoundAction(symbol: "sparkles", label: "Generate Username") {
+                        values[spec.key] = GeneratorPrefs.username.generate()
+                    }
+                }
+            } else {
+                FormRow(label: spec.label, text: binding)
+            }
         }
     }
 
@@ -606,24 +623,80 @@ struct MonthYearPicker: View {
     }
 }
 
-/// Password generator as a tab or sheet picker.
+/// What the generator makes. Its last choice and options are kept in UserDefaults (shared with the item editor).
+enum GeneratorMode: String, CaseIterable, Identifiable {
+    case password, username, pin
+    var id: String { rawValue }
+    var label: String { self == .pin ? "PIN" : rawValue.capitalized }
+    var symbol: String {
+        switch self {
+        case .password: "key.fill"
+        case .username: "at"
+        case .pin: "number"
+        }
+    }
+}
+
+/// The Generator screen's remembered username and PIN options, so the item editor makes the same kind.
+enum GeneratorPrefs {
+    static var username: UsernameGenerator {
+        let d = UserDefaults.standard
+        return UsernameGenerator(
+            words: d.object(forKey: "generator.username.words") as? Int ?? 2,
+            separator: UsernameGenerator.Separator(rawValue: d.string(forKey: "generator.username.separator") ?? "") ?? .none,
+            capitalize: d.object(forKey: "generator.username.capitalize") as? Bool ?? true,
+            digits: d.object(forKey: "generator.username.digits") as? Bool ?? true
+        )
+    }
+
+    static var pinLength: Int {
+        let n = UserDefaults.standard.object(forKey: "generator.pinLength") as? Int ?? 6
+        return PinGenerator.lengths.contains(n) ? n : 6
+    }
+}
+
+/// Passwords, usernames and PINs, as a tab; or a password picker sheet for a field.
 struct GeneratorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.navClearance) private var clearance
     var embedded = false
+    /// Opens a new login with the generated password or username filled in.
+    var onSaveAsLogin: (([String: String]) -> Void)?
     var onUse: ((String) -> Void)?
+    @AppStorage("generator.mode") private var storedMode = GeneratorMode.password.rawValue
     @AppStorage("generator.length") private var length = 20.0
     @AppStorage("generator.symbols") private var symbols = true
     @AppStorage("generator.digits") private var digits = true
     @AppStorage("generator.uppercase") private var uppercase = true
     @AppStorage("generator.avoidAmbiguous") private var avoidAmbiguous = true
-    @State private var password = ""
+    @AppStorage("generator.username.words") private var words = 2
+    @AppStorage("generator.username.separator") private var separator = ""
+    @AppStorage("generator.username.capitalize") private var capitalize = true
+    @AppStorage("generator.username.digits") private var usernameDigits = true
+    @AppStorage("generator.pinLength") private var pinLength = 6
+    @State private var value = ""
     @State private var copied = false
+
+    /// A field's sheet only fills passwords.
+    private var mode: GeneratorMode { onUse != nil ? .password : GeneratorMode(rawValue: storedMode) ?? .password }
 
     private var generator: PasswordGenerator {
         PasswordGenerator(length: Int(length), uppercase: uppercase, lowercase: true, digits: digits, symbols: symbols,
                           avoidAmbiguous: avoidAmbiguous)
+    }
+
+    private var usernameGenerator: UsernameGenerator {
+        UsernameGenerator(words: words, separator: .init(rawValue: separator) ?? .none, capitalize: capitalize, digits: usernameDigits)
+    }
+
+    /// Changes whenever an option that shapes the next value changes.
+    private var config: String {
+        switch mode {
+        case .password: "p\(Int(length))\(uppercase)\(digits)\(symbols)\(avoidAmbiguous)"
+        case .username: "u\(words)\(separator)\(capitalize)\(usernameDigits)"
+        case .pin: "n\(pinLength)"
+        }
     }
 
     var body: some View {
@@ -635,7 +708,7 @@ struct GeneratorView: View {
                 }
                 VStack(spacing: 2) {
                     Text("Generator").font(.title3.weight(.semibold)).foregroundStyle(p.text)
-                    Text(onUse != nil ? "Fill a field" : "Strong, unique secrets")
+                    Text(onUse != nil ? "Fill a field" : "Passwords, usernames and PINs")
                         .font(.caption).foregroundStyle(p.muted)
                 }
                 .frame(maxWidth: .infinity)
@@ -648,25 +721,31 @@ struct GeneratorView: View {
 
             ScrollView {
                 VStack(spacing: Space.lg) {
+                    if onUse == nil {
+                        Picker("Generate", selection: $storedMode) {
+                            ForEach(GeneratorMode.allCases) { m in
+                                Label(m.label, systemImage: m.symbol).tag(m.rawValue)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .controlSize(.large)
+                    }
+
                     VStack(spacing: Space.lg) {
-                        Text(password)
-                            .font(.system(.title3, design: .monospaced).weight(.semibold))
-                            .foregroundStyle(p.text)
-                            .multilineTextAlignment(.center)
-                            .textSelection(.enabled)
+                        output(p)
                             .padding(.horizontal, Space.xl)
                             .padding(.top, Space.xl)
-                            .contentTransition(.numericText())
                         VStack(spacing: Space.sm) {
-                            StrengthMeter(password: password)
-                            Text("\(Int(generator.entropy)) bits of entropy")
+                            if mode == .password { StrengthMeter(password: value) }
+                            Text(caption)
                                 .font(.caption).foregroundStyle(p.muted)
+                                .multilineTextAlignment(.center)
                         }
                         .padding(.horizontal, Space.xl)
                         HStack(spacing: Space.sm) {
                             SecondaryButton(title: "Regenerate", symbol: "arrow.clockwise", action: regenerate)
                             SecondaryButton(title: copied ? "Copied" : "Copy", symbol: copied ? "checkmark" : "doc.on.doc") {
-                                Clipboard.copy(password)
+                                Clipboard.copy(value)
                                 copied = true
                             }
                         }
@@ -676,8 +755,12 @@ struct GeneratorView: View {
 
                     if let onUse {
                         PrimaryButton(title: "Use This Password") {
-                            onUse(password)
+                            onUse(value)
                             dismiss()
+                        }
+                    } else if let onSaveAsLogin, mode != .pin {
+                        SecondaryButton(title: "Save as Login", symbol: "plus") {
+                            onSaveAsLogin(mode == .username ? ["username": value] : ["password": value])
                         }
                     }
 
@@ -687,29 +770,9 @@ struct GeneratorView: View {
                             .foregroundStyle(p.muted)
                             .padding(.leading, Space.lg)
                         FormCard {
-                            VStack(spacing: Space.md) {
-                                HStack {
-                                    Text("Length").foregroundStyle(p.text)
-                                    Spacer()
-                                    RoundAction(symbol: "minus", label: "Shorter", bordered: true) {
-                                        length = max(8, length - 1)
-                                    }
-                                    Text("\(Int(length))")
-                                        .font(.title3.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(p.accentText)
-                                        .frame(width: 36)
-                                    RoundAction(symbol: "plus", label: "Longer", bordered: true) {
-                                        length = min(64, length + 1)
-                                    }
-                                }
-                                Slider(value: $length, in: 8...64, step: 1).tint(p.accent)
-                                Toggle("Uppercase", isOn: $uppercase).tint(p.accent)
-                                Toggle("Numbers", isOn: $digits).tint(p.accent)
-                                Toggle("Symbols", isOn: $symbols).tint(p.accent)
-                                Toggle("Avoid look-alikes (0 O 1 l I)", isOn: $avoidAmbiguous).tint(p.accent)
-                            }
-                            .padding(Space.lg)
-                            .foregroundStyle(p.text)
+                            VStack(spacing: Space.md) { options(p) }
+                                .padding(Space.lg)
+                                .foregroundStyle(p.text)
                         }
                     }
                 }
@@ -721,11 +784,134 @@ struct GeneratorView: View {
         }
         .background { if !embedded || onUse != nil { Backdrop() } }
         .onAppear(perform: regenerate)
-        .onChange(of: generator) { regenerate() }
+        .onChange(of: config) { regenerate() }
+        .onChange(of: storedMode) { regenerate() }
+        .sensoryFeedback(.selection, trigger: storedMode)
+    }
+
+    @ViewBuilder
+    private func output(_ p: PassColors.Palette) -> some View {
+        switch mode {
+        case .pin:
+            let digits = Array(value)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 24, maximum: 52), spacing: Space.sm),
+                                     count: max(1, min(digits.count, 8))), spacing: Space.sm) {
+                ForEach(digits.indices, id: \.self) { i in
+                    Text(String(digits[i]))
+                        .font(.system(.title, design: .monospaced).weight(.semibold))
+                        .foregroundStyle(p.text)
+                        .contentTransition(.numericText())
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 60)
+                        .background(RoundedRectangle(cornerRadius: Radius.small, style: .continuous).fill(p.raised))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.small, style: .continuous).strokeBorder(p.outline))
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(digits.map(String.init).joined(separator: " "))
+        case .username:
+            Text(value)
+                .font(.system(.title2, design: .rounded).weight(.semibold))
+                .foregroundStyle(p.text)
+                .multilineTextAlignment(.center)
+                .textSelection(.enabled)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.opacity)
+        case .password:
+            Text(value)
+                .font(.system(.title3, design: .monospaced).weight(.semibold))
+                .foregroundStyle(p.text)
+                .multilineTextAlignment(.center)
+                .textSelection(.enabled)
+                .contentTransition(.numericText())
+        }
+    }
+
+    private var caption: String {
+        switch mode {
+        case .password: "\(Int(generator.entropy)) bits of entropy"
+        case .username: "\(value.count) characters · easy to say, hard to link to you"
+        case .pin: "\(value.count) digits · skips easy guesses like 1234 or 0000"
+        }
+    }
+
+    @ViewBuilder
+    private func options(_ p: PassColors.Palette) -> some View {
+        switch mode {
+        case .password:
+            stepper("Length", value: Binding(get: { Int(length) }, set: { length = Double($0) }), range: 8...64, p)
+            Slider(value: $length, in: 8...64, step: 1).tint(p.accent)
+            Toggle("Uppercase", isOn: $uppercase).tint(p.accent)
+            Toggle("Numbers", isOn: $digits).tint(p.accent)
+            Toggle("Symbols", isOn: $symbols).tint(p.accent)
+            Toggle("Avoid look-alikes (0 O 1 l I)", isOn: $avoidAmbiguous).tint(p.accent)
+        case .username:
+            LabeledContent("Words") {
+                Picker("Words", selection: $words) {
+                    Text("Two").tag(2)
+                    Text("Three").tag(3)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 180)
+            }
+            LabeledContent("Separator") {
+                Picker("Separator", selection: $separator) {
+                    ForEach(UsernameGenerator.Separator.allCases, id: \.self) { s in
+                        Text(s.label).tag(s.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 220)
+            }
+            Toggle("Capitalize", isOn: $capitalize).tint(p.accent)
+            Toggle("Add numbers", isOn: $usernameDigits).tint(p.accent)
+        case .pin:
+            LabeledContent("Digits") {
+                Picker("Digits", selection: Binding(
+                    get: { pinLength == 4 || pinLength == 6 ? pinLength : 0 },
+                    set: { pinLength = $0 != 0 ? $0 : (pinLength == 4 || pinLength == 6 ? 8 : pinLength) }
+                )) {
+                    Text("4").tag(4)
+                    Text("6").tag(6)
+                    Text("Custom").tag(0)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 220)
+            }
+            if pinLength != 4 && pinLength != 6 {
+                stepper("Custom length", value: $pinLength, range: PinGenerator.lengths, p)
+                Slider(value: Binding(get: { Double(pinLength) }, set: { pinLength = Int($0) }),
+                       in: Double(PinGenerator.lengths.lowerBound)...Double(PinGenerator.lengths.upperBound), step: 1)
+                    .tint(p.accent)
+            }
+        }
+    }
+
+    private func stepper(_ title: String, value: Binding<Int>, range: ClosedRange<Int>, _ p: PassColors.Palette) -> some View {
+        HStack {
+            Text(title).foregroundStyle(p.text)
+            Spacer()
+            RoundAction(symbol: "minus", label: "Fewer", bordered: true) {
+                value.wrappedValue = max(range.lowerBound, value.wrappedValue - 1)
+            }
+            Text("\(value.wrappedValue)")
+                .font(.title3.weight(.semibold).monospacedDigit())
+                .foregroundStyle(p.accentText)
+                .frame(width: 36)
+            RoundAction(symbol: "plus", label: "More", bordered: true) {
+                value.wrappedValue = min(range.upperBound, value.wrappedValue + 1)
+            }
+        }
     }
 
     private func regenerate() {
-        withAnimation(.snappy) { password = generator.generate() }
+        withAnimation(.snappy) {
+            value = switch mode {
+            case .password: generator.generate()
+            case .username: usernameGenerator.generate()
+            case .pin: PinGenerator.generate(length: pinLength)
+            }
+        }
         copied = false
     }
 }

@@ -22,6 +22,7 @@ struct HomeView: View {
         let item: Item?
         let kind: ItemType
         var codeLink: String?
+        var prefill: [String: String] = [:]
     }
 
     var body: some View {
@@ -67,7 +68,8 @@ struct HomeView: View {
             }
         }
         .sheet(item: $editing) { req in
-            ItemEditView(item: req.item, kind: req.kind, defaultVault: store.selectedVaultID, codeLink: req.codeLink) { saved in
+            ItemEditView(item: req.item, kind: req.kind, defaultVault: store.selectedVaultID, codeLink: req.codeLink,
+                         prefill: req.prefill) { saved in
                 selectedId = saved.id
                 tab = .vault
             }
@@ -111,7 +113,9 @@ struct HomeView: View {
                 editing = EditRequest(item: nil, kind: .oneTimeCode)
             }
         case .generator:
-            GeneratorView(embedded: true)
+            GeneratorView(embedded: true, onSaveAsLogin: { prefill in
+                editing = EditRequest(item: nil, kind: .login, prefill: prefill)
+            })
         case .settings:
             SettingsView(embedded: true)
         case .vault:
