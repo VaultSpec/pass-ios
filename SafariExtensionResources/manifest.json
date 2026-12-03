@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "VaultSpec Pass",
+  "short_name": "Pass",
+  "version": "1.0.0",
+  "description": "Fill passwords and one-time codes from your end-to-end encrypted VaultSpec Pass vault.",
+  "homepage_url": "https://pass.vaultspec.me",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "VaultSpec Pass",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
+  },
+  "permissions": [
+    "activeTab",
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://pass-api.vaultspec.in/*",
+    "https://api.vaultspec.in/*",
+    "<all_urls>"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "menu.html",
+        "prompt.html"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://pass-api.vaultspec.in https://api.vaultspec.in https://*.t3.storageapi.dev; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  },
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "persistent": false
+  }
+}
