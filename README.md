@@ -26,12 +26,13 @@ To build on your own Mac or device, set your own development team and bundle ide
 
 ### Safari extension
 
-The Safari extension is the VaultSpec Pass browser extension from pass-FE's `extension` folder, the same code as
-the Chrome and Firefox builds. Its built files are kept in `SafariExtensionResources/`, so the apps build without
-pass-FE. To update them after changing the extension:
+The Safari extension is the VaultSpec Pass browser extension from
+[pass-extension](https://github.com/VaultSpec/pass-extension), the same code as the Chrome and Firefox builds. Its
+built files are kept in `SafariExtensionResources/`, so the apps build without it. To update them after changing the
+extension:
 
 ```bash
-scripts/sync-safari-extension.sh path/to/pass-FE/extension
+scripts/sync-safari-extension.sh path/to/pass-extension
 ```
 
 Then build the Mac or iOS app, and turn the extension on in Safari ▸ Settings ▸ Extensions (on iPhone and iPad:

@@ -598,7 +598,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# The web extension, built from the pass-FE repo's extension folder by scripts/sync-safari-extension.sh\nset -e\nsrc=\"$SRCROOT/SafariExtensionResources\"\n[ -f \"$src/manifest.json\" ] || { echo \"error: $src has no manifest.json. Run scripts/sync-safari-extension.sh\"; exit 1; }\nditto \"$src\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
+			shellScript = "# The web extension, built from the pass-extension repository by scripts/sync-safari-extension.sh\nset -e\nsrc=\"$SRCROOT/SafariExtensionResources\"\n[ -f \"$src/manifest.json\" ] || { echo \"error: $src has no manifest.json. Run scripts/sync-safari-extension.sh\"; exit 1; }\nditto \"$src\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
 		};
 		B20000000000000000000273 /* Copy Extension Files */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -617,7 +617,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# The web extension, built from the pass-FE repo's extension folder by scripts/sync-safari-extension.sh\nset -e\nsrc=\"$SRCROOT/SafariExtensionResources\"\n[ -f \"$src/manifest.json\" ] || { echo \"error: $src has no manifest.json. Run scripts/sync-safari-extension.sh\"; exit 1; }\nditto \"$src\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
+			shellScript = "# The web extension, built from the pass-extension repository by scripts/sync-safari-extension.sh\nset -e\nsrc=\"$SRCROOT/SafariExtensionResources\"\n[ -f \"$src/manifest.json\" ] || { echo \"error: $src has no manifest.json. Run scripts/sync-safari-extension.sh\"; exit 1; }\nditto \"$src\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
