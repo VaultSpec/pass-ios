@@ -23,6 +23,11 @@ public struct VSPCommand: Sendable {
 
     /// Runs one command line (without the program name) and returns the exit code.
     public func main(_ args: [String]) async -> Int32 {
+        // Started by a browser for the extension (BrowserLink): no command line of ours.
+        if NativeMessaging.isInvocation(args) {
+            guard let transport = backend as? BrowserTransport else { return ExitCode.unavailable }
+            return await NativeHost(transport: transport, caller: args, write: console.rawOut).run(readingFrom: STDIN_FILENO)
+        }
         do {
             return try await dispatch(args)
         } catch let error as VSPError {

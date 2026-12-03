@@ -18,6 +18,13 @@ terminal, and an agent not on the list in `ControlShell.swift` counts as you.
 `run_with_secrets` stops a command, and what it started, after `timeout` seconds (300 by default, 3600 at most).
 Masking its output prevents accidents; it isn't a boundary.
 
+## Browser extensions
+Settings ▸ Browser Extensions lets the VaultSpec Pass extension be unlocked by the app, and locks it when Pass locks
+(protocol: `spec/browser-desktop.md`). Turning it on writes `me.vaultspec.pass.json` host manifests for the installed
+Chrome-family browsers and Firefox, pointing at the bundled `vsp`, which then runs as the native-messaging host; turning
+it off removes them. Safari's extension handler talks to a socket in the App Group container instead. Each browser is
+paired once (the app and the extension show the same code), and each unlock asks for Touch ID or the Mac password.
+
 ## Security Check
 Weak and reused passwords and expiring credentials are found on the Mac. The breach check runs only when you ask, and
 sends the first 5 characters of each password's SHA-1 hash to Have I Been Pwned.

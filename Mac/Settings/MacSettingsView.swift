@@ -5,13 +5,14 @@ import PassCore
 /// VaultSpec Pass ▸ Settings… (⌘,): a sidebar of panes, laid out like the main window.
 struct MacSettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
-        case general, security, developer, account
+        case general, security, browsers, developer, account
         var id: Self { self }
 
         var title: String {
             switch self {
             case .general: "General"
             case .security: "Security"
+            case .browsers: "Browser Extensions"
             case .developer: "Developer"
             case .account: "Account"
             }
@@ -21,6 +22,7 @@ struct MacSettingsView: View {
             switch self {
             case .general: "gearshape.fill"
             case .security: "lock.fill"
+            case .browsers: "puzzlepiece.extension.fill"
             case .developer: "chevron.left.forwardslash.chevron.right"
             case .account: "person.fill"
             }
@@ -30,6 +32,7 @@ struct MacSettingsView: View {
             switch self {
             case .general: Color(hex: 0x8E8E93)
             case .security: Ember
+            case .browsers: Color(hex: 0x30B0C7)
             case .developer: Magenta
             case .account: Color(hex: 0x0A84FF)
             }
@@ -63,6 +66,7 @@ struct MacSettingsView: View {
                 switch pane {
                 case .general: GeneralPane()
                 case .security: SecurityPane()
+                case .browsers: BrowserExtensionsPane()
                 case .developer: DeveloperPane()
                 case .account: AccountPane()
                 }

@@ -360,6 +360,13 @@ public final class PassStore {
         await syncAndPrepare()
     }
 
+    /// The account key, sealed to a paired browser extension's X-Wing key (BrowserLink): the only way the key
+    /// leaves the store. The caller checks pairing and gets the user's approval first.
+    public func sealAccountKeyForBrowser(publicKey: Data, email: String, nonce: String) throws -> (ciphertext: Data, sealed: VSP.Envelope) {
+        guard phase == .unlocked, let accountKey else { throw Failure.message("VaultSpec Pass is locked.") }
+        return try BrowserLink.seal(accountKey: accountKey, to: publicKey, email: email, nonce: nonce)
+    }
+
     public func lock() {
         guard phase == .unlocked, !isDemo else { return }
         accountKey = nil

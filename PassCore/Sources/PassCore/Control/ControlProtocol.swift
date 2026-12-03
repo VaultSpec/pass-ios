@@ -42,7 +42,43 @@ public nonisolated enum Control {
         case agentSet = "agent_set", agentGenerate = "agent_generate", agentCreate = "agent_create"
         case agentDeleteKey = "agent_delete_key"
 
+        // For the browser extension (`vsp` as its native-messaging host, or the Safari extension), as in
+        // BrowserLink. A connection that uses one of these may use nothing else, and no other connection may.
+        case browserHello = "browser_hello", browserPair = "browser_pair", browserUnlock = "browser_unlock"
+        case browserStatus = "browser_status", browserWatch = "browser_watch", browserUnpair = "browser_unpair"
+
         public var isAgent: Bool { rawValue.hasPrefix("agent_") }
+        public var isBrowser: Bool { rawValue.hasPrefix("browser_") }
+    }
+
+    /// Which kind of client a connection has become, decided by its first request and fixed from then on:
+    /// agents (after agentHello) and browsers may only make their own requests, and nobody else may make them.
+    public struct Connections: Sendable {
+        public enum Kind: Sendable, Equatable { case terminal, agent, browser }
+        private var kinds: [UUID: Kind] = [:]
+
+        public init() {}
+
+        public func kind(of connection: UUID) -> Kind? { kinds[connection] }
+
+        /// Records what `connection` is and throws if `method` isn't allowed on it.
+        public mutating func admit(_ method: Method, on connection: UUID) throws {
+            let wanted: Kind = method.isBrowser ? .browser : method.isAgent ? .agent : .terminal
+            switch kinds[connection] {
+            case nil:
+                // Only agentHello makes a connection an agent's; its other requests need that first.
+                guard wanted != .agent || method == .agentHello else { throw Failure(.notAllowed, "That isn't allowed on this connection.") }
+                kinds[connection] = wanted
+            case .agent where method == .agentHello:
+                break
+            case let kind?:
+                guard kind == wanted else {
+                    throw Failure(.notAllowed, method == .agentHello ? "Too late to be an agent." : "That isn't allowed on this connection.")
+                }
+            }
+        }
+
+        public mutating func remove(_ connection: UUID) { kinds[connection] = nil }
     }
 
     public struct Request: Codable, Sendable {
@@ -77,15 +113,16 @@ public nonisolated enum Control {
         public var command: String?
         public var cwd: String?
         public var agent: AgentParams?
+        public var browser: BrowserLink.Params?
 
         public init(vault: String? = nil, item: String? = nil, type: String? = nil, query: String? = nil,
                     refs: [String]? = nil, variables: [Variable]? = nil, title: String? = nil, project: String? = nil,
                     stage: String? = nil, fields: [String: String]? = nil, urls: [String]? = nil,
-                    command: String? = nil, cwd: String? = nil, agent: AgentParams? = nil) {
+                    command: String? = nil, cwd: String? = nil, agent: AgentParams? = nil, browser: BrowserLink.Params? = nil) {
             self.vault = vault; self.item = item; self.type = type; self.query = query; self.refs = refs
             self.variables = variables; self.title = title; self.project = project; self.stage = stage
             self.fields = fields; self.urls = urls
-            self.command = command; self.cwd = cwd; self.agent = agent
+            self.command = command; self.cwd = cwd; self.agent = agent; self.browser = browser
         }
     }
 
@@ -117,10 +154,11 @@ public nonisolated enum Control {
         public var deleted: ItemRow?
         public var agentItems: [AgentItem]?
         public var variables: [Variable]?
+        public var browser: BrowserLink.Result?
         public init(status: Status? = nil, vaults: [VaultRow]? = nil, items: [ItemRow]? = nil, item: ItemDetail? = nil,
                     resolved: [Resolved]? = nil, totp: TOTP? = nil, sshKeys: [SSHKeyRow]? = nil, deleted: ItemRow? = nil,
-                    agentItems: [AgentItem]? = nil, variables: [Variable]? = nil) {
-            self.agentItems = agentItems; self.variables = variables
+                    agentItems: [AgentItem]? = nil, variables: [Variable]? = nil, browser: BrowserLink.Result? = nil) {
+            self.agentItems = agentItems; self.variables = variables; self.browser = browser
             self.status = status; self.vaults = vaults; self.items = items; self.item = item
             self.resolved = resolved; self.totp = totp; self.sshKeys = sshKeys; self.deleted = deleted
         }
@@ -211,6 +249,9 @@ public nonisolated enum Control {
         public enum Code: String, Codable, Sendable {
             case denied, locked, signedOut = "signed_out", notFound = "not_found", ambiguous, invalid, readOnly = "read_only"
             case notAllowed = "not_allowed", failed
+            // The browser extension's (BrowserLink).
+            case declined, disabled, notPaired = "not_paired", notSignedIn = "not_signed_in", otherAccount = "other_account"
+            case unavailable
         }
         public var code: Code
         public var message: String

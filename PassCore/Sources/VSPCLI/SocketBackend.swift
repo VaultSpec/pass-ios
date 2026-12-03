@@ -5,7 +5,7 @@ import PassCore
 
 /// The real backend: the control socket of the running Mac app. If Pass isn't running, it's opened in the
 /// background (as at login) and vsp waits for it.
-public final class SocketBackend: VSPBackend, @unchecked Sendable {
+public final class SocketBackend: VSPBackend, BrowserTransport, @unchecked Sendable {
     let path: String
     let bundleID: String
     private let lock = NSLock()
@@ -25,17 +25,28 @@ public final class SocketBackend: VSPBackend, @unchecked Sendable {
     }
 
     private func callBlocking(_ method: Control.Method, _ params: Control.Params, path: String, bundleID: String) throws -> Control.Result {
+        let id = lock.withLock { defer { nextID += 1 }; return nextID }
+        let response = try sendBlocking(Control.Request(id: id, method: method, params: params))
+        if let error = response.error { throw VSPError.from(error) }
+        guard let result = response.result else { throw VSPError.failed("VaultSpec Pass sent an empty answer.") }
+        return result
+    }
+
+    /// One request as it is, and the app's response, errors included.
+    public func send(_ request: Control.Request) async throws -> Control.Response {
+        try await Task.detached { [self] in try self.sendBlocking(request) }.value
+    }
+
+    /// Another connection to the app, for requests that wait (browser_watch).
+    public func newConnection() -> BrowserTransport { SocketBackend(path: path, bundleID: bundleID) }
+
+    private func sendBlocking(_ request: Control.Request) throws -> Control.Response {
         try lock.withLock {
             if fd < 0 { fd = try Self.connectOrLaunch(path: path, bundleID: bundleID) }
-            let id = nextID
-            nextID += 1
-            let data = try Control.encode(Control.Request(id: id, method: method, params: params))
+            let data = try Control.encode(request)
             guard Self.write(fd, data) else { throw Self.lost() }
             guard let line = Self.readLine(fd) else { throw Self.lost() }
-            let response = try Control.decode(Control.Response.self, from: line)
-            if let error = response.error { throw VSPError.from(error) }
-            guard let result = response.result else { throw VSPError.failed("VaultSpec Pass sent an empty answer.") }
-            return result
+            return try Control.decode(Control.Response.self, from: line)
         }
     }
 

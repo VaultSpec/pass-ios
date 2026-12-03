@@ -29,12 +29,12 @@ final class ControlService {
 
     /// What `vsp mcp` may see and do.
     let agents = AgentAccess()
+    /// The browser extension, through vsp as its native-messaging host.
+    let browser = BrowserService()
 
     @ObservationIgnored private weak var store: PassStore?
-    /// Connections that said agentHello. They can only make agent requests, and only they can.
-    @ObservationIgnored private var agentConnections: Set<UUID> = []
-    /// Connections that have made any other request: too late to become an agent's.
-    @ObservationIgnored private var terminalConnections: Set<UUID> = []
+    /// What each connection is (a terminal's, an agent's or a browser's), which decides what it may ask.
+    @ObservationIgnored private var connections = Control.Connections()
     @ObservationIgnored private var server: ControlServer?
     /// Approved connections of coding agents and other programs a terminal's approval doesn't cover.
     @ObservationIgnored private var approvedConnections: Set<UUID> = []
@@ -50,7 +50,8 @@ final class ControlService {
         }
         set {
             withMutation(keyPath: \.enabled) { Shared.defaults.set(newValue, forKey: Self.enabledKey) }
-            newValue ? start() : stop()
+            if !newValue { endAllSessions(); lockCount += 1 }
+            updateServer()
         }
     }
 
@@ -58,8 +59,15 @@ final class ControlService {
         guard self.store == nil else { return }
         self.store = store
         agents.attach(store)
+        browser.attach(store)
+        browser.enabledChanged = { [weak self] in self?.updateServer() }
         watchLock()
-        if enabled { start() }
+        updateServer()
+    }
+
+    /// The socket runs for vsp, or for browser extensions, whichever is on.
+    private func updateServer() {
+        enabled || browser.enabled ? start() : stop()
     }
 
     /// Locking ends every terminal's approval.
@@ -106,8 +114,7 @@ final class ControlService {
     }
 
     private func closed(_ connection: UUID) {
-        agentConnections.remove(connection)
-        terminalConnections.remove(connection)
+        connections.remove(connection)
         approvedConnections.remove(connection)
         agents.disconnect(connection)
     }
@@ -136,17 +143,14 @@ final class ControlService {
     private func answer(_ request: Control.Request, _ peer: ControlPeer) async throws -> Control.Result {
         guard let store else { throw Control.Failure(.failed, "VaultSpec Pass isn't ready.") }
         let params = request.params
+        try connections.admit(request.method, on: peer.connection)
+        if request.method.isBrowser { return try await browser.answer(request) }
+        guard enabled else { throw Control.Failure(.notAllowed, "vsp is turned off in VaultSpec Pass ▸ Settings ▸ Developer.") }
         if request.method == .agentHello {
-            guard !terminalConnections.contains(peer.connection) else { throw Control.Failure(.notAllowed, "Too late to be an agent.") }
-            agentConnections.insert(peer.connection)
             agents.connect(peer)
             return Control.Result()
         }
-        guard request.method.isAgent == agentConnections.contains(peer.connection) else {
-            throw Control.Failure(.notAllowed, "That isn't allowed on this connection.")
-        }
         if request.method.isAgent { return try await agents.answer(request, peer) }
-        terminalConnections.insert(peer.connection)
         switch request.method {
         case .status:
             return Control.Result(status: status(peer))
@@ -312,11 +316,15 @@ final class ControlService {
         }
 
         static func signedByTeam(auditToken: Data, teamID: String) -> Bool {
+            signed(auditToken: auditToken, requirement: "anchor apple generic and certificate leaf[subject.OU] = \"\(teamID)\"")
+        }
+
+        /// Whether the process meets a code requirement, as it is now.
+        static func signed(auditToken: Data, requirement text: String) -> Bool {
             var code: SecCode?
             let attributes = [kSecGuestAttributeAudit: auditToken] as CFDictionary
             guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code else { return false }
             var requirement: SecRequirement?
-            let text = "anchor apple generic and certificate leaf[subject.OU] = \"\(teamID)\""
             guard SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess, let requirement else { return false }
             return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
         }
