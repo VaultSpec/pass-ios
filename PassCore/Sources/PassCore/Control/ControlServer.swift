@@ -129,7 +129,24 @@ public nonisolated struct ControlPeer: Sendable, Hashable {
 public nonisolated final class ControlServer: @unchecked Sendable {
     public typealias Handler = @Sendable (Control.Request, ControlPeer) async -> Control.Response
 
+    /// How lines are read and written: vsp's control JSON, or the browser extension's (BrowserLink), for the
+    /// Safari extension's socket.
+    public struct Codec: Sendable {
+        /// A request, or the answer to a line that isn't one.
+        public let decode: @Sendable (Data) -> BrowserLink.Incoming
+        public let encode: @Sendable (Control.Response) -> Data?
+
+        public static let control = Codec(decode: { line in
+            (try? Control.decode(Control.Request.self, from: line)).map { .request($0) }
+                ?? .invalid(Control.Response(id: 0, error: .init(.invalid, "That request couldn't be read.")))
+        }, encode: { try? Control.encode($0) })
+
+        public static let browser = Codec(decode: { BrowserLink.incoming($0) },
+                                          encode: { BrowserLink.outgoing($0) + Data([0x0A]) })
+    }
+
     public let path: String
+    private let codec: Codec
     private let accept: @Sendable (ControlPeer) -> Bool
     private let handle: Handler
     private let closed: @Sendable (ControlPeer) -> Void
@@ -137,8 +154,9 @@ public nonisolated final class ControlServer: @unchecked Sendable {
     private var listener: Int32 = -1
     private var clients: Set<Int32> = []
 
-    public init(path: String = Control.socketPath, accept: @escaping @Sendable (ControlPeer) -> Bool,
+    public init(path: String = Control.socketPath, codec: Codec = .control, accept: @escaping @Sendable (ControlPeer) -> Bool,
                 closed: @escaping @Sendable (ControlPeer) -> Void = { _ in }, handle: @escaping Handler) {
+        self.codec = codec
         self.closed = closed
         self.path = path
         self.accept = accept
@@ -176,7 +194,7 @@ public nonisolated final class ControlServer: @unchecked Sendable {
             // The connection is the process's own, the process is allowed, and it was still itself after we looked.
             guard peer.opened(client), accept(peer), peer.opened(client) else {
                 let refusal = Control.Response(id: 0, error: .init(.notAllowed, "Only the vsp that comes with VaultSpec Pass can use it."))
-                if let data = try? Control.encode(refusal) { _ = SSHAgentServer.write(client, data) }
+                if let data = codec.encode(refusal) { _ = SSHAgentServer.write(client, data) }
                 close(client)
                 continue
             }
@@ -200,13 +218,14 @@ public nonisolated final class ControlServer: @unchecked Sendable {
                 let line = buffer[buffer.startIndex..<newline]
                 buffer = Data(buffer[buffer.index(after: newline)...])
                 let response: Control.Response
-                if let request = try? Control.decode(Control.Request.self, from: Data(line)) {
+                switch codec.decode(Data(line)) {
+                case .request(let request):
                     let handle = handle
                     response = SSHAgentServer.await { await handle(request, peer) }
-                } else {
-                    response = Control.Response(id: 0, error: .init(.invalid, "That request couldn't be read."))
+                case .invalid(let refusal):
+                    response = refusal
                 }
-                guard let data = try? Control.encode(response), SSHAgentServer.write(fd, data) else { return }
+                guard let data = codec.encode(response), SSHAgentServer.write(fd, data) else { return }
             }
             guard buffer.count < 1 << 20, let chunk = Self.readSome(fd) else { return }
             buffer.append(chunk)

@@ -4,5 +4,10 @@
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
+	<!-- To reach the app's socket for unlocking the extension (BrowserLink). -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(TeamIdentifierPrefix)com.vaultspec.pass</string>
+	</array>
 </dict>
 </plist>
