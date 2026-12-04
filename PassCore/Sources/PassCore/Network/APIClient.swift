@@ -237,7 +237,13 @@ public actor APIClient {
     }
 
     public func cloudVerify(email: String, password: String, code: String) async throws -> CloudTokens {
-        try await cloud("POST", "/v1/auth/login/verify", body: ["email": email, "password": password, "code": code])
+        #if os(macOS)
+        let device = "mac"
+        #else
+        let device = "ios"
+        #endif
+        // The device goes in the "new sign-in" email Cloud sends
+        return try await cloud("POST", "/v1/auth/login/verify", body: ["email": email, "password": password, "code": code, "device": device])
     }
 
     public func cloudRefresh(_ refreshToken: String) async throws -> CloudTokens {
