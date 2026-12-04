@@ -13,8 +13,6 @@ struct SettingsView: View {
     @State private var showingExtraSecurity = false
     @State private var showingDelete = false
     @State private var showingVaults = false
-    @State private var showingTwoFactor = false
-    @State private var twoFactor: APIClient.TwoFactorState?
     @State private var autoFillOn: Bool?
     @State private var confirmingSignOut = false
     @State private var error: String?
@@ -101,9 +99,6 @@ struct SettingsView: View {
                         Divider().overlay(p.outline)
                         settingsAction("Account Password", symbol: "key") { showingPassword = true }
                         Divider().overlay(p.outline)
-                        settingsAction("Two-Step Sign-In", symbol: "checkmark.shield",
-                                       detail: twoFactor.map { $0.totp ? "On" : "Off" }) { showingTwoFactor = true }
-                        Divider().overlay(p.outline)
                         settingsAction("Extra Security", symbol: "lock.shield",
                                        detail: store.usesSecondPassword ? "On" : "Off") { showingExtraSecurity = true }
                         Divider().overlay(p.outline)
@@ -188,8 +183,6 @@ struct SettingsView: View {
         .sheet(isPresented: $showingPassword) { ChangePasswordView() }
         .sheet(isPresented: $showingExtraSecurity) { ExtraSecurityView() }
         .sheet(isPresented: $showingVaults) { VaultsView() }
-        .sheet(isPresented: $showingTwoFactor) { TwoFactorView(state: $twoFactor) }
-        .task { twoFactor = try? await store.twoFactor() }
         .task { await refreshAutoFillState() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task { await refreshAutoFillState() }

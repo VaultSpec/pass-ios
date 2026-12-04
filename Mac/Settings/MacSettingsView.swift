@@ -203,6 +203,7 @@ private struct AccountPane: View {
     @Environment(PassStore.self) private var store
     @State private var confirmingSignOut = false
     @State private var sheet: AccountSheet?
+    @State private var twoFactor: APIClient.TwoFactorState?
 
     var body: some View {
         Form {
@@ -219,6 +220,14 @@ private struct AccountPane: View {
             Section("Security") {
                 LabeledContent("Account password") {
                     Button("Change…") { sheet = .changePassword }
+                }
+                LabeledContent("Two-step sign-in") {
+                    HStack {
+                        if let twoFactor {
+                            Text(twoFactor.totp ? "Authenticator app" : "Email codes").foregroundStyle(.secondary)
+                        }
+                        Button(twoFactor?.totp == true ? "Manage…" : "Set Up…") { sheet = .twoFactor }
+                    }
                 }
                 LabeledContent("Second password") {
                     HStack {
@@ -245,10 +254,14 @@ private struct AccountPane: View {
                 switch which {
                 case .changePassword: ChangePasswordSheet()
                 case .extraSecurity: ExtraSecuritySheet()
+                case .twoFactor: TwoFactorSheet(state: $twoFactor)
                 case .deleteData: DeleteDataSheet()
                 }
             }
             .environment(store)
+        }
+        .task(id: store.phase) {
+            if store.phase == .unlocked, twoFactor == nil { twoFactor = try? await store.twoFactor() }
         }
         .confirmationDialog("Sign out of VaultSpec Pass?", isPresented: $confirmingSignOut) {
             Button("Sign Out", role: .destructive) { Task { await store.signOut() } }

@@ -3,7 +3,7 @@ import PassCore
 
 /// The account password sheets opened from Settings ▸ Account.
 enum AccountSheet: String, Identifiable {
-    case changePassword, extraSecurity, deleteData
+    case changePassword, extraSecurity, twoFactor, deleteData
     var id: String { rawValue }
 }
 
