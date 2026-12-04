@@ -256,6 +256,55 @@ public actor APIClient {
         try await cloud("POST", "/v1/account/password", body: ["currentPassword": current, "newPassword": new], token: accessToken)
     }
 
+    // MARK: Two-step sign-in on the VaultSpec account
+
+    /// With `totp` on, sign-in asks for an authenticator code instead of an emailed one.
+    public nonisolated struct TwoFactorState: Decodable, Sendable, Equatable {
+        public let totp: Bool
+        public let enabledAt: String?
+        public let recoveryCodesLeft: Int
+        /// Phones with VaultSpec Authenticator that approve sign-ins with a tap.
+        public let approvers: Int?
+        /// Only after turning it on or asking for new ones; shown once.
+        public let recoveryCodes: [String]?
+    }
+
+    /// A new authenticator secret, before it's turned on. `uri` is the otpauth:// link in the QR.
+    public nonisolated struct TotpSetup: Decodable, Sendable, Equatable {
+        public let secret: String
+        public let uri: String
+        public let method: String?
+    }
+
+    public func cloudTwoFactor(accessToken: String) async throws -> TwoFactorState {
+        try await send("GET", "/v1/account/2fa", json: nil, token: accessToken, base: cloudURL)
+    }
+
+    /// `method` "vaultspec" puts a claim in the QR so VaultSpec Authenticator (signed in as the same account) can approve sign-ins.
+    public func cloudTotpSetup(accessToken: String, password: String, method: String) async throws -> TotpSetup {
+        try await cloud("POST", "/v1/account/2fa/totp/setup", body: ["password": password, "method": method], token: accessToken)
+    }
+
+    /// Whether VaultSpec Authenticator has scanned the setup QR.
+    public func cloudTotpSetupClaimed(accessToken: String) async throws -> Bool {
+        struct Reply: Decodable { let claimed: Bool }
+        let reply: Reply = try await send("GET", "/v1/account/2fa/totp/setup", json: nil, token: accessToken, base: cloudURL)
+        return reply.claimed
+    }
+
+    /// Without a code, works once VaultSpec Authenticator has scanned the QR.
+    public func cloudTotpEnable(accessToken: String, code: String?) async throws -> TwoFactorState {
+        try await cloud("POST", "/v1/account/2fa/totp/enable", body: code.map { ["code": $0] } ?? [:], token: accessToken)
+    }
+
+    public func cloudTotpDisable(accessToken: String, password: String, code: String) async throws -> TwoFactorState {
+        try await cloud("POST", "/v1/account/2fa/totp/disable", body: ["password": password, "code": code], token: accessToken)
+    }
+
+    public func cloudNewRecoveryCodes(accessToken: String, password: String, code: String) async throws -> TwoFactorState {
+        try await cloud("POST", "/v1/account/2fa/recovery-codes", body: ["password": password, "code": code], token: accessToken)
+    }
+
     private func cloud<T: Decodable>(_ method: String, _ path: String, body: some Encodable, token: String? = nil) async throws -> T {
         try await send(method, path, json: try json(body), token: token, base: cloudURL)
     }

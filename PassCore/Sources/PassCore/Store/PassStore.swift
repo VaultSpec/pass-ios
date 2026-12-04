@@ -395,6 +395,7 @@ public final class PassStore {
         vaults = []
         items = []
         email = ""
+        twoFactorToken = nil
         phase = .welcome
     }
 
@@ -714,6 +715,46 @@ public final class PassStore {
         let tokens = try await api.cloudChangePassword(accessToken: try await freshCloudAccess(), current: current, new: new)
         try? Keychain.save(Data(tokens.refreshToken.utf8), as: .cloudRefreshToken)
         if let currentMaster { try await reseal(currentMaster: currentMaster, password: new, mode: "account") }
+    }
+
+    // MARK: Two-step sign-in (VaultSpec account)
+
+    /// A Cloud access token shared by the two-step sign-in calls for a few minutes (refresh tokens work once).
+    @ObservationIgnored private var twoFactorToken: (value: Task<String, Error>, until: Date)?
+
+    private func twoFactorAccess() async throws -> String {
+        if let token = twoFactorToken, token.until > .now { return try await token.value.value }
+        let task = Task { try await freshCloudAccess() }
+        twoFactorToken = (task, .now.addingTimeInterval(600))
+        do { return try await task.value } catch { twoFactorToken = nil; throw error }
+    }
+
+    public func twoFactor() async throws -> APIClient.TwoFactorState {
+        try await api.cloudTwoFactor(accessToken: try await twoFactorAccess())
+    }
+
+    public func totpSetup(password: String, method: String) async throws -> APIClient.TotpSetup {
+        guard !password.isEmpty else { throw Failure.message("Enter your account password.") }
+        return try await api.cloudTotpSetup(accessToken: try await twoFactorAccess(), password: password, method: method)
+    }
+
+    public func totpSetupClaimed() async throws -> Bool {
+        try await api.cloudTotpSetupClaimed(accessToken: try await twoFactorAccess())
+    }
+
+    public func totpEnable(code: String? = nil) async throws -> APIClient.TwoFactorState {
+        let digits = code?.filter { !$0.isWhitespace }
+        return try await api.cloudTotpEnable(accessToken: try await twoFactorAccess(), code: digits?.isEmpty == false ? digits : nil)
+    }
+
+    public func totpDisable(password: String, code: String) async throws -> APIClient.TwoFactorState {
+        try await api.cloudTotpDisable(accessToken: try await twoFactorAccess(), password: password,
+                                       code: code.trimmingCharacters(in: .whitespaces))
+    }
+
+    public func newRecoveryCodes(password: String, code: String) async throws -> APIClient.TwoFactorState {
+        try await api.cloudNewRecoveryCodes(accessToken: try await twoFactorAccess(), password: password,
+                                            code: code.trimmingCharacters(in: .whitespaces))
     }
 
     /// Extra security: from now on a second password, not the account password, unlocks the vault.
