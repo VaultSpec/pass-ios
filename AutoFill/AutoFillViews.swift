@@ -20,11 +20,12 @@ struct AutoFillRoot: View {
                     case .oneTimeCodes: PickerView(mode: .codes)
                     case .list(_, let passkey): PickerView(mode: .logins(passkey))
                     case .credential(let request): ProgressView().task { model.fillTappedSuggestion(request) }
+                    case .text: TextPickerView()
                     case .configuration, nil: ProgressView()
                     }
                 case .welcome, .verifyEmail, .verifyAuthenticator, .approveSignIn, .recoveryKit, .unlockPassword:
                     MessageView(symbol: "person.crop.circle.badge.exclamationmark", title: "Sign in to VaultSpec Pass",
-                                text: "Open VaultSpec Pass and sign in. Then you can fill passwords, passkeys and codes from it.")
+                                text: "Open VaultSpec Pass and sign in. Then you can fill passwords, passkeys, codes, cards and IDs from it.")
                 case .locked:
                     UnlockView()
                 }
@@ -255,6 +256,173 @@ private struct PickerView: View {
     }
 }
 
+// MARK: - Card, address and ID details (AutoFill ▸ VaultSpec Pass in a text field)
+
+/// iOS lets AutoFill providers fill passwords, passkeys and codes on their own; everything else goes through the
+/// AutoFill menu of a text field, which types the one value the user picks: a card number, an address, a PAN.
+private struct TextPickerView: View {
+    @Environment(AutoFillModel.self) private var model
+    @Environment(PassStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
+    @State private var search = ""
+    @State private var chosen: Item?
+
+    /// Types whose details people type into forms, in the order shown.
+    private static let types: [ItemType] = [.card, .identity, .aadhaar, .pan, .passport, .driverLicense, .bankAccount, .membership]
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        if let chosen {
+            FieldList(item: chosen, back: { self.chosen = nil })
+        } else {
+            let items = store.items
+                .filter { Self.types.contains($0.payload.type) && (search.isEmpty || $0.payload.matches(search)) }
+                .sorted { (Self.types.firstIndex(of: $0.payload.type) ?? 99, $0.payload.displayTitle.lowercased())
+                    < (Self.types.firstIndex(of: $1.payload.type) ?? 99, $1.payload.displayTitle.lowercased()) }
+            VStack(spacing: 0) {
+                Header(title: "Fill a Detail", subtitle: "Cards, addresses and IDs")
+                HStack(spacing: Space.sm) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(p.muted)
+                    TextField("Search", text: $search).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .foregroundStyle(p.text)
+                }
+                .padding(.horizontal, Space.lg)
+                .frame(height: 46)
+                .passPill()
+                .padding(.horizontal, Space.lg)
+                .padding(.bottom, Space.md)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Space.sm) {
+                        ForEach(items) { item in
+                            Button { chosen = item } label: {
+                                HStack(spacing: 14) {
+                                    ItemIcon(payload: item.payload, size: 42)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.payload.displayTitle).font(.body.weight(.semibold)).foregroundStyle(p.text).lineLimit(1)
+                                        Text(Self.subtitle(item.payload)).font(.caption).foregroundStyle(p.muted).lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(p.muted)
+                                }
+                                .padding(12)
+                                .passCard(radius: Radius.medium)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if items.isEmpty {
+                            Text(search.isEmpty ? "Add a card, identity, Aadhaar or PAN in VaultSpec Pass to fill it here." : "Nothing matches “\(search)”.")
+                                .font(.subheadline).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity).padding(.top, Space.xxl)
+                        }
+                    }
+                    .padding(.horizontal, Space.lg)
+                    .padding(.bottom, Space.xxl)
+                    .frame(maxWidth: 640)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+
+    static func subtitle(_ p: ItemPayload) -> String {
+        let last4 = { (s: String) in String(s.filter(\.isNumber).suffix(4)) }
+        switch p.type {
+        case .card: let d = last4(p.text("number")); return d.isEmpty ? p.type.label : "•••• \(d)"
+        case .aadhaar: let d = last4(p.text("aadhaar_number")); return d.isEmpty ? "Aadhaar" : "Aadhaar •••• \(d)"
+        case .pan: return p.text("pan_number").isEmpty ? "PAN" : "PAN \(p.text("pan_number").prefix(2).uppercased())••••\(p.text("pan_number").suffix(2).uppercased())"
+        case .identity: return [p.text("email"), p.text("phone")].first { !$0.isEmpty } ?? p.type.label
+        default: return p.type.label
+        }
+    }
+}
+
+/// The values of one item; tapping one types it into the field.
+private struct FieldList: View {
+    @Environment(AutoFillModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
+    let item: Item
+    let back: () -> Void
+
+    private struct Entry: Identifiable { let id: String; let label: String; let value: String; let concealed: Bool }
+
+    /// The item's fields, plus the pieces forms ask for separately (first and last name, address lines, PIN code).
+    private var entries: [Entry] {
+        let p = item.payload
+        var out: [Entry] = []
+        let add = { (id: String, label: String, value: String, concealed: Bool) in
+            let v = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !v.isEmpty, !out.contains(where: { $0.label == label }) { out.append(Entry(id: id, label: label, value: v, concealed: concealed)) }
+        }
+        for f in p.type.fields {
+            var value = p.text(f.key)
+            if ["number", "aadhaar_number"].contains(f.key) { value = value.filter { !$0.isWhitespace } }
+            if f.key == "pan_number" { value = value.uppercased() }
+            add(f.key, f.label, value, f.kind == .concealed || f.kind == .concealedMultiline)
+            if f.key == "full_name" || f.key == "cardholder" {
+                let parts = value.split(separator: " ").map(String.init)
+                if parts.count > 1 {
+                    add("first_name", "First Name", parts[0], false)
+                    add("last_name", "Last Name", parts.dropFirst().joined(separator: " "), false)
+                }
+            }
+            if f.key == "address" {
+                let lines = value.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                if lines.count > 1 {
+                    add("address_one_line", "Address (one line)", lines.joined(separator: ", "), false)
+                    add("address_line1", "Address Line 1", lines[0], false)
+                }
+                if let pin = value.range(of: #"\b\d{6}\b"#, options: .regularExpression) { add("pin", "PIN Code", String(value[pin]), false) }
+            }
+        }
+        for f in p.customFields where f.kind != .totp { add(f.id, f.label, f.value, f.kind == .concealed || f.kind == .concealedMultiline) }
+        return out
+    }
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        VStack(spacing: 0) {
+            HStack {
+                RoundAction(symbol: "chevron.left", label: "Back", bordered: true, action: back)
+                VStack(spacing: 2) {
+                    Text(item.payload.displayTitle).font(.headline).foregroundStyle(p.text).lineLimit(1)
+                    Text("Choose what to fill").font(.caption).foregroundStyle(p.muted).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                RoundAction(symbol: "xmark", label: "Cancel", bordered: true) { model.cancel() }
+            }
+            .padding(.horizontal, Space.lg)
+            .frame(height: 64)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.sm) {
+                    ForEach(entries) { e in
+                        Button { model.insert(e.value) } label: {
+                            HStack(spacing: Space.md) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(e.label).font(.caption.weight(.semibold)).foregroundStyle(p.muted)
+                                    Text(e.concealed ? String(repeating: "•", count: min(12, max(4, e.value.count))) : e.value)
+                                        .font(.body).foregroundStyle(p.text).lineLimit(2)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "text.insert").foregroundStyle(p.accentText)
+                            }
+                            .padding(12)
+                            .passCard(radius: Radius.medium)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Fill \(e.label)")
+                    }
+                }
+                .padding(.horizontal, Space.lg)
+                .padding(.bottom, Space.xxl)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
 // MARK: - Saving a passkey
 
 private struct RegisterPasskeyView: View {
@@ -354,7 +522,7 @@ private struct ConfiguredView: View {
             LogoBadge(size: 80)
             Text("VaultSpec Pass is ready").font(.title2.weight(.bold)).foregroundStyle(p.text)
             Text(store.biometricsEnabled
-                 ? "Passwords, passkeys and one-time codes from your vault now appear when you sign in."
+                 ? "Passwords, passkeys and one-time codes from your vault now appear when you sign in. For cards, addresses, Aadhaar and PAN, tap a field, then AutoFill ▸ VaultSpec Pass."
                  : "To fill from your vault, open VaultSpec Pass and turn on Unlock with \(store.biometryName ?? "Face ID") in Settings.")
                 .font(.subheadline).foregroundStyle(p.muted).multilineTextAlignment(.center)
                 .frame(maxWidth: 360)

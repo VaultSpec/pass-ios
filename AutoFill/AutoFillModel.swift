@@ -13,6 +13,8 @@ final class AutoFillModel {
         case credential(any ASCredentialRequest)
         case register(ASPasskeyCredentialRequest)
         case oneTimeCodes(services: [ASCredentialServiceIdentifier])
+        /// AutoFill ▸ VaultSpec Pass in a text field: a card, address or ID detail to type in.
+        case text
         /// The user just turned VaultSpec Pass on in Settings.
         case configuration
     }
@@ -46,6 +48,13 @@ final class AutoFillModel {
 
     func fill(_ item: Item) {
         context.completeRequest(withSelectedCredential: ASPasswordCredential(user: item.payload.username, password: item.payload.password))
+    }
+
+    /// Types one value into the field (iOS only: macOS has no text-to-insert AutoFill).
+    func insert(_ text: String) {
+        #if os(iOS)
+        context.completeRequest(withTextToInsert: text)
+        #endif
     }
 
     func fillCode(_ item: Item) {

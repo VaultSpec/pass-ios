@@ -68,6 +68,8 @@ extension ItemType {
         case .emailAccount: "at"
         case .passport: "airplane"
         case .driverLicense: "car.fill"
+        case .aadhaar: "person.text.rectangle.fill"
+        case .pan: "indianrupeesign.square.fill"
         case .membership: "person.crop.circle.badge.checkmark"
         case .oneTimeCode: "timer"
         case .other: "square.grid.2x2"
@@ -93,6 +95,8 @@ extension ItemType {
         case .emailAccount: Color(hex: 0x38BDF8)
         case .passport: Color(hex: 0xC084FC)
         case .driverLicense: Color(hex: 0x4ADE80)
+        case .aadhaar: Color(hex: 0xFB923C)
+        case .pan: Color(hex: 0x60A5FA)
         case .membership: Color(hex: 0xFB7185)
         case .oneTimeCode: Color(hex: 0x5EEAD4)
         case .other: Color(hex: 0xA1A1AA)
@@ -118,6 +122,8 @@ extension ItemType {
         case .emailAccount: "Mailbox login and server settings"
         case .passport: "Passport number and dates"
         case .driverLicense: "License number, class and expiry"
+        case .aadhaar: "Aadhaar number, VID and address"
+        case .pan: "PAN, name and date of birth"
         case .membership: "Loyalty, gym or club membership"
         case .oneTimeCode: "Two-factor codes for an account"
         case .other: ""

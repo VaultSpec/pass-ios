@@ -98,6 +98,7 @@ public nonisolated enum ItemType: String, CaseIterable, Identifiable, Sendable {
     case emailAccount = "email_account"
     case passport
     case driverLicense = "driver_license"
+    case aadhaar, pan
     case membership
     case oneTimeCode = "one_time_code"
     case environment
@@ -125,6 +126,8 @@ public nonisolated enum ItemType: String, CaseIterable, Identifiable, Sendable {
         case .emailAccount: "Email Account"
         case .passport: "Passport"
         case .driverLicense: "Driver License"
+        case .aadhaar: "Aadhaar"
+        case .pan: "PAN Card"
         case .membership: "Membership"
         case .oneTimeCode: "One-Time Code"
         case .environment: "Environment"
@@ -227,6 +230,19 @@ public nonisolated enum ItemType: String, CaseIterable, Identifiable, Sendable {
             FieldSpec(key: "authority", label: "Issuing Authority", kind: .text),
             FieldSpec(key: "expires", label: "Expires", kind: .date),
         ]
+        case .aadhaar: [
+            FieldSpec(key: "full_name", label: "Full Name", kind: .text),
+            FieldSpec(key: "aadhaar_number", label: "Aadhaar Number", kind: .concealed),
+            FieldSpec(key: "vid", label: "Virtual ID (VID)", kind: .concealed),
+            FieldSpec(key: "birthday", label: "Date of Birth", kind: .date),
+            FieldSpec(key: "address", label: "Address", kind: .multiline),
+        ]
+        case .pan: [
+            FieldSpec(key: "full_name", label: "Full Name", kind: .text),
+            FieldSpec(key: "pan_number", label: "PAN", kind: .text),
+            FieldSpec(key: "father_name", label: "Father's Name", kind: .text),
+            FieldSpec(key: "birthday", label: "Date of Birth", kind: .date),
+        ]
         case .membership: [
             FieldSpec(key: "organization", label: "Organization", kind: .text),
             FieldSpec(key: "member_name", label: "Member Name", kind: .text),
@@ -259,7 +275,7 @@ public nonisolated enum ItemType: String, CaseIterable, Identifiable, Sendable {
 public nonisolated let newItemGroups: [(String, [ItemType])] = [
     ("Popular", [.login, .password, .note, .oneTimeCode, .apiCredential]),
     ("Finance", [.card, .bankAccount, .cryptoWallet]),
-    ("Identity", [.identity, .passport, .driverLicense, .membership]),
+    ("Identity", [.identity, .aadhaar, .pan, .passport, .driverLicense, .membership]),
     ("Infrastructure", [.server, .database, .sshKey, .environment, .wifi, .emailAccount, .softwareLicense]),
 ]
 
@@ -460,6 +476,8 @@ public nonisolated struct ItemPayload: Codable, Equatable, Hashable, Sendable {
         case .emailAccount: text("email")
         case .passport: [text("full_name"), text("nationality")].filter { !$0.isEmpty }.joined(separator: " · ")
         case .driverLicense: [text("full_name"), text("license_class")].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .aadhaar: [text("full_name"), Self.last4(text("aadhaar_number")) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .pan: [text("full_name"), text("pan_number")].filter { !$0.isEmpty }.joined(separator: " · ")
         case .membership: [text("organization"), text("member_id")].filter { !$0.isEmpty }.joined(separator: " · ")
         case .oneTimeCode: username.isEmpty ? text("issuer") : username
         case .environment:

@@ -2,7 +2,8 @@ import AuthenticationServices
 import SwiftUI
 import PassCore
 
-/// VaultSpec Pass as an AutoFill provider: passwords, passkeys and one-time codes.
+/// VaultSpec Pass as an AutoFill provider: passwords, passkeys, one-time codes, and (from the AutoFill menu in any text
+/// field) card, address and ID details such as Aadhaar and PAN.
 ///
 /// Every request needs the vault, so every request shows UI: the extension unlocks with Face ID or Touch ID
 /// (a password unlock would need more memory than iOS gives an AutoFill extension), then fills.
@@ -54,6 +55,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             return
         }
         model.request = .register(request)
+    }
+
+    // MARK: AutoFill ▸ VaultSpec Pass in any text field
+
+    override func prepareInterfaceForUserChoosingTextToInsert() {
+        model.request = .text
     }
 
     override func prepareInterfaceForExtensionConfiguration() {

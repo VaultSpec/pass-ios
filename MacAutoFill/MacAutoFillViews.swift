@@ -23,7 +23,7 @@ struct MacAutoFillRoot: View {
                     case .oneTimeCodes: MacPicker(codes: true, passkey: nil)
                     case .list(_, let passkey): MacPicker(codes: false, passkey: passkey)
                     case .credential(let request): ProgressView().task { model.fillTappedSuggestion(request) }
-                    case .configuration, nil: ProgressView()
+                    case .text, .configuration, nil: ProgressView()  // .text: iOS only
                     }
                 case .locked: MacUnlock()
                 default:
