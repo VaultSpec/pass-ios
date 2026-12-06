@@ -82,10 +82,20 @@ if [ "$DRY" = 0 ]; then
   xcrun stapler staple "$APP"
 fi
 
-mkdir "$WORK/dmg"
-ditto "$APP" "$WORK/dmg/VaultSpec Pass.app"
-ln -s /Applications "$WORK/dmg/Applications"
-hdiutil create -quiet -ov -volname "VaultSpec Pass" -srcfolder "$WORK/dmg" -format UDZO "$OUT/$NAME.dmg"
+# The DMG window: a background picture (scripts/dmg/background.tiff, from render-background.swift) with the app and
+# Applications placed on it. dmgbuild writes Finder's layout without scripting Finder; it's installed once, pinned.
+DMGBUILD="build/dmgbuild-venv"
+if [ ! -x "$DMGBUILD/bin/dmgbuild" ]; then
+  python3 -m venv "$DMGBUILD"
+  "$DMGBUILD/bin/pip" install --quiet "dmgbuild==2.0.0"
+fi
+"$DMGBUILD/bin/dmgbuild" -s scripts/dmg/dmg-settings.py -D app="$APP" -D background="$PWD/scripts/dmg/background.tiff" \
+  "VaultSpec Pass" "$WORK/rw.sparsebundle" >/dev/null
+hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "$WORK/mnt" "$WORK/rw.sparsebundle"
+"$DMGBUILD/bin/python" -I scripts/dmg/finder-view.py "$WORK/mnt/.DS_Store"
+hdiutil detach -quiet "$WORK/mnt"
+rm -f "$OUT/$NAME.dmg"
+hdiutil convert -quiet "$WORK/rw.sparsebundle" -format UDZO -imagekey zlib-level=9 -o "$OUT/$NAME.dmg"
 
 if [ "$DRY" = 0 ]; then
   codesign --sign "Developer ID Application" --timestamp "$OUT/$NAME.dmg"
