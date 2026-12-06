@@ -6,7 +6,9 @@ import Testing
 /// The agent against real OpenSSH: keys made by ssh-keygen, listed by ssh-add, and signatures from
 /// `ssh-keygen -Y sign` (through the agent) checked by `ssh-keygen -Y check-novalidate`.
 @Suite(.serialized)
-struct SSHAgentTests {
+// Off the main actor: these wait for ssh, ssh-keygen and git, which talk to an agent served from this
+// process. Blocking the main actor while they do could starve the agent and hang the run.
+nonisolated struct SSHAgentTests {
     private let dir: URL = {
         let url = URL(fileURLWithPath: "/tmp").appending(path: "vsp-agent-\(UUID().uuidString.prefix(8))")
         try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

@@ -39,6 +39,7 @@ jobs:
         run: scripts/check-no-logging.sh
       - name: Test
         working-directory: PassCore
+        timeout-minutes: 15
         env:
           # The sshd round-trip tests fail here rather than skip, and the parser fuzzing runs longer than locally.
           VSP_REQUIRE_SSHD: "1"

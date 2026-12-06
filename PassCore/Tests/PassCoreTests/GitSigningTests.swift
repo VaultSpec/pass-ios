@@ -6,7 +6,9 @@ import Testing
 /// Git signing against real git and OpenSSH, in a throwaway HOME, global config and repository, with
 /// the Pass agent on a temporary socket. Nothing touches the real ~/.gitconfig.
 @Suite(.serialized)
-struct GitSigningTests {
+// Off the main actor: these wait for ssh, ssh-keygen and git, which talk to an agent served from this
+// process. Blocking the main actor while they do could starve the agent and hang the run.
+nonisolated struct GitSigningTests {
     private let root: URL
     private let home: URL
     private let config: URL

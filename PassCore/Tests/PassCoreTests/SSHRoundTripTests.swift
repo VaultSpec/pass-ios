@@ -7,7 +7,9 @@ import Testing
 /// request failing cleanly, and a commit signed through the agent that `git verify-commit` accepts.
 /// Nothing here reads or writes your own ~/.ssh or git config: every file is in a temporary folder.
 @Suite(.serialized)
-struct SSHRoundTripTests {
+// Off the main actor: these wait for ssh, ssh-keygen and git, which talk to an agent served from this
+// process. Blocking the main actor while they do could starve the agent and hang the run.
+nonisolated struct SSHRoundTripTests {
     private let dir: URL = {
         // Short: sshd and ssh limit the length of socket and control paths.
         let url = URL(fileURLWithPath: "/tmp").appending(path: "vsp-rt-\(UUID().uuidString.prefix(6))")
