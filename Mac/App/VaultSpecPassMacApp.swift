@@ -93,6 +93,7 @@ final class AppServices {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-demo") { store.loadDemo() }
         #endif
+        ExtraAgents.apply()
         locker.attach(store)
         agent.attach(store)
         control.attach(store)

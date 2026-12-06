@@ -210,6 +210,24 @@ struct SSHAgentPolicyTests {
         let chain = [p(6005, "zsh", "/bin/zsh"), desktop, p(4725, "Claude", "/Applications/Claude.app/Contents/MacOS/Claude")]
         #expect(ControlPeer.agent(in: chain) == "claude")
         #expect(!ControlPeer.mayReuseApproval(ancestors: chain, pid: 7000, session: 6005))
+
+        // An editor's extensions run under its extension host; its terminal doesn't.
+        let codeApp = "/Applications/Visual Studio Code.app/Contents/Frameworks"
+        let plugin = p(300, "Code Helper (Plu", "\(codeApp)/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)")
+        let pty = p(310, "Code Helper", "\(codeApp)/Code Helper.app/Contents/MacOS/Code Helper")
+        let electron = p(100, "Electron", "/Applications/Visual Studio Code.app/Contents/MacOS/Electron")
+        #expect(ControlPeer.agent(in: [p(400, "node", "/opt/homebrew/bin/node"), plugin, electron]) == "Visual Studio Code extension")
+        #expect(ControlPeer.agent(in: [p(410, "zsh", "/bin/zsh"), pty, electron]) == nil)
+        let cursor = p(500, "Cursor Helper (", "/Applications/Cursor.app/Contents/Frameworks/Cursor Helper (Plugin).app/Contents/MacOS/Cursor Helper (Plugin)")
+        #expect(ControlPeer.agent(in: [cursor]) == "Cursor extension")
+        #expect(!ControlPeer.mayReuseApproval(ancestors: [p(400, "node", nil), plugin, electron], pid: 401, session: 400))
+        #expect(SSHAgentServer.app(in: [p(50, "ssh"), p(400, "node", "/opt/homebrew/bin/node"), plugin, electron]).name == "Visual Studio Code extension")
+
+        // Names added in Settings count too, in any case.
+        #expect(ControlPeer.agent(in: [p(600, "myagent", "/usr/local/bin/myagent")]) == nil)
+        ControlPeer.extraAgentNames = ["MyAgent", ""]
+        defer { ControlPeer.extraAgentNames = [] }
+        #expect(ControlPeer.agent(in: [p(600, "myagent", "/usr/local/bin/myagent")]) == "myagent")
     }
 
     /// Whatever is sent, the agent answers and never signs.

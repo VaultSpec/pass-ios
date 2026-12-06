@@ -93,6 +93,8 @@ struct DeveloperPane: View {
         }
     }
 
+    @AppStorage(ExtraAgents.key, store: Shared.defaults) private var extraAgents = ""
+
     @ViewBuilder private var commandLineSection: some View {
         @Bindable var control = control
         Section {
@@ -129,6 +131,12 @@ struct DeveloperPane: View {
                 if let installMessage {
                     Text(installMessage).font(.callout).foregroundStyle(.orange).textSelection(.enabled)
                 }
+                TextField(text: $extraAgents, prompt: Text("e.g. my-agent, devin")) {
+                    Text("Also coding agents")
+                    Text("Program names that ask for every command, like the built-in ones.")
+                }
+                .onSubmit { ExtraAgents.apply() }
+                .onChange(of: extraAgents) { ExtraAgents.apply() }
                 let sessions = control.activeSessions
                 if !sessions.isEmpty {
                     ForEach(sessions, id: \.session) { entry in
@@ -157,7 +165,7 @@ struct DeveloperPane: View {
         } header: {
             Text("Command Line")
         } footer: {
-            Text("Each terminal window is approved with Touch ID for 10 minutes. Coding agents ask for every command, even in a window you approved. Locking Pass ends every approval. Only the vsp that comes with Pass can connect. Run vsp help to see the commands.")
+            Text("Each terminal window is approved with Touch ID for 10 minutes. Coding agents ask for every command, even in a window you approved: Claude Code, Codex, Gemini and other known ones, anything an editor's extensions run (VS Code, Cursor, Windsurf), and the names above. Locking Pass ends every approval. Only the vsp that comes with Pass can connect. Run vsp help to see the commands.")
                 .font(.callout).foregroundStyle(.secondary)
         }
     }
@@ -167,4 +175,18 @@ struct DeveloperPane: View {
             .foregroundStyle(on ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
     }
 
+}
+
+/// Program names you add in Settings ▸ Developer to treat as coding agents, on top of the built-in ones.
+enum ExtraAgents {
+    static let key = "developer.extraAgents"
+
+    static func names(_ text: String) -> Set<String> {
+        Set(text.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init))
+    }
+
+    /// Called at launch and whenever the list changes.
+    static func apply() {
+        ControlPeer.extraAgentNames = names(Shared.defaults.string(forKey: key) ?? "")
+    }
 }
