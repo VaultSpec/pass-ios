@@ -21,7 +21,7 @@ public final class SocketBackend: VSPBackend, BrowserTransport, @unchecked Senda
 
     public func call(_ method: Control.Method, _ params: Control.Params) async throws -> Control.Result {
         let path = path, bundleID = bundleID
-        return try await Task.detached { [self] in try self.callBlocking(method, params, path: path, bundleID: bundleID) }.value
+        return try await Blocking.run { [self] in try self.callBlocking(method, params, path: path, bundleID: bundleID) }
     }
 
     private func callBlocking(_ method: Control.Method, _ params: Control.Params, path: String, bundleID: String) throws -> Control.Result {
@@ -34,7 +34,7 @@ public final class SocketBackend: VSPBackend, BrowserTransport, @unchecked Senda
 
     /// One request as it is, and the app's response, errors included.
     public func send(_ request: Control.Request) async throws -> Control.Response {
-        try await Task.detached { [self] in try self.sendBlocking(request) }.value
+        try await Blocking.run { [self] in try self.sendBlocking(request) }
     }
 
     /// Another connection to the app, for requests that wait (browser_watch).

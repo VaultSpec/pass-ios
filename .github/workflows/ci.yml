@@ -44,6 +44,9 @@ jobs:
           # The sshd round-trip tests fail here rather than skip, and the parser fuzzing runs longer than locally.
           VSP_REQUIRE_SSHD: "1"
           VSP_FUZZ_ROUNDS: "100000"
+          # One Swift concurrency thread: a test that blocks one while the agent or control server it talks to
+          # needs one hangs every time here, not only on a runner with few cores.
+          LIBDISPATCH_COOPERATIVE_POOL_STRICT: "1"
         run: swift test
 
   build:

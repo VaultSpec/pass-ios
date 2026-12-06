@@ -39,6 +39,12 @@ nonisolated struct SSHRoundTripTests {
         return (process.terminationStatus, text)
     }
 
+    /// `run`, for programs that talk to the agent in this process: waited on from a thread of our own, so the
+    /// agent always has a Swift concurrency thread to answer on.
+    private func agentRun(_ arguments: [String], env extra: [String: String] = [:], cwd: URL? = nil) async throws -> (Int32, String) {
+        try await Blocking.run { [self] in try self.run(arguments, env: extra, cwd: cwd) }
+    }
+
     private func path(_ name: String) -> String { dir.appending(path: name).path }
 
     private func makeKey(_ name: String) throws -> (key: SSHSigningKey, publicKey: String) {
@@ -110,29 +116,29 @@ nonisolated struct SSHRoundTripTests {
         if ProcessInfo.processInfo.environment["VSP_REQUIRE_SSHD"] != nil { Issue.record("sshd isn't available") }
     }
 
-    private func ssh(_ port: Int, publicKeyFile: String, socket: String) throws -> (Int32, String) {
-        try run(["ssh", "-F", "/dev/null", "-p", "\(port)",
-                 "-o", "IdentityAgent=\(socket)", "-o", "IdentityFile=\(publicKeyFile)", "-o", "IdentitiesOnly=yes",
-                 "-o", "UserKnownHostsFile=\(path("known_hosts"))", "-o", "StrictHostKeyChecking=accept-new",
-                 "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-                 "\(NSUserName())@127.0.0.1", "echo signed-in"])
+    private func ssh(_ port: Int, publicKeyFile: String, socket: String) async throws -> (Int32, String) {
+        try await agentRun(["ssh", "-F", "/dev/null", "-p", "\(port)",
+                      "-o", "IdentityAgent=\(socket)", "-o", "IdentityFile=\(publicKeyFile)", "-o", "IdentitiesOnly=yes",
+                      "-o", "UserKnownHostsFile=\(path("known_hosts"))", "-o", "StrictHostKeyChecking=accept-new",
+                      "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                      "\(NSUserName())@127.0.0.1", "echo signed-in"])
     }
 
-    @Test func sshSignsInToARealServerThroughTheAgent() throws {
+    @Test func sshSignsInToARealServerThroughTheAgent() async throws {
         let (key, publicKey) = try makeKey("user")
         guard let (server, port) = try sshd(allowing: publicKey) else { requireSSHD(); return }
         defer { server.terminate() }
         let (agent, approvals, socket) = try agent(key, allow: true)
         defer { agent.stop() }
 
-        let (status, output) = try ssh(port, publicKeyFile: path("user.pub"), socket: socket)
+        let (status, output) = try await ssh(port, publicKeyFile: path("user.pub"), socket: socket)
         #expect(status == 0, "\(output)")
         #expect(output.contains("signed-in"))
         #expect(approvals.purposes == [.login(user: NSUserName())])
         #expect(approvals.clients.allSatisfy { $0.hasSuffix("ssh") })
     }
 
-    @Test func aDeniedRequestFailsCleanly() throws {
+    @Test func aDeniedRequestFailsCleanly() async throws {
         let (key, publicKey) = try makeKey("user")
         guard let (server, port) = try sshd(allowing: publicKey) else { requireSSHD(); return }
         defer { server.terminate() }
@@ -140,7 +146,7 @@ nonisolated struct SSHRoundTripTests {
         defer { agent.stop() }
 
         let started = Date.now
-        let (status, output) = try ssh(port, publicKeyFile: path("user.pub"), socket: socket)
+        let (status, output) = try await ssh(port, publicKeyFile: path("user.pub"), socket: socket)
         #expect(status != 0)
         #expect(!output.contains("signed-in"))
         #expect(output.contains("Permission denied"), "\(output)")
@@ -148,7 +154,7 @@ nonisolated struct SSHRoundTripTests {
         #expect(Date.now.timeIntervalSince(started) < 15, "a denial must not hang")
     }
 
-    @Test func gitSignsAndVerifiesACommitThroughTheAgent() throws {
+    @Test func gitSignsAndVerifiesACommitThroughTheAgent() async throws {
         let (key, publicKey) = try makeKey("signer")
         let (agent, approvals, socket) = try agent(key, allow: true)
         defer { agent.stop() }
@@ -163,10 +169,10 @@ nonisolated struct SSHRoundTripTests {
             let (status, output) = try run(["git"] + args, env: env, cwd: repo)
             #expect(status == 0, "\(args): \(output)")
         }
-        let (committed, commitOutput) = try run(["git", "commit", "-q", "-S", "--allow-empty", "-m", "Signed through the agent"],
-                                                env: env, cwd: repo)
+        let (committed, commitOutput) = try await agentRun(["git", "commit", "-q", "-S", "--allow-empty", "-m", "Signed through the agent"],
+                                                           env: env, cwd: repo)
         #expect(committed == 0, "\(commitOutput)")
-        let (verified, verifyOutput) = try run(["git", "verify-commit", "HEAD"], env: env, cwd: repo)
+        let (verified, verifyOutput) = try await agentRun(["git", "verify-commit", "HEAD"], env: env, cwd: repo)
         #expect(verified == 0, "\(verifyOutput)")
         #expect(verifyOutput.contains("Good \"git\" signature for test@example.com"))
         #expect(approvals.purposes == [.signature(namespace: "git")])

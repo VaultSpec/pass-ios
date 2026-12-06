@@ -36,7 +36,12 @@ nonisolated struct GitSigningTests {
     private var signing: GitSigning { GitSigning(socketPath: socket, supportDirectory: support, environment: environment) }
 
     @discardableResult
-    private func git(_ arguments: [String]) throws -> (Int32, String) {
+    private func git(_ arguments: [String]) async throws -> (Int32, String) {
+        // ssh and git talk to the agent in this process: wait on a thread of our own.
+        try await Blocking.run { [self] in try self.gitBlocking(arguments) }
+    }
+
+    private func gitBlocking(_ arguments: [String]) throws -> (Int32, String) {
         var env = environment
         env["SSH_AUTH_SOCK"] = "/nonexistent" // signing must not depend on the shell's agent
         return try GitSigning.run(GitSigning.gitURL!, ["-C", repo.path] + arguments, environment: env)
@@ -70,23 +75,23 @@ nonisolated struct GitSigningTests {
         #expect(status.publicKey == publicKey.trimmingCharacters(in: .whitespacesAndNewlines))
         #expect(FileManager.default.fileExists(atPath: config.path + ".before-vaultspec"))
 
-        try git(["init", "-q"])
-        let (committed, commitOutput) = try git(["commit", "-q", "--allow-empty", "-m", "Signed by Pass"])
+        try await git(["init", "-q"])
+        let (committed, commitOutput) = try await git(["commit", "-q", "--allow-empty", "-m", "Signed by Pass"])
         #expect(committed == 0, "\(commitOutput)")
-        let (verified, verifyOutput) = try git(["verify-commit", "HEAD"])
+        let (verified, verifyOutput) = try await git(["verify-commit", "HEAD"])
         #expect(verified == 0, "\(verifyOutput)")
         #expect(verifyOutput.contains("Good \"git\" signature for test@example.com"))
-        let (tagged, tagOutput) = try git(["tag", "-m", "Release", "v1"])
+        let (tagged, tagOutput) = try await git(["tag", "-m", "Release", "v1"])
         #expect(tagged == 0, "\(tagOutput)")
-        #expect(try git(["verify-tag", "v1"]).0 == 0)
+        #expect(try await git(["verify-tag", "v1"]).0 == 0)
 
         try signing.disable()
         let after = try signing.status()
         #expect(!after.enabled && !after.signsTags && after.publicKey == nil)
         #expect(try signing.get("user.name") == "Test User")
         #expect(try signing.get("gpg.ssh.allowedSignersFile") == nil)
-        try git(["commit", "-q", "--allow-empty", "-m", "Unsigned"])
-        #expect(try git(["log", "-1", "--format=%G?"]).1.trimmingCharacters(in: .whitespacesAndNewlines) == "N")
+        try await git(["commit", "-q", "--allow-empty", "-m", "Unsigned"])
+        #expect(try await git(["log", "-1", "--format=%G?"]).1.trimmingCharacters(in: .whitespacesAndNewlines) == "N")
     }
 
     @Test func addsToTheUsersOwnAllowedSignersFile() throws {

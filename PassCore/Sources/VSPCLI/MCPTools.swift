@@ -267,9 +267,9 @@ enum MCPTools {
         }
         let full = environment, mask = secrets
         let output = Collected(limit: maxOutput)
-        let status = try await Task.detached {
+        let status = try await Blocking.run {
             try Runner.run(command, environment: full, cwd: cwd, mask: mask, out: output.add, err: output.add, input: false, timeout: Double(seconds))
-        }.value
+        }
         let ended = status == Runner.timedOut ? "Stopped after \(seconds) seconds (exit code \(status))" : "Exit code \(status)"
         return "\(ended)\n\(output.text)"
     }

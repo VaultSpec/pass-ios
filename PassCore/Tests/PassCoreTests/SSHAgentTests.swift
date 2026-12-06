@@ -40,6 +40,12 @@ nonisolated struct SSHAgentTests {
         return (process.terminationStatus, text)
     }
 
+    /// `run`, for programs that talk to the agent in this process: waited on from a thread of our own, so the
+    /// agent always has a Swift concurrency thread to answer on.
+    private func agentRun(_ arguments: [String], socket: String, input: Data? = nil) async throws -> (Int32, String) {
+        try await Blocking.run { [self] in try self.run(arguments, socket: socket, input: input) }
+    }
+
     private func makeKey(_ name: String, _ args: [String]) throws -> (privateKey: String, publicKey: String) {
         let path = dir.appending(path: name).path
         try run(["ssh-keygen", "-q", "-N", "", "-C", "\(name)@test", "-f", path] + args)
@@ -99,7 +105,7 @@ nonisolated struct SSHAgentTests {
         try server.start()
         defer { server.stop() }
 
-        let (listed, list) = try run(["ssh-add", "-L"], socket: socket)
+        let (listed, list) = try await agentRun(["ssh-add", "-L"], socket: socket)
         #expect(listed == 0)
         for (_, line) in publics {
             let blob = line.split(separator: " ")[1]
@@ -113,7 +119,7 @@ nonisolated struct SSHAgentTests {
             let pub = dir.appending(path: "\(name)-only.pub").path
             try line.write(toFile: pub, atomically: true, encoding: .utf8)
             try? FileManager.default.removeItem(atPath: messagePath + ".sig")
-            let (signed, output) = try run(["ssh-keygen", "-Y", "sign", "-f", pub, "-n", "git", messagePath], socket: socket)
+            let (signed, output) = try await agentRun(["ssh-keygen", "-Y", "sign", "-f", pub, "-n", "git", messagePath], socket: socket)
             #expect(signed == 0, "\(name): \(output)")
             let (checked, result) = try run(["ssh-keygen", "-Y", "check-novalidate", "-n", "git", "-f", pub,
                                              "-s", messagePath + ".sig"], input: message)

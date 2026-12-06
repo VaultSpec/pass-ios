@@ -167,10 +167,11 @@ public nonisolated struct GitSigning: Sendable {
         try (key + "\n").write(to: keyFile, atomically: true, encoding: .utf8)
         try Data("VaultSpec Pass signing test\n".utf8).write(to: message)
         let program = programURL, socket = socketPath
-        let (status, output) = try await Task.detached {
+        // ssh-keygen asks this app's own agent to sign: wait on a thread of our own.
+        let (status, output) = try await Blocking.run {
             try Self.run(program, ["-Y", "sign", "-n", "git", "-U", "-f", keyFile.path, message.path],
                          environment: ["SSH_AUTH_SOCK": socket])
-        }.value
+        }
         guard status == 0 else {
             throw Failure.signing(output.contains("agent refused") || output.contains("communication with agent failed")
                                   ? "The signature wasn't approved." : output.trimmingCharacters(in: .whitespacesAndNewlines))
