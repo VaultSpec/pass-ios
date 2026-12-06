@@ -13,5 +13,18 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Automatic updates (Sparkle): the feed, and the public half of the EdDSA key every update is signed with.
+	     The private key is in the release Mac's login Keychain (generate_keys account "vaultspec-pass"). -->
+	<key>SUFeedURL</key>
+	<string>https://vaultspec.me/pass/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>l2LuciYRpUqlVgRgFVDov8yfUC9YYAwGw623wYQyM9k=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<!-- The feed itself is signed with the same key, so a changed or replaced feed is refused. -->
+	<key>SURequireSignedFeed</key>
+	<true/>
 </dict>
 </plist>

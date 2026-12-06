@@ -91,6 +91,7 @@ private struct GeneralPane: View {
             Text("Copied passwords and codes are marked so clipboard history apps skip them, and are cleared after this time unless you've copied something else since.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            UpdatesSection()
         }
         .formStyle(.grouped)
     }

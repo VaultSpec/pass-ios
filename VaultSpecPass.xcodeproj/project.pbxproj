@@ -15,6 +15,7 @@
 		B20000000000000000000606 /* vsp in Embed Command Line Tool */ = {isa = PBXBuildFile; fileRef = B20000000000000000000015 /* vsp */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		B20000000000000000000607 /* VaultSpecPassAutoFillMac.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000016 /* VaultSpecPassAutoFillMac.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B20000000000000000000608 /* PassCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000706 /* PassCore */; };
+		B20000000000000000000609 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000707 /* Sparkle */; };
 		B20000000000000000000609 /* VaultSpecPassSafariMac.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000017 /* VaultSpecPassSafariMac.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B20000000000000000000610 /* VaultSpecPassSafari.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000018 /* VaultSpecPassSafari.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -222,6 +223,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B20000000000000000000604 /* PassCore in Frameworks */,
+				B20000000000000000000609 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -392,6 +394,7 @@
 			name = VaultSpecPassMac;
 			packageProductDependencies = (
 				B20000000000000000000704 /* PassCore */,
+				B20000000000000000000707 /* Sparkle */,
 			);
 			productName = VaultSpecPassMac;
 			productReference = B20000000000000000000014 /* VaultSpec Pass.app */;
@@ -531,6 +534,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				B20000000000000000000701 /* XCLocalSwiftPackageReference "PassCore" */,
+				B20000000000000000000708 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = B20000000000000000000003 /* Products */;
@@ -1329,6 +1333,17 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		B20000000000000000000708 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.10.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		B20000000000000000000702 /* PassCore */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -1349,6 +1364,11 @@
 		B20000000000000000000706 /* PassCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PassCore;
+		};
+		B20000000000000000000707 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B20000000000000000000708 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

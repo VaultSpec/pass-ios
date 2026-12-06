@@ -25,7 +25,10 @@ struct VaultSpecPassMacApp: App {
         // A login launch stays in the background: menu bar and SSH agent, no window.
         .defaultLaunchBehavior(LoginItem.backgroundLaunch ? .suppressed : .automatic)
         .windowToolbarStyle(.unified)
-        .commands { PassCommands(store: services.store) }
+        .commands {
+            PassCommands(store: services.store)
+            UpdateCommands(updates: services.updates)
+        }
 
         WindowGroup("Item", id: ItemWindow.id, for: String.self) { $id in
             ItemWindow(itemID: id)
@@ -47,6 +50,7 @@ struct VaultSpecPassMacApp: App {
                 .environment(services.control)
                 .environment(services.reminder)
                 .environment(services.quickAccess)
+                .environment(services.updates)
         }
 
         // SwiftUI sets this again on every update. Writing the same value would update the scenes again, without end.
@@ -74,6 +78,7 @@ final class AppServices {
     let recents = RecentItems()
     let reminder = ExpiryReminder()
     let quickAccess = QuickAccess()
+    let updates = Updates()
 
     /// The main window opens it: set from the menu bar, which has no window of its own.
     let requests = WindowRequests()

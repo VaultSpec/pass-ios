@@ -6,12 +6,17 @@
 #
 # A release needs a Developer ID Application certificate and notary credentials saved once with
 #   xcrun notarytool store-credentials vaultspec-notary
-# (or another name, in NOTARY_PROFILE). Nothing is uploaded except to Apple's notary service.
+# (or another name, in NOTARY_PROFILE), and the Sparkle update key in the login Keychain (account
+# "vaultspec-pass", made once with Sparkle's generate_keys). It signs the DMG for Sparkle and adds it to the update
+# feed in pass-FE (APPCAST, default ../web/public/pass/appcast.xml), signing the feed too. Nothing is uploaded except to
+# Apple's notary service: publish the GitHub release first, then push the feed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TEAM=K5KR26N33M
 PROFILE="${NOTARY_PROFILE:-vaultspec-notary}"
+SPARKLE_ACCOUNT=vaultspec-pass
+APPCAST="${APPCAST:-../web/public/pass/appcast.xml}"
 OUT="${OUT:-build/release}"
 DRY=0
 case "${1:-}" in
@@ -25,6 +30,7 @@ if [ "$DRY" = 0 ]; then
   [ -z "$(git status --porcelain)" ] || fail "Commit your changes first: a release must match a commit."
   security find-identity -v -p codesigning | grep -q "Developer ID Application.*($TEAM)" || fail "No Developer ID Application certificate for team $TEAM."
   xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 || fail "No notary credentials called $PROFILE. Run: xcrun notarytool store-credentials $PROFILE"
+  [ -f "$APPCAST" ] || fail "No update feed at $APPCAST (set APPCAST to pass-FE web/public/pass/appcast.xml)."
 fi
 
 mkdir -p "$OUT"
@@ -71,12 +77,17 @@ notarize() {
 
 if [ "$DRY" = 0 ]; then
   codesign --verify --deep --strict --verbose=2 "$APP"
-  for part in "$APP" "$APP/Contents/MacOS/vsp" "$APP/Contents/PlugIns/VaultSpecPassAutoFillMac.appex"; do
+  SPARKLE="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+  for part in "$APP" "$APP/Contents/MacOS/vsp" "$APP/Contents/PlugIns/VaultSpecPassAutoFillMac.appex" \
+              "$SPARKLE/Autoupdate" "$SPARKLE/Updater.app" "$SPARKLE/XPCServices/Downloader.xpc" "$SPARKLE/XPCServices/Installer.xpc"; do
+    [ -e "$part" ] || fail "$part is missing."
     ENT="$(codesign -d --entitlements - --xml "$part" 2>/dev/null || true)"
     case "$ENT" in *get-task-allow*) fail "$part can be debugged." ;; esac
     FLAGS="$(codesign -dv "$part" 2>&1)"
     case "$FLAGS" in *runtime*) ;; *) fail "$part has no hardened runtime." ;; esac
+    case "$FLAGS" in *"TeamIdentifier=$TEAM"*) ;; *) fail "$part isn't signed by team $TEAM." ;; esac
   done
+  /usr/libexec/PlistBuddy -c 'Print SUPublicEDKey' "$APP/Contents/Info.plist" >/dev/null || fail "The app has no update key."
   ditto -c -k --keepParent "$APP" "$WORK/app.zip"
   notarize "$WORK/app.zip"
   xcrun stapler staple "$APP"
@@ -102,6 +113,17 @@ if [ "$DRY" = 0 ]; then
   notarize "$OUT/$NAME.dmg"
   xcrun stapler staple "$OUT/$NAME.dmg"
   spctl --assess --type open --context context:primary-signature --verbose "$OUT/$NAME.dmg"
+
+  # Sparkle: sign the DMG with the update key, add it to the feed, and sign the feed.
+  SIGN_UPDATE="$WORK/dd/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update"
+  [ -x "$SIGN_UPDATE" ] || fail "Sparkle's sign_update wasn't found in the build."
+  SIGNATURE="$("$SIGN_UPDATE" --account "$SPARKLE_ACCOUNT" -p "$OUT/$NAME.dmg")" || fail "Couldn't sign the DMG for Sparkle (is the update key in the Keychain?)."
+  "$SIGN_UPDATE" --account "$SPARKLE_ACCOUNT" --verify "$OUT/$NAME.dmg" "$SIGNATURE" || fail "The DMG's update signature doesn't verify."
+  python3 -I scripts/appcast.py "$APPCAST" --version "$VERSION" --build "$BUILD" \
+    --length "$(stat -f %z "$OUT/$NAME.dmg")" --signature "$SIGNATURE"
+  "$SIGN_UPDATE" --account "$SPARKLE_ACCOUNT" "$APPCAST" >/dev/null
+  "$SIGN_UPDATE" --account "$SPARKLE_ACCOUNT" --verify "$APPCAST" || fail "The update feed's signature doesn't verify."
+  echo "Update feed: $APPCAST now offers $VERSION ($BUILD). Push it after the GitHub release v$VERSION has the DMG."
 fi
 (cd "$OUT" && shasum -a 256 "$NAME.dmg" | tee "$NAME.dmg.sha256")
 echo "$OUT/$NAME.dmg"
