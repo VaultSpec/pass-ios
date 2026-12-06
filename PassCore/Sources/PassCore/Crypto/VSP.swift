@@ -217,6 +217,11 @@ public nonisolated enum VSP {
         Data("vsp:v1:rotate:\(userID):".utf8) + newKeys.encoded
     }
 
+    /// Signed to replace a forgotten second password from a device where the vault is open (protocol §5).
+    public static func resetUnlockMessage(userID: String, salt: Data, authKey: Data) -> Data {
+        Data("vsp:v1:reset-unlock:\(userID):".utf8) + salt + authKey
+    }
+
     public struct Signature: Codable, Equatable, Sendable {
         public var v: Int
         public var ed25519: String

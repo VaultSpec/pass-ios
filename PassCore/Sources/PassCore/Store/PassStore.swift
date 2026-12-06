@@ -811,6 +811,41 @@ public final class PassStore {
         try await reseal(currentMaster: master, password: new, mode: "second_password")
     }
 
+    /// Forgot the second password: sets a new one from here, where the vault is open, with the account password.
+    /// Signed with the account's keys, so only a device with the open vault can do it. There's no email reset.
+    public func resetSecondPassword(accountPassword: String, new: String, confirmation: String) async throws {
+        guard usesSecondPassword, var updated = account, let accountKey, let privateKeys else {
+            throw Failure.message("Unlock your vault first.")
+        }
+        try checkNew(new, confirmation)
+        guard new != accountPassword else { throw Failure.message("Use a different password from your account password.") }
+        let credentials = try await Task.detached(priority: .userInitiated) {
+            try VSP.credentials(password: new, accountKey: accountKey)
+        }.value
+        guard let salt = Data(base64URL: credentials.salt), let authKey = Data(base64URL: credentials.auth_key) else {
+            throw Failure.message("Couldn't set the new password. Try again.")
+        }
+        let signature = try VSP.sign(privateKeys, VSP.resetUnlockMessage(userID: updated.keys.user_id, salt: salt, authKey: authKey))
+        do {
+            try await api.resetSecondPassword(cloudToken: try await freshCloudAccess(), accountPassword: accountPassword,
+                                              new: credentials, signature: signature)
+        } catch let failure as APIClient.Failure where failure.code == "invalid_credentials" {
+            throw Failure.message("Incorrect account password.")
+        }
+        updated.keys.kdf = credentials.kdf
+        updated.keys.salt = credentials.salt
+        updated.keys.account_key_password = credentials.account_key_password
+        try LocalStore.save(account: updated)
+        account = updated
+    }
+
+    /// What to do about a forgotten unlock password. It never reaches VaultSpec, so it can't be reset by email.
+    public static func forgotUnlockHelp(previous: Bool) -> String {
+        previous
+            ? "Use your recovery key at pass.vaultspec.me. Without it, your vault can't be opened with your new password, and no one at VaultSpec can open it for you."
+            : "We can't reset a second password: it never reaches VaultSpec. If your vault is open on another device, or opens there with Face ID, Touch ID or your fingerprint, set a new one there in Settings ▸ Extra Security ▸ Forgot It (you'll need your account password). Otherwise use your recovery key at pass.vaultspec.me. Without either, your vault can't be opened, and no one at VaultSpec can open it for you."
+    }
+
     /// Back to unlocking with the account password, which VaultSpec confirms first.
     public func removeSecondPassword(secondPassword: String, accountPassword: String) async throws {
         let master = try await verifyUnlockPassword(secondPassword, error: .message("Incorrect second password."))

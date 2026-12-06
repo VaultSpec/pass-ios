@@ -347,6 +347,17 @@ public actor APIClient {
                                             body: Body(current_auth_key: currentAuthKey.base64URL, new: new, unlock_mode: unlockMode))
     }
 
+    /// Forgot the second password: replaces it from this device, where the vault is open.
+    public func resetSecondPassword(cloudToken: String, accountPassword: String, new: VSP.NewCredentials,
+                                    signature: VSP.Signature) async throws {
+        struct Body: Encodable {
+            let cloud_token: String; let account_password: String; let new: VSP.NewCredentials
+            let unlock_mode = "second_password"; let signature: VSP.Signature
+        }
+        let _: Empty = try await authorized("POST", "/auth/second-password/reset",
+                                            body: Body(cloud_token: cloudToken, account_password: accountPassword, new: new, signature: signature))
+    }
+
     public func deleteAccount(authKey: Data) async throws {
         let _: Empty = try await authorized("DELETE", "/auth/account", body: ["auth_key": authKey.base64URL])
         clearTokens()

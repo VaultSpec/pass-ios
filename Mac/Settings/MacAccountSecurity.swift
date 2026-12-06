@@ -85,7 +85,7 @@ struct ChangePasswordSheet: View {
 
 /// Extra security: a second password that alone unlocks the vault.
 struct ExtraSecuritySheet: View {
-    enum Mode: Hashable { case add, change, remove }
+    enum Mode: Hashable { case add, change, forgot, remove }
 
     @Environment(PassStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -100,13 +100,14 @@ struct ExtraSecuritySheet: View {
         SheetForm(
             title: "Extra Security",
             message: "With a second password, your account password signs you in but can't open your vault. Even someone with your account password, or VaultSpec's servers, can't read it. If you forget the second password, only your recovery key gets you back in.",
-            action: mode == .add ? "Turn On" : mode == .change ? "Change" : "Turn Off",
+            action: mode == .add ? "Turn On" : mode == .change ? "Change" : mode == .forgot ? "Set New Password" : "Turn Off",
             destructive: mode == .remove,
             enabled: !first.isEmpty && !new.isEmpty, working: working, error: error, submit: submit
         ) {
             if store.usesSecondPassword {
                 Picker("Action", selection: $mode) {
                     Text("Change second password").tag(Mode.change)
+                    Text("Forgot second password").tag(Mode.forgot)
                     Text("Turn off").tag(Mode.remove)
                 }
                 .pickerStyle(.radioGroup)
@@ -120,6 +121,13 @@ struct ExtraSecuritySheet: View {
                 StrengthMeter(password: new)
             case .change:
                 SecureField("Current second password", text: $first)
+                SecureField("New second password", text: $new)
+                SecureField("Confirm new second password", text: $confirmation)
+                StrengthMeter(password: new)
+            case .forgot:
+                Text("Your vault is open on this Mac, so you can set a new second password with your account password. Other devices are signed out. If you're signed out everywhere, only your recovery key can open your vault: we can't reset a second password.")
+                    .foregroundStyle(.secondary)
+                SecureField("Account password", text: $first)
                 SecureField("New second password", text: $new)
                 SecureField("Confirm new second password", text: $confirmation)
                 StrengthMeter(password: new)
@@ -141,6 +149,7 @@ struct ExtraSecuritySheet: View {
                 switch mode {
                 case .add: try await store.addSecondPassword(accountPassword: first, new: new, confirmation: confirmation)
                 case .change: try await store.changeSecondPassword(current: first, new: new, confirmation: confirmation)
+                case .forgot: try await store.resetSecondPassword(accountPassword: first, new: new, confirmation: confirmation)
                 case .remove: try await store.removeSecondPassword(secondPassword: first, accountPassword: new)
                 }
                 dismiss()

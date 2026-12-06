@@ -111,6 +111,7 @@ A signature is valid only if **both** parts verify.
 |---|---|---|
 | `"vsp:v1:public-keys:" ‖ encoded(public)` | The keys themselves | Proves the uploader holds them (sign-up) |
 | `"vsp:v1:rotate:" ‖ user_id ‖ ":" ‖ encoded(new public)` | The **current** keys | Key rotation; a stolen session can't swap keys |
+| `"vsp:v1:reset-unlock:" ‖ user_id ‖ ":" ‖ salt (16 bytes) ‖ authKey (32 bytes)` | The account's keys | Replacing a forgotten second password from a device where the vault is open (`POST /auth/second-password/reset`, which also needs the account password); a stolen session can't lock the owner out |
 
 ## 6. Vaults and items
 
@@ -154,8 +155,11 @@ top-level strings; blank ones are left out. Dates are `YYYY-MM-DD`.
 | `email_account` | `email`, `password`, `imap_server`, `smtp_server` |
 | `passport` | `full_name`, `passport_number`, `nationality`, `issued`, `expires` |
 | `driver_license` | `full_name`, `license_number`, `license_class`, `authority`, `expires` |
+| `aadhaar` | `full_name`, `aadhaar_number` (12 digits, as typed), `vid` (16-digit Virtual ID), `birthday`, `address` |
+| `pan` | `full_name`, `pan_number` (10 characters, e.g. `ABCDE1234F`), `father_name`, `birthday` |
 | `membership` | `organization`, `member_name`, `member_id`, `pin`, `expires` |
 | `one_time_code` | `issuer`, `username`, `totp` (a code without a password, e.g. for an account signed in elsewhere) |
+| `environment` | `project`, `stage`, `variables` (array, see *Environments*) |
 
 **SSH keys** (`ssh_key`). Reference: `BE/shared/vaultspec_shared/ssh.py`; vectors: `ssh-vectors.json`.
 
@@ -174,6 +178,60 @@ top-level strings; blank ones are left out. Dates are `YYYY-MM-DD`.
   public key; an encrypted PEM file doesn't). An unencrypted OpenSSH key is rejected if its checkints differ or its
   public and private parts disagree. Apps warn when `public_key` doesn't belong to `private_key`.
 - **Fingerprint:** `SHA256:` + unpadded base64 of SHA-256 over the decoded public blob, as `ssh-keygen -l` prints.
+
+**Environments** (`environment`). A project's configuration: many `KEY=value` pairs, for example
+"acme-api / development". Vectors: `env-vectors.json`.
+
+```json
+{"type": "environment", "title": "acme-api / development", "project": "acme-api", "stage": "development",
+ "variables": [
+   {"key": "DATABASE_URL", "value": "postgres://app:…@localhost/acme", "secret": true},
+   {"key": "PORT", "value": "3000", "secret": false}
+ ], "notes": "", "favorite": false}
+```
+
+- `variables` keeps its order. A `key` matches `[A-Za-z_][A-Za-z0-9_.-]*` and appears once (compared exactly).
+  `value` may be empty (`KEY=` means something to most programs), unlike other built-in values.
+- `secret`: whether the value is hidden until revealed. Absent means `true`. Apps also mark it `true` for keys
+  that look secret when imported (they contain `SECRET`, `TOKEN`, `PASSWORD`, `PASS`, `KEY`, `PRIVATE`,
+  `CREDENTIAL`, `AUTH`, `DSN` or `_URL` with a password in it), and `false` otherwise.
+- `project` and `stage` (`development`, `staging`, `production`, or anything else) are optional, for display and
+  for finding the right item. Unknown properties on a variable are preserved, like unknown item fields.
+
+**`.env` files.** Import reads this subset of the common format; anything else on a line makes that line
+invalid, and import lists invalid lines by number instead of guessing.
+
+- Lines are split on `\n` (a trailing `\r` is dropped). Blank lines and lines whose first non-space character is
+  `#` are skipped. A line may start with `export `.
+- `KEY=value`, with optional spaces around `KEY` and before the value. `KEY` follows the rule above.
+- **Unquoted value:** the rest of the line, ending at a space or tab followed by `#` (a comment), with trailing
+  spaces and tabs removed.
+- **Double-quoted value:** up to the next unescaped `"`, and it may span lines. `\n`, `\r`, `\t`, `\"`, `\\`
+  and `\$` are escapes; any other backslash is kept as typed. After the closing quote, only spaces and an optional
+  `# comment` may follow.
+- **Single-quoted value:** taken literally up to the next `'`, and it may span lines. Same rule after the quote.
+- No expansion: `${OTHER}` is kept as typed. A key that appears again replaces the earlier value and keeps the
+  earlier position.
+
+Writing a `.env` file (export, `vsp env write`): one `KEY=value` line per variable, in order. A value made only of
+`A–Z a–z 0–9 _ . / : @ % + , = -` (or empty) is written as is; any other value is written in double quotes with
+`\` → `\\`, `"` → `\"`, newline → `\n`, carriage return → `\r` and `$` → `\$`. Writers may add `#` comment lines
+at the top. Parsing a written file gives back the same variables.
+
+**Secret references.** A reference names one value: `vs://<vault>/<item>/<field>`. A `.env.vsp` file is a `.env`
+file whose values may be references; it's safe to commit, and `vsp run` resolves it.
+
+- Split on `/` into exactly three non-empty parts, then percent-decode each (`%XX`, UTF-8). Writers encode `%`,
+  `/`, `?` and `#` in names; readers accept everything else, spaces included, as typed.
+  An incomplete or non-hex escape, or bytes that aren't valid UTF-8, make the reference invalid (`bad_encoding`).
+- **Vault:** the vault whose ID equals the part, else whose name equals it ignoring case. **Item:** in that vault,
+  the item whose ID equals the part, else whose `title` equals it ignoring case.
+- **Field**, tried in this order, first stage with a match wins: an Environment variable whose `key` equals the
+  part exactly, then ignoring case; a built-in key (`password`, `credential`, `private_key`, `notes`, …); a
+  built-in field's label ignoring case (`API key` style labels shown in the apps); a custom field's `id`; a custom
+  field's `label` ignoring case.
+- More than one match at any step is an error that lists the candidates' IDs, never a guess. So is no match.
+- The value is the stored text. For a `totp` field it's the setup key or link, not a code (`vsp totp` gives codes).
 
 A type an app doesn't know is shown as a generic item (title, notes, custom fields) and its `type` is kept.
 

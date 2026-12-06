@@ -374,7 +374,7 @@ private struct ChangePasswordView: View {
 
 /// Extra security: a second password that alone unlocks the vault.
 private struct ExtraSecurityView: View {
-    enum Mode: Hashable { case add, change, remove }
+    enum Mode: Hashable { case add, change, forgot, remove }
 
     @Environment(PassStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -394,6 +394,7 @@ private struct ExtraSecurityView: View {
             if store.usesSecondPassword {
                 Picker("Action", selection: $mode) {
                     Text("Change").tag(Mode.change)
+                    Text("Forgot It").tag(Mode.forgot)
                     Text("Turn Off").tag(Mode.remove)
                 }
                 .pickerStyle(.segmented)
@@ -413,11 +414,21 @@ private struct ExtraSecurityView: View {
                     FormRow(label: "New second password", text: $new, secret: true)
                     Divider().padding(.leading, Space.lg)
                     FormRow(label: "Confirm new second password", text: $confirmation, secret: true)
+                case .forgot:
+                    FormRow(label: "Account password", text: $first, secret: true)
+                    Divider().padding(.leading, Space.lg)
+                    FormRow(label: "New second password", text: $new, secret: true)
+                    Divider().padding(.leading, Space.lg)
+                    FormRow(label: "Confirm new second password", text: $confirmation, secret: true)
                 case .remove:
                     FormRow(label: "Second password", text: $first, secret: true)
                     Divider().padding(.leading, Space.lg)
                     FormRow(label: "Account password", text: $new, secret: true)
                 }
+            }
+            if mode == .forgot {
+                Text("Your vault is open on this device, so you can set a new second password with your account password. If you're signed out everywhere, only your recovery key can open your vault: we can't reset a second password.")
+                    .font(.footnote).foregroundStyle(p.muted)
             }
             if mode == .remove {
                 Text("Your account password will unlock your vault again.").font(.footnote).foregroundStyle(p.muted)
@@ -425,7 +436,7 @@ private struct ExtraSecurityView: View {
                 StrengthMeter(password: new)
             }
             if let error { ErrorText(message: error) }
-            PrimaryButton(title: mode == .add ? "Turn On" : mode == .change ? "Save" : "Turn Off", working: working,
+            PrimaryButton(title: mode == .add ? "Turn On" : mode == .change || mode == .forgot ? "Save" : "Turn Off", working: working,
                           enabled: !first.isEmpty && !new.isEmpty, color: mode == .remove ? Danger : nil) {
                 working = true
                 error = nil
@@ -435,6 +446,7 @@ private struct ExtraSecurityView: View {
                         switch mode {
                         case .add: try await store.addSecondPassword(accountPassword: first, new: new, confirmation: confirmation)
                         case .change: try await store.changeSecondPassword(current: first, new: new, confirmation: confirmation)
+                        case .forgot: try await store.resetSecondPassword(accountPassword: first, new: new, confirmation: confirmation)
                         case .remove: try await store.removeSecondPassword(secondPassword: first, accountPassword: new)
                         }
                         dismiss()

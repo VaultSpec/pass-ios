@@ -452,6 +452,7 @@ struct MacUnlockPasswordView: View {
     @State private var password = ""
     @State private var working = false
     @State private var error: String?
+    @State private var showingHelp = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -468,8 +469,12 @@ struct MacUnlockPasswordView: View {
                 .onSubmit(submit)
             ErrorLine(message: error)
             WideButton(title: "Unlock", working: working, action: submit).disabled(password.isEmpty || working)
+            Button(previous ? "Forgot Your Previous Password?" : "Forgot Your Second Password?") { showingHelp = true }.buttonStyle(.link)
             Button("Cancel") { store.cancelSignUp() }.buttonStyle(.link)
         }
+        .alert("Forgot your password?", isPresented: $showingHelp) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(PassStore.forgotUnlockHelp(previous: previous)) }
     }
 
     private func submit() {
@@ -493,6 +498,7 @@ struct MacLockView: View {
     @State private var error: String?
     @State private var attempts = 0
     @State private var confirmingSignOut = false
+    @State private var showingHelp = false
     @FocusState private var focused: Bool
 
     private var canUseBiometrics: Bool { store.biometricsEnabled && store.biometryName != nil }
@@ -530,8 +536,17 @@ struct MacLockView: View {
             ErrorLine(message: error)
             WideButton(title: working ? "Unlocking…" : "Unlock", working: working, action: unlock)
                 .disabled(password.isEmpty || working)
-            Button("Not you? Sign out") { confirmingSignOut = true }.buttonStyle(.link)
+            HStack {
+                if store.usesSecondPassword {
+                    Button("Forgot Your Second Password?") { showingHelp = true }.buttonStyle(.link)
+                    Spacer()
+                }
+                Button("Not you? Sign out") { confirmingSignOut = true }.buttonStyle(.link)
+            }
         }
+        .alert("Forgot your password?", isPresented: $showingHelp) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(PassStore.forgotUnlockHelp(previous: false)) }
         .confirmationDialog("Sign out of VaultSpec Pass?", isPresented: $confirmingSignOut) {
             Button("Sign Out", role: .destructive) { Task { await store.signOut() } }
         } message: {

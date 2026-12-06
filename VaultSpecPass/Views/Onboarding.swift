@@ -459,6 +459,7 @@ struct LockView: View {
     @State private var error: String?
     @State private var attempts = 0
     @State private var confirmingSignOut = false
+    @State private var showingHelp = false
     @FocusState private var focus: FormField?
 
     var body: some View {
@@ -496,6 +497,10 @@ struct LockView: View {
                     ErrorText(message: error)
                     PrimaryButton(title: "Unlock", working: working, workingTitle: "Unlocking…", action: unlock)
                         .disabled(password.isEmpty)
+                    if store.usesSecondPassword {
+                        Button("Forgot Your Second Password?") { showingHelp = true }
+                            .buttonStyle(.plain).font(.footnote).foregroundStyle(p.muted)
+                    }
                     Button("Not you? Sign out") { confirmingSignOut = true }
                         .buttonStyle(.plain).font(.footnote).foregroundStyle(p.muted)
                 }
@@ -506,6 +511,9 @@ struct LockView: View {
         }
         .background { Backdrop() }
         .sensoryFeedback(.error, trigger: attempts)
+        .alert("Forgot your password?", isPresented: $showingHelp) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(PassStore.forgotUnlockHelp(previous: false)) }
         .confirmationDialog("Sign out of VaultSpec Pass?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("Sign Out", role: .destructive) { Task { await store.signOut() } }
         } message: {
@@ -542,6 +550,7 @@ struct UnlockPasswordView: View {
     @State private var password = ""
     @State private var working = false
     @State private var error: String?
+    @State private var showingHelp = false
     @FocusState private var focus: FormField?
 
     var body: some View {
@@ -565,6 +574,8 @@ struct UnlockPasswordView: View {
                 ErrorText(message: error)
                 PrimaryButton(title: "Unlock", working: working, workingTitle: "Unlocking…", action: submit)
                     .disabled(password.isEmpty)
+                Button(previous ? "Forgot Your Previous Password?" : "Forgot Your Second Password?") { showingHelp = true }
+                    .buttonStyle(.plain).foregroundStyle(p.accentText)
                 Button("Cancel", role: .cancel) { store.cancelSignUp() }.buttonStyle(.plain).foregroundStyle(p.muted)
             }
             .padding(24)
@@ -572,6 +583,9 @@ struct UnlockPasswordView: View {
         }
         .background { Backdrop() }
         .onAppear { focus = .password }
+        .alert("Forgot your password?", isPresented: $showingHelp) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(PassStore.forgotUnlockHelp(previous: previous)) }
     }
 
     private func submit() {

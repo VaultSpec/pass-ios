@@ -37,6 +37,13 @@ struct ProtocolVectorTests {
         }
     }
 
+    /// The same bytes as vaultspec_shared.protocol.reset_unlock_message for these inputs.
+    @Test func resetUnlockMessageMatchesTheServer() {
+        let message = VSP.resetUnlockMessage(userID: "5d0c2f1e-0000-4000-8000-000000000001",
+                                             salt: Data((0..<16).map { UInt8($0) }), authKey: Data((0..<32).map { UInt8($0) }))
+        #expect(message.base64URL == "dnNwOnYxOnJlc2V0LXVubG9jazo1ZDBjMmYxZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDE6AAECAwQFBgcICQoLDA0ODwABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f")
+    }
+
     @Test func kdfAndSubkeys() throws {
         let vectors = try #require(try load("test-vectors.json")["kdf"] as? [[String: Any]])
         for v in vectors {
