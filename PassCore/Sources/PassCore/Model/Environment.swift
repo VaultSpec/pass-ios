@@ -331,9 +331,12 @@ public nonisolated struct SecretReference: Equatable, Hashable, Sendable, Custom
         typealias Candidate = (id: String, name: String, value: String, secret: Bool)
         let variables: [Candidate] = p.variables.map { ($0.key, $0.key, $0.value, $0.secret) }
         let builtIns = p.type.fields + [FieldSpec(key: "notes", label: "Notes", kind: .text)]
-        let builtInValues: [(FieldSpec, Candidate)] = builtIns.compactMap { spec in
+        // Spelled out step by step: Xcode 26's compiler crashes on the one-line form.
+        let builtInValues: [(FieldSpec, Candidate)] = builtIns.compactMap { (spec: FieldSpec) -> (FieldSpec, Candidate)? in
             let value = p.text(spec.key)
-            return value.isEmpty ? nil : (spec, (spec.key, spec.key, value, spec.kind.secret))
+            if value.isEmpty { return nil }
+            let candidate: Candidate = (id: spec.key, name: spec.key, value: value, secret: spec.kind.secret)
+            return (spec, candidate)
         }
         let custom: [(CustomField, Candidate)] = p.customFields.map { ($0, ($0.id, $0.label, $0.value, $0.kind.secret)) }
         let stages: [[Candidate]] = [
