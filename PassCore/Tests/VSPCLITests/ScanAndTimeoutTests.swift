@@ -91,7 +91,9 @@ struct TimeoutTests {
 
     @Test func ignoringTheSignalDoesNotHelp() throws {
         let (status, _, took) = try run("trap '' TERM; while :; do sleep 0.1; done", 1)
-        #expect(status == Runner.timedOut && took < 8)
+        // About 4 seconds here (the timeout, two to give way, then the kill); shared CI machines can be much slower.
+        // What matters is that it ends at all: the script never would.
+        #expect(status == Runner.timedOut && took < 30)
     }
 
     @Test func aProcessLeftBehindCannotHoldItOpen() throws {
