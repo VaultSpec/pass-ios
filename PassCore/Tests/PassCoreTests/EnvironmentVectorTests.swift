@@ -2,12 +2,12 @@ import Foundation
 import Testing
 @testable import PassCore
 
-/// FE/spec/env-vectors.json: .env parsing and writing, secret references, and resolving them.
+/// spec/env-vectors.json (a copy of FE/spec/env-vectors.json): .env parsing and writing, secret references, and resolving them.
 struct EnvironmentVectorTests {
     private static let vectors: [String: Any] = {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appending(path: "spec/env-vectors.json")
+            .appending(path: "spec/env-vectors.json")
         return try! JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
     }()
 

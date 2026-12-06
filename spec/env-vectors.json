@@ -1,0 +1,571 @@
+{
+ "comment": "Environment items, .env files and secret references (protocol.md §6). Expected results are written from the spec, not produced by an implementation.",
+ "dotenv_parse": [
+  {
+   "name": "basics",
+   "input": "# comment\n\nPORT=3000\nexport NODE_ENV=development\n  HOST = localhost  \n",
+   "variables": [
+    [
+     "PORT",
+     "3000"
+    ],
+    [
+     "NODE_ENV",
+     "development"
+    ],
+    [
+     "HOST",
+     "localhost"
+    ]
+   ],
+   "invalid_lines": []
+  },
+  {
+   "name": "inline comments only after whitespace",
+   "input": "A=one # note\nB=two#three\nC=#hash\n",
+   "variables": [
+    [
+     "A",
+     "one"
+    ],
+    [
+     "B",
+     "two#three"
+    ],
+    [
+     "C",
+     "#hash"
+    ]
+   ],
+   "invalid_lines": []
+  },
+  {
+   "name": "empty and spaces",
+   "input": "EMPTY=\nSPACED=hello world\t \n",
+   "variables": [
+    [
+     "EMPTY",
+     ""
+    ],
+    [
+     "SPACED",
+     "hello world"
+    ]
+   ],
+   "invalid_lines": []
+  },
+  {
+   "name": "double quotes and escapes",
+   "input": "A=\"line1\\nline2\"\nB=\"tab\\there \\\"q\\\" back\\\\slash \\$HOME \\x\"\nC=\"x\" # ok\n",
+   "variables": [
+    [
+     "A",
+     "line1\nline2"
+    ],
+    [
+     "B",
+     "tab\there \"q\" back\\slash $HOME \\x"
+    ],
+    [
+     "C",
+     "x"
+    ]
+   ],
+   "invalid_lines": []
+  },
+  {
+   "name": "single quotes are literal",
+   "input": "A='no \\n escapes $HOME'\nB='it''\n",
+   "variables": [
+    [
+     "A",
+     "no \\n escapes $HOME"
+    ]
+   ],
+   "invalid_lines": [
+    2
+   ]
+  },
+  {
+   "name": "multi-line values",
+   "input": "KEY=\"-----BEGIN KEY-----\nabc\n-----END KEY-----\"\nNEXT=1\nRAW='a\nb'\n",
+   "variables": [
+    [
+     "KEY",
+     "-----BEGIN KEY-----\nabc\n-----END KEY-----"
+    ],
+    [
+     "NEXT",
+     "1"
+    ],
+    [
+     "RAW",
+     "a\nb"
+    ]
+   ],
+   "invalid_lines": []
+  },
+  {
+   "name": "no expansion",
+   "input": "A=${B}\nB=\"$C\"\n",
+   "variables": [
+    [
+     "A",
+     "${B}"
+    ],
+    [
+     "B",
+     "$C"
+    ]
+   ],
+   "invalid_lines": []
+  },
+  {
+   "name": "later duplicate replaces, keeps position",
+   "input": "A=1\nB=2\nA=3\n",
+   "variables": [
+    [
+     "A",
+     "3"
+    ],
+    [
+     "B",
+     "2"
+    ]
+   ],
+   "invalid_lines": []
+  },
+  {
+   "name": "invalid lines",
+   "input": "GOOD=1\nnot a variable\n1BAD=x\nBAD KEY=x\nQ=\"x\" trailing\nfoo.bar-baz=ok\n",
+   "variables": [
+    [
+     "GOOD",
+     "1"
+    ],
+    [
+     "foo.bar-baz",
+     "ok"
+    ]
+   ],
+   "invalid_lines": [
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "name": "unclosed quote",
+   "input": "A=1\nB=\"never closed\nC=2\n",
+   "variables": [
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "invalid_lines": [
+    2
+   ]
+  },
+  {
+   "name": "CRLF",
+   "input": "A=1\r\nB=\"x\"\r\n",
+   "variables": [
+    [
+     "A",
+     "1"
+    ],
+    [
+     "B",
+     "x"
+    ]
+   ],
+   "invalid_lines": []
+  }
+ ],
+ "dotenv_write": [
+  {
+   "variables": [
+    [
+     "PORT",
+     "3000"
+    ],
+    [
+     "URL",
+     "postgres://u:p@db:5432/app?ssl=1"
+    ],
+    [
+     "EMPTY",
+     ""
+    ]
+   ],
+   "output": "PORT=3000\nURL=\"postgres://u:p@db:5432/app?ssl=1\"\nEMPTY=\n"
+  },
+  {
+   "variables": [
+    [
+     "MSG",
+     "hello world"
+    ],
+    [
+     "Q",
+     "say \"hi\""
+    ],
+    [
+     "PEM",
+     "a\nb"
+    ],
+    [
+     "COST",
+     "$5"
+    ],
+    [
+     "BS",
+     "a\\b"
+    ]
+   ],
+   "output": "MSG=\"hello world\"\nQ=\"say \\\"hi\\\"\"\nPEM=\"a\\nb\"\nCOST=\"\\$5\"\nBS=\"a\\\\b\"\n"
+  },
+  {
+   "variables": [
+    [
+     "SAFE",
+     "A-z_0.9/:@%+,="
+    ]
+   ],
+   "output": "SAFE=A-z_0.9/:@%+,=\n"
+  }
+ ],
+ "looks_secret": [
+  [
+   "STRIPE_SECRET_KEY",
+   "sk_test_x",
+   true
+  ],
+  [
+   "GITHUB_TOKEN",
+   "x",
+   true
+  ],
+  [
+   "DB_PASSWORD",
+   "x",
+   true
+  ],
+  [
+   "SENTRY_DSN",
+   "https://x@sentry.io/1",
+   true
+  ],
+  [
+   "DATABASE_URL",
+   "postgres://app:hunter2@localhost/acme",
+   true
+  ],
+  [
+   "DATABASE_URL",
+   "postgres://localhost/acme",
+   false
+  ],
+  [
+   "PORT",
+   "3000",
+   false
+  ],
+  [
+   "NODE_ENV",
+   "production",
+   false
+  ],
+  [
+   "API_BASE_URL",
+   "https://api.example.com",
+   false
+  ]
+ ],
+ "references": [
+  {
+   "ref": "vs://Work/Stripe/credential",
+   "vault": "Work",
+   "item": "Stripe",
+   "field": "credential"
+  },
+  {
+   "ref": "VS://work/acme api%2Fdev/DATABASE_URL",
+   "vault": "work",
+   "item": "acme api/dev",
+   "field": "DATABASE_URL"
+  },
+  {
+   "ref": "vs://Personal/50%25 off/password",
+   "vault": "Personal",
+   "item": "50% off",
+   "field": "password"
+  },
+  {
+   "ref": "vs://Work/Stripe",
+   "error": "wrong_shape"
+  },
+  {
+   "ref": "vs://Work//password",
+   "error": "wrong_shape"
+  },
+  {
+   "ref": "vs://a/b/c/d",
+   "error": "wrong_shape"
+  },
+  {
+   "ref": "https://Work/Stripe/credential",
+   "error": "not_a_reference"
+  },
+  {
+   "ref": "vs://Work/%ZZ/x",
+   "error": "bad_encoding"
+  },
+  {
+   "ref": "vs://Work/%FF/x",
+   "error": "bad_encoding"
+  },
+  {
+   "ref": "vs://Work/%E2%82/x",
+   "error": "bad_encoding"
+  },
+  {
+   "ref": "vs://Work/%C0%80/x",
+   "error": "bad_encoding"
+  },
+  {
+   "ref": "vs://Work/%-1/x",
+   "error": "bad_encoding"
+  },
+  {
+   "ref": "vs://Work/100%/x",
+   "error": "bad_encoding"
+  },
+  {
+   "ref": "vs://Work/caf%C3%A9 a+b/x",
+   "vault": "Work",
+   "item": "café a+b",
+   "field": "x"
+  }
+ ],
+ "reference_writing": [
+  [
+   [
+    "Work",
+    "acme api/dev",
+    "DATABASE_URL"
+   ],
+   "vs://Work/acme api%2Fdev/DATABASE_URL"
+  ],
+  [
+   [
+    "Personal",
+    "50% off?",
+    "pass#1"
+   ],
+   "vs://Personal/50%25 off%3F/pass%231"
+  ]
+ ],
+ "resolve": {
+  "vaults": [
+   {
+    "id": "v1",
+    "name": "Work"
+   },
+   {
+    "id": "v2",
+    "name": "Personal"
+   },
+   {
+    "id": "v3",
+    "name": "work"
+   }
+  ],
+  "items": [
+   {
+    "id": "i1",
+    "vault": "v1",
+    "payload": {
+     "type": "api_credential",
+     "title": "Stripe",
+     "credential": "sk_test_1",
+     "username": "acme",
+     "favorite": false,
+     "fields": [
+      {
+       "id": "f1",
+       "label": "Webhook secret",
+       "kind": "concealed",
+       "value": "whsec_1"
+      },
+      {
+       "id": "f2",
+       "label": "credential",
+       "kind": "text",
+       "value": "custom"
+      }
+     ]
+    }
+   },
+   {
+    "id": "i2",
+    "vault": "v1",
+    "payload": {
+     "type": "environment",
+     "title": "acme-api / development",
+     "project": "acme-api",
+     "stage": "development",
+     "favorite": false,
+     "variables": [
+      {
+       "key": "DATABASE_URL",
+       "value": "postgres://app:pw@localhost/acme",
+       "secret": true
+      },
+      {
+       "key": "PORT",
+       "value": "3000",
+       "secret": false
+      },
+      {
+       "key": "port",
+       "value": "lower"
+      }
+     ]
+    }
+   },
+   {
+    "id": "i3",
+    "vault": "v2",
+    "payload": {
+     "type": "login",
+     "title": "GitHub",
+     "username": "alex",
+     "password": "gh-pass",
+     "favorite": false
+    }
+   },
+   {
+    "id": "i4",
+    "vault": "v2",
+    "payload": {
+     "type": "login",
+     "title": "github",
+     "username": "bot",
+     "password": "bot-pass",
+     "favorite": false
+    }
+   },
+   {
+    "id": "i5",
+    "vault": "v2",
+    "payload": {
+     "type": "note",
+     "title": "Recovery",
+     "notes": "keep safe",
+     "favorite": false
+    }
+   }
+  ],
+  "cases": [
+   {
+    "ref": "vs://v1/Stripe/credential",
+    "value": "sk_test_1",
+    "field": "credential",
+    "secret": true
+   },
+   {
+    "ref": "vs://v1/stripe/Webhook Secret",
+    "value": "whsec_1",
+    "field": "Webhook secret",
+    "secret": true
+   },
+   {
+    "ref": "vs://v1/i1/f2",
+    "value": "custom",
+    "field": "credential",
+    "secret": false
+   },
+   {
+    "ref": "vs://v1/Stripe/username",
+    "value": "acme",
+    "field": "username",
+    "secret": false
+   },
+   {
+    "ref": "vs://v1/acme-api %2F development/DATABASE_URL",
+    "value": "postgres://app:pw@localhost/acme",
+    "field": "DATABASE_URL",
+    "secret": true
+   },
+   {
+    "ref": "vs://v1/i2/PORT",
+    "value": "3000",
+    "field": "PORT",
+    "secret": false
+   },
+   {
+    "ref": "vs://v1/i2/port",
+    "value": "lower",
+    "field": "port",
+    "secret": true
+   },
+   {
+    "ref": "vs://v1/i2/Port",
+    "error": "ambiguous",
+    "ids": [
+     "PORT",
+     "port"
+    ]
+   },
+   {
+    "ref": "vs://v1/i2/project",
+    "value": "acme-api",
+    "field": "project",
+    "secret": false
+   },
+   {
+    "ref": "vs://Work/Stripe/credential",
+    "error": "ambiguous",
+    "ids": [
+     "v1",
+     "v3"
+    ]
+   },
+   {
+    "ref": "vs://Personal/github/password",
+    "error": "ambiguous",
+    "ids": [
+     "i3",
+     "i4"
+    ]
+   },
+   {
+    "ref": "vs://Personal/i4/password",
+    "value": "bot-pass",
+    "field": "password",
+    "secret": true
+   },
+   {
+    "ref": "vs://personal/Recovery/notes",
+    "value": "keep safe",
+    "field": "notes",
+    "secret": false
+   },
+   {
+    "ref": "vs://Personal/Recovery/password",
+    "error": "field_not_found"
+   },
+   {
+    "ref": "vs://Personal/Nope/password",
+    "error": "item_not_found"
+   },
+   {
+    "ref": "vs://Home/GitHub/password",
+    "error": "vault_not_found"
+   }
+  ]
+ }
+}
