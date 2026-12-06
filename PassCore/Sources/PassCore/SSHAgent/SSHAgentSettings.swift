@@ -62,14 +62,38 @@ public nonisolated extension SSHAgentServer {
     /// The app behind a client: the coding agent if one is above it, or else the outermost program, like Terminal.
     /// An agent's approvals are its own, not those of the terminal it runs in.
     static func app(of pid: pid_t) -> SSHApprovals.App {
-        app(in: ControlPeer.chain(from: pid))
+        app(in: ControlPeer.chain(from: pid), responsible: responsiblePath)
     }
 
-    static func app(in chain: [ControlPeer.Ancestor]) -> SSHApprovals.App {
+    /// `responsible` gives the path of the app macOS holds responsible for a process (the app that launched a
+    /// helper or a background program), so a bare program like node is named with the app it runs for.
+    static func app(in chain: [ControlPeer.Ancestor], responsible: (pid_t) -> String? = { _ in nil }) -> SSHApprovals.App {
         let plumbing: Set<String> = ["login", "launchd", "sshd", "tmux", "screen"]
         let chosen = chain.last { ControlPeer.agent(in: [$0]) != nil } ?? chain.last { !plumbing.contains($0.name) }
         guard let chosen else { return SSHApprovals.App(name: "Unknown app", pid: 0, started: 0) }
-        return SSHApprovals.App(name: ControlPeer.agent(in: [chosen]) ?? chosen.name, pid: chosen.pid, started: started(chosen.pid))
+        var name = ControlPeer.agent(in: [chosen]) ?? chosen.name
+        if ControlPeer.agent(in: [chosen]) == nil, appName(chosen.path) == nil,
+           let owner = appName(responsible(chosen.pid)), owner != name {
+            name = "\(name) (\(owner))"
+        }
+        return SSHApprovals.App(name: name, pid: chosen.pid, started: started(chosen.pid))
+    }
+
+    /// The outermost app bundle in a path: "Visual Studio Code" for …/Visual Studio Code.app/…/Code Helper.app/….
+    static func appName(_ path: String?) -> String? {
+        guard let path else { return nil }
+        return path.split(separator: "/").first { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) }
+    }
+
+    /// The executable of the process macOS holds responsible for `pid`, if it's another one.
+    static func responsiblePath(_ pid: pid_t) -> String? {
+        typealias Responsible = @convention(c) (pid_t) -> pid_t
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid") else { return nil }
+        let owner = unsafeBitCast(symbol, to: Responsible.self)(pid)
+        guard owner > 0, owner != pid else { return nil }
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard proc_pidpath(owner, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return String(cString: buffer)
     }
 
     /// Microseconds since 1970, or 0.

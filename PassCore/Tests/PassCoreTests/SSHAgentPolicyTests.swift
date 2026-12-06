@@ -188,6 +188,12 @@ struct SSHAgentPolicyTests {
         let agent = SSHAgentServer.app(in: [p(50, "ssh"), p(45, "zsh"), claude] + terminal)
         #expect(agent.pid == 40 && agent.name == "claude")
         #expect(SSHAgentServer.app(in: []).started == 0)
+        // A bare program is named with the app responsible for it; one inside an app keeps its name.
+        let code = "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)"
+        #expect(SSHAgentServer.app(in: [p(50, "ssh"), p(45, "node", "/opt/homebrew/bin/node")], responsible: { _ in code }).name
+                == "node (Visual Studio Code)")
+        #expect(SSHAgentServer.app(in: [p(50, "ssh"), p(45, "node", "/opt/homebrew/bin/node")]).name == "node")
+        #expect(SSHAgentServer.app(in: [p(50, "ssh")] + terminal, responsible: { _ in code }).name == "Terminal")
 
         // vsp's approvals: yours at the prompt, but not an agent's, nor a program cut off from the shell.
         #expect(ControlPeer.mayReuseApproval(ancestors: terminal, pid: 60, session: 30))

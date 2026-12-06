@@ -54,8 +54,9 @@ enum ApprovalPanel {
             panel.onEscape = { answer.give(false) }
             panel.present()
 
-            // The embedded Touch ID view only takes over once it's on screen.
-            if biometrics {
+            // The embedded Touch ID view only takes over once it's in the panel on screen: asking before that
+            // brings up the system's own Touch ID sheet instead.
+            model.touchIDShown = {
                 Task {
                     let ok = (try? await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
                                                                 localizedReason: request.reason)) ?? false
@@ -88,6 +89,8 @@ enum ApprovalPanel {
         var lasts: SSHApproval
         var deny: () -> Void = {}
         var allowWithPassword: () -> Void = {}
+        /// Starts Touch ID; called once, when the Touch ID view is in the panel.
+        var touchIDShown: (() -> Void)?
         init(context: LAContext, biometrics: Bool, lasts: SSHApproval) {
             self.context = context; self.biometrics = biometrics; self.lasts = lasts
         }
@@ -237,7 +240,11 @@ private struct ApprovalView: View {
                 Spacer()
                 if model.biometrics && !model.touchIDFailed {
                     Text("Touch ID to allow").foregroundStyle(.secondary)
-                    TouchIDButton(context: model.context)
+                    TouchIDButton(context: model.context) {
+                        let start = model.touchIDShown
+                        model.touchIDShown = nil
+                        start?()
+                    }
                         .frame(width: 30, height: 30)
                 } else {
                     if model.touchIDFailed { Text("Touch ID didn't match").font(.callout).foregroundStyle(.secondary) }
@@ -263,17 +270,35 @@ private struct ApprovalView: View {
     }
 }
 
-/// The Touch ID control inside the panel, tied to the context being evaluated.
+/// The Touch ID control inside the panel, tied to the context being evaluated. `shown` runs once it's in a window.
 private struct TouchIDButton: NSViewRepresentable {
     let context: LAContext
-    func makeNSView(context _: Context) -> LAAuthenticationView {
+    let shown: () -> Void
+
+    final class Host: NSView {
+        var shown: (() -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, let shown else { return }
+            self.shown = nil
+            // After this layout pass, so the view is on screen when Touch ID starts.
+            DispatchQueue.main.async(execute: shown)
+        }
+    }
+
+    func makeNSView(context _: Context) -> Host {
+        let host = Host(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
         let view = LAAuthenticationView(context: context, controlSize: .small)
         view.wantsLayer = true
         view.layer?.masksToBounds = true
-        return view
+        view.frame = host.bounds
+        view.autoresizingMask = [.width, .height]
+        host.addSubview(view)
+        host.shown = shown
+        return host
     }
-    func updateNSView(_: LAAuthenticationView, context _: Context) {}
-    func sizeThatFits(_: ProposedViewSize, nsView _: LAAuthenticationView, context _: Context) -> CGSize? {
+    func updateNSView(_: Host, context _: Context) {}
+    func sizeThatFits(_: ProposedViewSize, nsView _: Host, context _: Context) -> CGSize? {
         CGSize(width: 30, height: 30)
     }
 }
