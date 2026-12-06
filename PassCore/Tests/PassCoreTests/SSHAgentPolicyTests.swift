@@ -205,6 +205,11 @@ struct SSHAgentPolicyTests {
         // A folder that happens to be called claude isn't Claude Code.
         #expect(ControlPeer.agent(in: [p(1, "node", "/Users/me/claude/bin/node"), p(2, "Code", nil)]) == nil)
         #expect(ControlPeer.agent(in: [p(1, "claude.exe", "/opt/claude")]) == "claude")
+        // Claude Code inside the Claude desktop app: a per-version app bundle whose program is "claude".
+        let desktop = p(5105, "claude", "/Users/me/Library/Application Support/Claude/claude-code/2.1.335/b86f1352acdc/claude.app/Contents/MacOS/claude")
+        let chain = [p(6005, "zsh", "/bin/zsh"), desktop, p(4725, "Claude", "/Applications/Claude.app/Contents/MacOS/Claude")]
+        #expect(ControlPeer.agent(in: chain) == "claude")
+        #expect(!ControlPeer.mayReuseApproval(ancestors: chain, pid: 7000, session: 6005))
     }
 
     /// Whatever is sent, the agent answers and never signs.
@@ -216,7 +221,9 @@ struct SSHAgentPolicyTests {
         bind += SSHKeys.string(signature); bind += Data([0])
         let good: [Data] = [Data([11]), sign, bind]
         var random = SystemRandomNumberGenerator()
-        for round in 0..<4000 {
+        // CI runs more rounds (VSP_FUZZ_ROUNDS); 4000 keeps local runs quick.
+        let rounds = Int(ProcessInfo.processInfo.environment["VSP_FUZZ_ROUNDS"] ?? "") ?? 4000
+        for round in 0..<rounds {
             var request = good[round % good.count]
             switch round % 3 {
             case 0: request = request.prefix(Int.random(in: 0...request.count, using: &random))

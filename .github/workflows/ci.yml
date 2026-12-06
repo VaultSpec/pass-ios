@@ -1,0 +1,85 @@
+# Tests and builds on every push and pull request. See PLAN-developer.md, R2.
+#  - PassCore and vsp tests, including the SSH agent against real OpenSSH (ssh-add, ssh-keygen -Y sign, ssh to a
+#    throwaway sshd on localhost, a signed git commit), the MCP tools, and longer fuzzing of the agent parser.
+#  - The iPhone and Mac apps build, unsigned.
+#  - On version tags, the Mac release script's dry run (an unsigned DMG, kept as an artifact).
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: PassCore and vsp tests
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          xcodebuild -version
+          swift --version
+          ssh -V
+      - name: No logging in app code
+        run: scripts/check-no-logging.sh
+      - name: Test
+        working-directory: PassCore
+        env:
+          # The sshd round-trip tests fail here rather than skip, and the parser fuzzing runs longer than locally.
+          VSP_REQUIRE_SSHD: "1"
+          VSP_FUZZ_ROUNDS: "100000"
+        run: swift test
+
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Mac
+            scheme: VaultSpecPassMac
+            destination: generic/platform=macOS
+          - name: iPhone
+            scheme: VaultSpecPass
+            destination: generic/platform=iOS Simulator
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          # The full log is long; on failure, show its errors and the end of it.
+          if ! xcodebuild build -project VaultSpecPass.xcodeproj -scheme "${{ matrix.scheme }}" -configuration Debug \
+              -destination "${{ matrix.destination }}" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO > build.log 2>&1; then
+            grep -E "error:" build.log | head -50
+            tail -30 build.log
+            exit 1
+          fi
+          tail -1 build.log
+
+  release-dry-run:
+    name: Mac release dry run
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, build]
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package an unsigned DMG
+        run: scripts/release-mac.sh --dry-run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VaultSpec-Pass-unsigned-dmg
+          path: build/release/*.dmg
+          retention-days: 14

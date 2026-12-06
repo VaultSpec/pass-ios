@@ -130,7 +130,7 @@ struct SSHAgentTests {
     }
 }
 
-private nonisolated final class Approvals: @unchecked Sendable {
+nonisolated final class Approvals: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [(String, SSHSignPurpose, String)] = []
     func record(_ name: String, _ purpose: SSHSignPurpose, _ client: String) { lock.withLock { entries.append((name, purpose, client)) } }
