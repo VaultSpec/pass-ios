@@ -6,6 +6,7 @@ struct MainWindow: View {
     @Environment(PassStore.self) private var store
     @State private var browser = Browser()
     @State private var columns = NavigationSplitViewVisibility.all
+    @State private var dropTargeted = false
 
     private var selectedItem: Item? { browser.selection.flatMap { id in store.items.first { $0.id == id } } }
 
@@ -73,6 +74,34 @@ struct MainWindow: View {
         }
         .onChange(of: browser.selection) { if let id = browser.selection { AppServices.shared.recents.add(id) } }
         .onChange(of: store.phase) { AppServices.shared.requests.securityCheck = false }
+        .sheet(item: $browser.importing) { request in
+            MacImportView(dropped: request.file) { vault in browser.sidebar = .vault(vault) }
+        }
+        .sheet(isPresented: $browser.exporting) {
+            MacExportView { message in browser.show(message) }
+        }
+        // An export file dropped anywhere on the window starts an import.
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first, url.isFileURL, browser.importing == nil,
+                  let data = try? Data(contentsOf: url) else { return false }
+            browser.importing = .init(file: ImportFile(name: url.lastPathComponent, data: data))
+            return true
+        } isTargeted: { dropTargeted = $0 }
+        .overlay {
+            if dropTargeted {
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(.tint, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                    .background(.tint.opacity(0.06), in: .rect(cornerRadius: 14))
+                    .overlay {
+                        Label("Drop to import", systemImage: "square.and.arrow.down")
+                            .font(.title3.weight(.semibold))
+                            .padding(.horizontal, 16).padding(.vertical, 10)
+                            .glassEffect(.regular, in: .capsule)
+                    }
+                    .padding(8)
+                    .allowsHitTesting(false)
+            }
+        }
         .sheet(isPresented: $browser.newItemPicker) {
             NewItemPicker { type in
                 browser.newItemPicker = false

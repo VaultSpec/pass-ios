@@ -613,6 +613,45 @@ public final class PassStore {
         }
     }
 
+    /// Encrypts and uploads many new items, six at a time (import). `progress` gets the count done so far.
+    /// Returns how many couldn't be saved.
+    public func importItems(_ payloads: [ItemPayload], into vaultID: String, progress: (Int) -> Void = { _ in }) async throws -> Int {
+        guard let vault = vaults.first(where: { $0.id == vaultID && $0.canEdit }) else {
+            throw Failure.message("Choose a vault you can edit.")
+        }
+        #if DEBUG
+        if isDemo {
+            items += payloads.map { Item(id: UUID().uuidString.lowercased(), vaultID: vaultID, version: 1, payload: $0) }
+            progress(payloads.count)
+            return 0
+        }
+        #endif
+        let api = api, key = vault.key
+        var failed = 0, done = 0, next = 0
+        await withTaskGroup(of: (String, APIClient.RemoteItem?).self) { group in
+            func start() {
+                guard next < payloads.count else { return }
+                let payload = payloads[next]
+                next += 1
+                group.addTask {
+                    let id = UUID().uuidString.lowercased()
+                    guard let envelope = try? VSP.encryptJSON(key, payload, aad: VSP.AAD.item(vault: vaultID, item: id)) else { return (id, nil) }
+                    return (id, try? await api.putItem(vault: vaultID, item: id, data: envelope, expectedVersion: 0))
+                }
+            }
+            for _ in 0..<6 { start() }
+            while let (id, remote) = await group.next() {
+                if let remote { cache.items[id] = remote } else { failed += 1 }
+                done += 1
+                progress(done)
+                start()
+            }
+        }
+        try? LocalStore.save(cache: cache)
+        rebuild()
+        return failed
+    }
+
     private func discard(_ files: [Attachment], vault: String) async {
         for file in files { try? await api.deleteAttachment(vault: vault, id: file.id) }
     }

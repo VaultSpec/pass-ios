@@ -29,6 +29,9 @@ final class Browser {
     var confirmingDelete: Item?
     var newItemPicker = false
     var vaultEditor: VaultEditRequest?
+    /// File ▸ Import, or a file dropped on the window.
+    var importing: ImportRequest?
+    var exporting = false
     var toast: String?
     var revealAll = false
     @ObservationIgnored private var toastTask: Task<Void, Never>?
@@ -37,6 +40,11 @@ final class Browser {
         let id = UUID()
         /// nil: a new vault.
         var vault: VaultInfo?
+    }
+
+    struct ImportRequest: Identifiable {
+        let id = UUID()
+        var file: ImportFile?
     }
 
     struct EditRequest: Identifiable {
@@ -114,6 +122,14 @@ struct PassCommands: Commands {
             Button("New Item…") { browser?.newItemPicker = true }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(!unlocked || browser == nil)
+        }
+        CommandGroup(replacing: .importExport) {
+            Button("Import…") { browser?.importing = .init() }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
+                .disabled(!unlocked || browser == nil)
+            Button("Export…") { browser?.exporting = true }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(!unlocked || browser == nil || store.items.isEmpty)
         }
         CommandMenu("Item") {
             Button("Copy Password") { if let item { browser?.copyPassword(item) } }
