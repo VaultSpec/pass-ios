@@ -74,6 +74,14 @@ struct GenerateSSHKeySheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @State private var algorithm = SSHKeys.Algorithm.ed25519
+
+    private var hint: String {
+        switch algorithm {
+        case .ed25519: "Recommended. Short, fast and supported by GitHub, GitLab and OpenSSH 6.5 or later."
+        case .ecdsaP256: "For servers and security policies that require NIST curves (FIPS)."
+        case .rsa4096: "For older servers and devices that don't accept Ed25519."
+        }
+    }
     @State private var comment = ""
     @State private var working = false
     @State private var error: String?
@@ -100,9 +108,7 @@ struct GenerateSSHKeySheet: View {
                         ForEach(SSHKeys.Algorithm.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    Text(algorithm == .ed25519
-                         ? "Recommended. Short, fast and supported by GitHub, GitLab and OpenSSH 6.5 or later."
-                         : "For older servers and devices that don't accept Ed25519.")
+                    Text(hint)
                         .font(.footnote).foregroundStyle(p.muted)
                         .padding(.horizontal, Space.sm)
                     FormCard {

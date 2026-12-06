@@ -166,7 +166,7 @@ top-level strings; blank ones are left out. Dates are `YYYY-MM-DD`.
 - `passphrase` is the key file's own passphrase, only for keys that have one.
 - `key_type` is the SSH key type name (`ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256`, …), for display. Apps
   that don't set it read it from `public_key`.
-- **Generated keys** are Ed25519 (default) or RSA 4096, written unencrypted in OpenSSH format exactly as
+- **Generated keys** are Ed25519 (default), ECDSA P-256 or RSA 4096, written unencrypted in OpenSSH format exactly as
   `ssh-keygen` would (the item is already encrypted): cipher and KDF `none`, two equal random 32-bit checkints,
   the comment, then padding bytes 1, 2, 3… to a multiple of 8, base64 wrapped at 70 characters. The comment
   defaults to the item title.

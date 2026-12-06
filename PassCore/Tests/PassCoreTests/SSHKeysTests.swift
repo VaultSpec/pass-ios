@@ -35,13 +35,24 @@ struct SSHKeysTests {
     }
 
     @Test func writesRSALikeTheReference() throws {
-        let v = try #require((try vectors()["generate"] as? [[String: Any]])?.last)
+        let v = try #require((try vectors()["generate"] as? [[String: Any]])?[1])
         let pair = SSHKeys.rsa(n: try number(v["n"]), e: try number(v["e"]), d: try number(v["d"]), p: try number(v["p"]),
                                q: try number(v["q"]), iqmp: try number(v["iqmp"]), comment: try #require(v["comment"] as? String),
                                checkint: try checkint(v["checkint"]))
         #expect(pair.privateKey == v["private_key"] as? String)
         #expect(pair.publicKey == v["public_key"] as? String)
         #expect(pair.fingerprint == v["fingerprint"] as? String)
+    }
+
+    @Test func writesECDSALikeTheReference() throws {
+        let all = try #require(try vectors()["generate"] as? [[String: Any]])
+        let v = try #require(all.first { $0["key_type"] as? String == "ecdsa-sha2-nistp256" })
+        let pair = try SSHKeys.ecdsaP256(scalar: try number(v["scalar"]), comment: try #require(v["comment"] as? String),
+                                         checkint: try checkint(v["checkint"]))
+        #expect(pair.privateKey == v["private_key"] as? String)
+        #expect(pair.publicKey == v["public_key"] as? String)
+        #expect(pair.fingerprint == v["fingerprint"] as? String)
+        #expect(pair.keyType == "ecdsa-sha2-nistp256")
     }
 
     @Test func readsEveryFormat() throws {

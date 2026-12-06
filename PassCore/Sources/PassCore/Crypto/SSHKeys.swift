@@ -8,6 +8,7 @@ import Security
 public nonisolated enum SSHKeys {
     public enum Algorithm: String, CaseIterable, Identifiable, Sendable {
         case ed25519 = "Ed25519"
+        case ecdsaP256 = "ECDSA P-256"
         case rsa4096 = "RSA 4096"
         public var id: String { rawValue }
     }
@@ -57,6 +58,8 @@ public nonisolated enum SSHKeys {
         switch algorithm {
         case .ed25519:
             return ed25519(seed: Curve25519.Signing.PrivateKey().rawRepresentation, comment: comment, checkint: checkint)
+        case .ecdsaP256:
+            return try ecdsaP256(scalar: P256.Signing.PrivateKey().rawRepresentation, comment: comment, checkint: checkint)
         case .rsa4096:
             let attributes: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 4096]
             guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, nil),
@@ -73,6 +76,13 @@ public nonisolated enum SSHKeys {
         let publicKey = (try! Curve25519.Signing.PrivateKey(rawRepresentation: seed)).publicKey.rawRepresentation
         let blob = string("ssh-ed25519") + string(publicKey)
         return pair(blob: blob, fields: blob + string(seed + publicKey), comment: comment, checkint: checkint)
+    }
+
+    /// A P-256 key from its 32-byte private scalar, as ssh-keygen -t ecdsa writes it.
+    public static func ecdsaP256(scalar: Data, comment: String, checkint: UInt32) throws -> KeyPair {
+        guard let key = try? P256.Signing.PrivateKey(rawRepresentation: scalar) else { throw Failure.generation }
+        let blob = string("ecdsa-sha2-nistp256") + string("nistp256") + string(key.publicKey.x963Representation)
+        return pair(blob: blob, fields: blob + mpint(scalar), comment: comment, checkint: checkint)
     }
 
     /// RSA numbers as unsigned big-endian bytes; `iqmp` is q⁻¹ mod p.
