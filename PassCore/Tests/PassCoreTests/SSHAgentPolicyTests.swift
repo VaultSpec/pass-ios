@@ -147,16 +147,20 @@ struct SSHAgentPolicyTests {
         var a = SSHApprovals()
         let now = Date()
         // Each check records the approval for as long as the prompt said, then asks.
-        func covers(_ rule: SSHApproval, key: String = "k", app other: SSHApprovals.App? = nil, forwarded: Bool = false, after: Double = 0, running: Bool = true) -> Bool {
+        func covers(_ rule: SSHApproval, key: String = "k", forwarded: Bool = false, after: Double = 0, running: Bool = true) -> Bool {
             a.record("k", app, lasting: rule, now: now)
-            return a.covers(key, other ?? app, forwarded: forwarded, now: now.addingTimeInterval(after)) { _ in running }
+            return a.covers(key, app, forwarded: forwarded, now: now.addingTimeInterval(after)) { _ in running }
         }
         #expect(covers(.untilLocked) && covers(.untilAppQuits) && covers(.minutes(5), after: 299))
         #expect(!covers(.minutes(5), after: 300) && !covers(.minutes(5), after: -1) && !covers(.everyTime))
         #expect(!covers(.untilLocked, key: "other") && !covers(.untilLocked, forwarded: true) && !covers(.untilAppQuits, running: false))
         // The same name, or a reused PID, is another program.
-        #expect(!covers(.untilLocked, app: .init(name: "Terminal", pid: 6, started: 100)))
-        #expect(!covers(.untilLocked, app: .init(name: "Terminal", pid: 5, started: 101)))
+        a.record("k", app, lasting: .untilLocked, now: now)
+        let otherPID = SSHApprovals.App(name: "Terminal", pid: 6, started: 100)
+        let reusedPID = SSHApprovals.App(name: "Terminal", pid: 5, started: 101)
+        #expect(otherPID != app && reusedPID != app)
+        #expect(!a.covers("k", otherPID, forwarded: false, now: now) { _ in true })
+        #expect(!a.covers("k", reusedPID, forwarded: false, now: now) { _ in true })
         a.record("k", app, lasting: .untilLocked, now: now)
         a.endAll()
         #expect(!a.covers("k", app, forwarded: false, now: now) { _ in true })
