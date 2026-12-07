@@ -112,6 +112,8 @@ final class WindowRequests {
 
 /// Keeps the app running from the Dock while the window is closed, like other password managers, and locks on quit.
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) { MacAppearance.apply() }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

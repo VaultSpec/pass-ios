@@ -79,9 +79,17 @@ struct MacSettingsView: View {
 
 private struct GeneralPane: View {
     @AppStorage(MacPrefs.clipboardKey, store: Shared.defaults) private var clearClipboard = 90
+    @AppStorage(MacPrefs.appearanceKey, store: Shared.defaults) private var appearance: MacAppearance = .system
 
     var body: some View {
         Form {
+            Section {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(MacAppearance.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+            .onChange(of: appearance) { _, value in MacAppearance.apply(value.rawValue) }
             LoginItemSection()
             QuickAccessSection()
             Section {

@@ -2,12 +2,35 @@ import AppKit
 import Observation
 import PassCore
 
+/// Light, dark, or whatever macOS is set to. Applied to the whole app, so the menu bar window and panels follow it too.
+enum MacAppearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: Self { self }
+
+    var label: String {
+        switch self {
+        case .system: "System"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+
+    @MainActor static func apply(_ raw: String? = Shared.defaults.string(forKey: MacPrefs.appearanceKey)) {
+        switch MacAppearance(rawValue: raw ?? "") ?? .system {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 /// Mac preferences, in the shared group so the SSH agent and CLI (M2, M3) follow the same rules.
 enum MacPrefs {
     static let autoLockKey = "mac.autoLockMinutes"
     static let lockOnSleepKey = "mac.lockOnSleep"
     static let clipboardKey = "mac.clearClipboardSeconds"
     static let menuBarKey = "mac.showInMenuBar"
+    static let appearanceKey = "mac.appearance"
 
     /// Minutes of inactivity before locking; 0 = never.
     static let autoLockChoices = [1, 5, 10, 30, 60, 240, 0]
