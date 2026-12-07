@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Environment(\.navClearance) private var clearance
     var embedded = false
     @AppStorage(AutoLock.key) private var autoLock = AutoLock.default
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var showingPassword = false
     @State private var showingExtraSecurity = false
     @State private var showingDelete = false
@@ -54,6 +55,11 @@ struct SettingsView: View {
                     }
                     .padding(Space.lg)
                     .passCard(radius: Radius.large)
+
+                    settingsGroup("Appearance") {
+                        SegmentedPills(choices: Appearance.allCases.map { ($0, $0.label) }, selection: $appearance)
+                            .padding(Space.lg)
+                    }
 
                     settingsGroup("Vaults") {
                         settingsAction("Vaults & File Storage", symbol: "square.stack.3d.up",
@@ -302,6 +308,28 @@ struct SegmentedPills<T: Hashable>: View {
                 }
                 .buttonStyle(.plain)
             }
+        }
+    }
+}
+
+/// Light, dark, or the same as iOS. Set on the app's window, so every screen and sheet follows it.
+enum Appearance: String, CaseIterable {
+    case system, light, dark
+    static let key = "appearance"
+
+    var label: String {
+        switch self {
+        case .system: "System"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
         }
     }
 }

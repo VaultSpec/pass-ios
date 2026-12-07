@@ -15,10 +15,17 @@ struct VaultSpecPassApp: App {
         WindowGroup {
             RootView()
                 .environment(store)
-                #if DEBUG
-                .preferredColorScheme(DebugOptions.colorScheme)
-                #endif
+                .preferredColorScheme(colorScheme)
         }
+    }
+
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
+
+    private var colorScheme: ColorScheme? {
+        #if DEBUG
+        if let forced = DebugOptions.colorScheme { return forced }
+        #endif
+        return appearance.colorScheme
     }
 }
 
