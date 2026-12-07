@@ -26,12 +26,7 @@ enum BrandIconPack {
         }
     }
 
-    /// The app's bundle, also from the AutoFill extension (which lives in the app's PlugIns folder and doesn't copy the icons).
-    private static let resources: Bundle = {
-        let main = Bundle.main
-        guard main.bundleURL.pathExtension == "appex" else { return main }
-        return Bundle(url: main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()) ?? main
-    }()
+    private static var resources: Bundle { AppBundle.resources }
 
     private static let lock = NSLock()
     private static var index: Index?

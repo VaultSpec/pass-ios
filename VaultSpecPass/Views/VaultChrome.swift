@@ -538,6 +538,7 @@ struct FormRow<Trailing: View>: View {
     @State private var reveal = false
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.fieldStyle) private var style
 
     init(
         label: String,
@@ -560,21 +561,22 @@ struct FormRow<Trailing: View>: View {
     var body: some View {
         let p = PassColors.current(scheme)
         HStack(alignment: .center, spacing: Space.sm) {
+            if let style { FieldGlyph(style: style, size: 30) }
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(label)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(focused ? p.text : p.muted)
+                    .font(.pass(.caption, weight: .semibold))
+                    .foregroundStyle(style?.tint ?? (focused ? p.text : p.muted))
                 Group {
                     if secret && !reveal {
                         SecureField("", text: $text, prompt: Text("").foregroundStyle(p.faint))
                     } else if multiline {
                         TextField("", text: $text, axis: .vertical)
                             .lineLimit(2...8)
-                            .font(monospace || (secret && reveal) ? .body.monospaced() : .body)
+                            .font(monospace || (secret && reveal) ? .body.monospaced() : .pass(.body))
                     } else {
                         TextField("", text: $text, prompt: Text("").foregroundStyle(p.faint))
                             .keyboardType(keyboard)
-                            .font(monospace || (secret && reveal) ? .body.monospaced() : .body)
+                            .font(monospace || (secret && reveal) ? .body.monospaced() : .pass(.body))
                     }
                 }
                 .focused($focused)

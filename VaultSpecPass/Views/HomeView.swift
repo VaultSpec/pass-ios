@@ -598,10 +598,16 @@ struct ItemDetailView: View {
                 VStack(spacing: 18) {
                     VStack(spacing: 12) {
                         ItemIcon(payload: p, size: 72)
-                        Text(p.displayTitle).font(.title.weight(.bold)).foregroundStyle(colors.text).multilineTextAlignment(.center)
-                        if let vault {
-                            Text(vault.name).font(.footnote).foregroundStyle(colors.muted)
+                        Text(p.displayTitle).font(.pass(.title, weight: .bold)).foregroundStyle(colors.text).multilineTextAlignment(.center)
+                        HStack(spacing: 6) {
+                            Text(p.type.label).foregroundStyle(p.type.tint)
+                            if let vault {
+                                Text("·")
+                                Text(vault.name)
+                            }
                         }
+                        .font(.pass(.footnote, weight: .medium))
+                        .foregroundStyle(colors.muted)
                     }
                     .padding(.top, 8)
 
@@ -612,7 +618,7 @@ struct ItemDetailView: View {
                         if p.type == .sshKey { sshKeySection(p) }
                         if p.type == .environment { environmentSection(p) }
                         ForEach(p.urls, id: \.self) { url in
-                            field("Website", url, symbol: "globe") {
+                            field("Website", url, style: .website) {
                                 if let link = URL(string: url.contains("://") ? url : "https://\(url)") {
                                     Link(destination: link) { Image(systemName: "arrow.up.right.square") }
                                 }
@@ -635,8 +641,8 @@ struct ItemDetailView: View {
                         if !p.attachments.isEmpty { filesSection(p.attachments) }
                         if !p.notes.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("Notes").font(.caption.weight(.semibold)).foregroundStyle(colors.muted)
-                                Text(p.notes).textSelection(.enabled).foregroundStyle(colors.text)
+                                FieldLabel(text: "Notes", style: .notes).font(.pass(.caption, weight: .semibold))
+                                Text(p.notes).font(.pass(.body)).textSelection(.enabled).foregroundStyle(colors.text)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .padding(18)
@@ -684,7 +690,7 @@ struct ItemDetailView: View {
     private func passkeysSection(_ keys: [Passkey]) -> some View {
         let colors = PassColors.current(scheme)
         return VStack(alignment: .leading, spacing: 4) {
-            Text(keys.count == 1 ? "Passkey" : "Passkeys").font(.caption.weight(.semibold)).foregroundStyle(colors.muted)
+            FieldLabel(text: keys.count == 1 ? "Passkey" : "Passkeys", style: .passkey, glyph: 18).font(.pass(.caption, weight: .semibold))
                 .padding(.horizontal, 18).padding(.top, 14)
             ForEach(keys) { key in
                 HStack(spacing: 14) {
@@ -774,7 +780,7 @@ struct ItemDetailView: View {
             let key = "env:" + variable.key
             let show = !variable.secret || revealed.contains(key)
             field(variable.key, show ? variable.value : String(repeating: "•", count: 12),
-                  symbol: variable.secret ? "lock" : "curlybraces", copyValue: variable.value, monospaced: true) {
+                  style: variable.secret ? .secret : .text, copyValue: variable.value, monospaced: true) {
                 if variable.secret {
                     RoundAction(symbol: show ? "eye.slash" : "eye", label: show ? "Hide" : "Show") {
                         if show { revealed.remove(key) } else { revealed.insert(key) }
@@ -789,10 +795,10 @@ struct ItemDetailView: View {
     private func sshKeySection(_ p: ItemPayload) -> some View {
         let publicKey = p.text("public_key").trimmingCharacters(in: .whitespacesAndNewlines)
         if let info = SSHKeys.describe(publicKey) {
-            field("Type", info, symbol: "key")
+            field("Type", info, style: .secret)
         }
         if let fingerprint = SSHKeys.fingerprint(publicKey) {
-            field("Fingerprint", fingerprint, symbol: "touchid", monospaced: true)
+            field("Fingerprint", fingerprint, style: .secret, monospaced: true)
         }
         HStack(spacing: Space.sm) {
             if !publicKey.isEmpty {
@@ -819,24 +825,24 @@ struct ItemDetailView: View {
             if let code = OneTimeCode(value) {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let current = code.code(at: context.date)
-                    field(spec.label, OneTimeCode.formatted(current), symbol: "clock", copyValue: current, monospaced: true) {
+                    field(spec.label, OneTimeCode.formatted(current), style: .code, copyValue: current, monospaced: true) {
                         CountdownRing(remaining: code.secondsRemaining(at: context.date), period: code.period, size: 30)
                     }
                 }
             } else {
-                field(spec.label, value, symbol: spec.kind.symbol)
+                field(spec.label, value, style: .of(key: spec.key, kind: spec.kind))
             }
         case .concealed, .concealedMultiline:
             let show = revealed.contains(spec.key)
             let display = show ? (spec.key == "number" ? ItemPayload.groupCardNumber(value) : value)
                 : String(repeating: "•", count: min(12, max(8, value.count)))
-            field(spec.label, display, symbol: spec.kind.symbol, copyValue: value, monospaced: show) {
+            field(spec.label, display, style: .of(key: spec.key, kind: spec.kind), copyValue: value, monospaced: show) {
                 RoundAction(symbol: show ? "eye.slash" : "eye", label: show ? "Hide" : "Show") {
                     if show { revealed.remove(spec.key) } else { revealed.insert(spec.key) }
                 }
             }
         default:
-            field(spec.label, value, symbol: spec.kind.symbol, monospaced: spec.kind == .number)
+            field(spec.label, value, style: .of(key: spec.key, kind: spec.kind), monospaced: spec.kind == .number)
         }
     }
 
@@ -847,36 +853,36 @@ struct ItemDetailView: View {
             if let code = OneTimeCode(custom.value) {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let current = code.code(at: context.date)
-                    field(custom.label, OneTimeCode.formatted(current), symbol: "clock", copyValue: current, monospaced: true) {
+                    field(custom.label, OneTimeCode.formatted(current), style: .code, copyValue: current, monospaced: true) {
                         CountdownRing(remaining: code.secondsRemaining(at: context.date), period: code.period, size: 30)
                     }
                 }
             } else {
-                field(custom.label, custom.value, symbol: custom.kind.symbol)
+                field(custom.label, custom.value, style: .of(kind: custom.kind))
             }
         case .concealed, .concealedMultiline:
             let key = "custom:\(custom.id)"
             let show = revealed.contains(key)
             field(custom.label, show ? custom.value : String(repeating: "•", count: 12),
-                  symbol: custom.kind.symbol, copyValue: custom.value, monospaced: show) {
+                  style: .of(kind: custom.kind), copyValue: custom.value, monospaced: show) {
                 RoundAction(symbol: show ? "eye.slash" : "eye", label: show ? "Hide" : "Show") {
                     if show { revealed.remove(key) } else { revealed.insert(key) }
                 }
             }
         default:
-            field(custom.label, custom.value, symbol: custom.kind.symbol)
+            field(custom.label, custom.value, style: .of(kind: custom.kind))
         }
     }
 
-    private func field(_ label: String, _ value: String, symbol: String, copyValue: String? = nil, monospaced: Bool = false,
+    private func field(_ label: String, _ value: String, style: FieldStyle, copyValue: String? = nil, monospaced: Bool = false,
                        @ViewBuilder accessory: () -> some View = { EmptyView() }) -> some View {
         let colors = PassColors.current(scheme)
         return HStack(spacing: 14) {
-            Image(systemName: symbol).foregroundStyle(colors.muted).frame(width: 22)
+            FieldGlyph(style: style, size: 32)
             VStack(alignment: .leading, spacing: 3) {
-                Text(label).font(.caption.weight(.semibold)).foregroundStyle(colors.muted)
+                Text(label).font(.pass(.caption, weight: .semibold)).foregroundStyle(style.tint)
                 Text(value)
-                    .font(monospaced ? .body.monospaced() : .body)
+                    .font(monospaced ? .body.monospaced() : .pass(.body))
                     .foregroundStyle(colors.text)
                     .lineLimit(4)
                     .textSelection(.enabled)

@@ -23,6 +23,10 @@ struct MacItemEditor: View {
     @State private var error: String?
     @State private var generatorFor: String?
     @State private var variables: [EditableVariable]
+    /// Name suggestions from the service directory; hidden once one is picked or the user moves on.
+    @State private var suggestions: [ServiceDirectory.Service] = []
+    @State private var pickedService: String?
+    @FocusState private var titleFocused: Bool
 
     init(request: Browser.EditRequest, onSaved: @escaping (Item) -> Void) {
         self.request = request
@@ -67,10 +71,29 @@ struct MacItemEditor: View {
             Form {
                 Section {
                     HStack(spacing: 12) {
-                        TypeTile(type: editType == .other ? request.type : editType, size: 36)
-                        TextField("Title", text: $title, prompt: Text(editType == .login ? "e.g. GitHub" : editType.label))
-                            .font(.title3)
+                        if editType == .login {
+                            ServiceIcon(queries: urls + [title], size: 40) {
+                                TypeTile(type: .login, size: 40)
+                            }
+                        } else {
+                            TypeTile(type: editType == .other ? request.type : editType, size: 40)
+                        }
+                        TextField("Title", text: $title, prompt: Text(editType == .login ? "Name, e.g. GitHub" : editType.label))
+                            .font(.pass(.title3, weight: .semibold))
                             .textFieldStyle(.plain)
+                            .focused($titleFocused)
+                            .onSubmit { if let first = suggestions.first { pick(first) } }
+                    }
+                    if editType == .login && titleFocused && !suggestions.isEmpty {
+                        VStack(spacing: 2) {
+                            ForEach(suggestions) { service in
+                                ServiceSuggestionRow(service: service) { pick(service) }
+                            }
+                        }
+                    } else if showNoMatchHint {
+                        Label("Not a known site. Add its address under Websites.", systemImage: "globe")
+                            .font(.pass(.callout))
+                            .foregroundStyle(.secondary)
                     }
                     if isNew && editableVaults.count > 1 {
                         Picker("Vault", selection: $vaultID) {
@@ -91,7 +114,7 @@ struct MacItemEditor: View {
                 }
 
                 if editType == .login {
-                    Section("Websites") {
+                    Section {
                         ForEach(urls.indices, id: \.self) { index in
                             HStack {
                                 TextField("Website", text: $urls[index], prompt: Text("example.com"))
@@ -106,10 +129,12 @@ struct MacItemEditor: View {
                         }
                         Button("Add Website", systemImage: "plus") { urls.append("") }
                             .buttonStyle(.borderless)
+                    } header: {
+                        FieldLabel(text: "Websites", style: .website, glyph: 18)
                     }
                 }
 
-                Section("Custom Fields") {
+                Section {
                     ForEach($customFields) { $custom in
                         HStack(alignment: .firstTextBaseline) {
                             TextField("Label", text: $custom.label).frame(width: 140).labelsHidden()
@@ -130,9 +155,11 @@ struct MacItemEditor: View {
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
+                } header: {
+                    FieldLabel(text: "Custom Fields", style: .text, glyph: 18)
                 }
 
-                Section("Files") {
+                Section {
                     ForEach(keptFiles) { file in
                         HStack {
                             Label(file.name, systemImage: "doc")
@@ -153,13 +180,17 @@ struct MacItemEditor: View {
                     }
                     Button("Attach Files…", systemImage: "paperclip") { pickingFiles = true }
                         .buttonStyle(.borderless)
+                } header: {
+                    FieldLabel(text: "Files", style: .files, glyph: 18)
                 }
 
-                Section("Notes") {
+                Section {
                     TextEditor(text: $notes)
-                        .font(.body)
+                        .font(.pass(.body))
                         .frame(minHeight: 80)
                         .scrollContentBackground(.hidden)
+                } header: {
+                    FieldLabel(text: "Notes", style: .notes, glyph: 18)
                 }
 
                 Section {
@@ -167,6 +198,8 @@ struct MacItemEditor: View {
                 }
             }
             .formStyle(.grouped)
+            .font(.pass(.body))
+            .onChange(of: title) { refreshSuggestions() }
 
             Divider()
             HStack {
@@ -202,6 +235,37 @@ struct MacItemEditor: View {
         }
     }
 
+    private var showNoMatchHint: Bool {
+        editType == .login && pickedService == nil && suggestions.isEmpty && title.trimmingCharacters(in: .whitespaces).count >= 3
+            && urls.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    private func refreshSuggestions() {
+        guard editType == .login else { return }
+        if let pickedService, pickedService == title { suggestions = []; return }
+        pickedService = nil
+        let found = ServiceDirectory.search(title)
+        // Nothing to suggest when the name already is exactly the top match and its website is filled in.
+        if let top = found.first, top.name == title, urls.contains(where: { $0.contains(top.domain) }) {
+            suggestions = []
+        } else {
+            suggestions = found
+        }
+    }
+
+    /// Fills the name and the website from a known service; the icon follows from the website.
+    private func pick(_ service: ServiceDirectory.Service) {
+        pickedService = service.name
+        title = service.name
+        suggestions = []
+        titleFocused = false
+        let filled = urls.map { $0.trimmingCharacters(in: .whitespaces) }
+        if !filled.contains(where: { $0.localizedCaseInsensitiveContains(service.domain) }) {
+            if let empty = filled.firstIndex(where: \.isEmpty) { urls[empty] = service.website }
+            else { urls.insert(service.website, at: 0) }
+        }
+    }
+
     private func binding(_ key: String) -> Binding<String> {
         Binding(get: { values[key] ?? "" }, set: { values[key] = $0 })
     }
@@ -209,10 +273,12 @@ struct MacItemEditor: View {
     @ViewBuilder
     private func field(_ spec: FieldSpec) -> some View {
         let text = binding(spec.key)
+        let style = FieldStyle.of(key: spec.key, kind: spec.kind)
+        let label = FieldLabel(text: spec.label, style: style, glyph: 20)
         switch spec.kind {
         case .concealed:
             HStack {
-                RevealableField(label: spec.label, text: text)
+                RevealableField(label: spec.label, style: style, text: text)
                 generateButton(spec.key, kind: spec.key == "pin" ? .pin : .password)
             }
             if spec.key == "password", !(values[spec.key] ?? "").isEmpty {
@@ -220,31 +286,31 @@ struct MacItemEditor: View {
             }
         case .multiline, .concealedMultiline:
             VStack(alignment: .leading, spacing: 4) {
-                Text(spec.label).foregroundStyle(.secondary)
+                label
                 TextEditor(text: text)
-                    .font(spec.key.contains("key") ? .body.monospaced() : .body)
+                    .font(spec.key.contains("key") ? .body.monospaced() : .pass(.body))
                     .frame(minHeight: 70)
                     .scrollContentBackground(.hidden)
             }
         case .monthYear:
-            TextField(spec.label, text: text, prompt: Text("YYYY-MM"))
+            TextField(text: text, prompt: Text("YYYY-MM")) { label }
         case .totp:
-            TextField(spec.label, text: text, prompt: Text("Setup key or otpauth:// link"))
+            TextField(text: text, prompt: Text("Setup key or otpauth:// link")) { label }
                 .font(.body.monospaced())
         case .number:
-            TextField(spec.label, text: text).font(.body.monospaced())
+            TextField(text: text) { label }.font(.body.monospaced())
         case .email:
-            TextField(spec.label, text: text).textContentType(.emailAddress)
+            TextField(text: text) { label }.textContentType(.emailAddress)
         case .url:
-            TextField(spec.label, text: text).textContentType(.URL)
+            TextField(text: text) { label }.textContentType(.URL)
         default:
             if spec.key == "username", editType != .oneTimeCode {
                 HStack {
-                    TextField(spec.label, text: text).textContentType(.username)
+                    TextField(text: text) { label }.textContentType(.username)
                     generateButton(spec.key, kind: .username)
                 }
             } else {
-                TextField(spec.label, text: text)
+                TextField(text: text) { label }
                     .textContentType(spec.key == "username" ? .username : nil)
             }
         }
@@ -293,6 +359,7 @@ struct MacItemEditor: View {
 /// A secure field with an eye button to show what's typed.
 private struct RevealableField: View {
     let label: String
+    var style: FieldStyle = .secret
     @Binding var text: String
     @State private var shown = false
 
@@ -300,9 +367,9 @@ private struct RevealableField: View {
         HStack {
             Group {
                 if shown {
-                    TextField(label, text: $text).font(.body.monospaced())
+                    TextField(text: $text) { FieldLabel(text: label, style: style, glyph: 20) }.font(.body.monospaced())
                 } else {
-                    SecureField(label, text: $text)
+                    SecureField(text: $text) { FieldLabel(text: label, style: style, glyph: 20) }
                 }
             }
             Button { shown.toggle() } label: { Image(systemName: shown ? "eye.slash" : "eye") }
@@ -442,5 +509,32 @@ struct GeneratorPopover: View {
         case .username: usernameGenerator.generate()
         case .pin: PinGenerator.generate(length: pinLength)
         }
+    }
+}
+
+/// A known service offered while naming a login: its icon, name and website.
+struct ServiceSuggestionRow: View {
+    let service: ServiceDirectory.Service
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                ServiceIcon(queries: [service.domain, service.name], size: 28) {
+                    ServiceMonogram(name: service.name, size: 28)
+                }
+                Text(service.name).font(.pass(.body, weight: .semibold)).foregroundStyle(.primary)
+                Spacer()
+                Text(service.domain).font(.pass(.callout)).foregroundStyle(FieldStyle.website.tint)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(hovering ? Color.primary.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Use \(service.name) (\(service.domain))")
     }
 }

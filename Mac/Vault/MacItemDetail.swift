@@ -20,31 +20,36 @@ struct MacItemDetail: View {
         let p = item.payload
         Form {
             Section {
-                HStack(spacing: 14) {
-                    ItemIcon(payload: p, size: 52)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(p.displayTitle).font(.title2.weight(.semibold)).textSelection(.enabled)
-                        HStack(spacing: 6) {
-                            Text(p.type.label)
-                            if let vault {
-                                Text("·")
-                                Label(vault.name, systemImage: VaultIcon.symbol(vault.icon)).labelStyle(.titleAndIcon)
-                            }
+                VStack(spacing: 10) {
+                    ItemIcon(payload: p, size: 64)
+                    Text(p.displayTitle)
+                        .font(.pass(.title, weight: .bold))
+                        .multilineTextAlignment(.center)
+                        .textSelection(.enabled)
+                    HStack(spacing: 6) {
+                        Text(p.type.label)
+                            .foregroundStyle(p.type.tint)
+                        if let vault {
+                            Text("·")
+                            Label(vault.name, systemImage: VaultIcon.symbol(vault.icon)).labelStyle(.titleAndIcon)
                         }
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
                     }
-                    Spacer()
+                    .font(.pass(.callout, weight: .medium))
+                    .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .overlay(alignment: .topTrailing) {
                     if canEdit {
                         Button { toggleFavorite() } label: {
                             Image(systemName: p.favorite ? "star.fill" : "star")
-                                .foregroundStyle(p.favorite ? AnyShapeStyle(.yellow) : AnyShapeStyle(.secondary))
+                                .font(.title3)
+                                .foregroundStyle(p.favorite ? AnyShapeStyle(Favorite) : AnyShapeStyle(.secondary))
                         }
                         .buttonStyle(.borderless)
                         .help(p.favorite ? "Remove from Favorites" : "Add to Favorites")
                     }
                 }
-                .padding(.vertical, 4)
             }
 
             let fields = p.filledFields
@@ -55,7 +60,7 @@ struct MacItemDetail: View {
                     }
                     ForEach(Array(p.urls.enumerated()), id: \.offset) { index, url in
                         FieldRow(label: index == 0 ? "Website" : "Website \(index + 1)", value: url, browser: browser,
-                                 secret: false) {
+                                 secret: false, style: .website) {
                             if let link = websiteURL(url) {
                                 Button { NSWorkspace.shared.open(link) } label: { Image(systemName: "arrow.up.forward.square") }
                                     .buttonStyle(.borderless)
@@ -72,7 +77,7 @@ struct MacItemDetail: View {
             }
 
             if !p.passkeys.isEmpty {
-                Section(p.passkeys.count == 1 ? "Passkey" : "Passkeys") {
+                Section {
                     ForEach(p.passkeys) { key in
                         LabeledContent {
                             Text(key.rpID).foregroundStyle(.secondary)
@@ -81,6 +86,8 @@ struct MacItemDetail: View {
                                   : key.userDisplayName, systemImage: "person.badge.key")
                         }
                     }
+                } header: {
+                    FieldLabel(text: p.passkeys.count == 1 ? "Passkey" : "Passkeys", style: .passkey, glyph: 18)
                 }
             }
 
@@ -88,10 +95,11 @@ struct MacItemDetail: View {
                 Section(section.0) {
                     ForEach(section.1) { custom in customRow(custom) }
                 }
+                .font(.pass(.body))
             }
 
             if !p.attachments.isEmpty {
-                Section("Files") {
+                Section {
                     ForEach(p.attachments) { file in
                         LabeledContent {
                             HStack {
@@ -104,12 +112,16 @@ struct MacItemDetail: View {
                             Label(file.name, systemImage: "doc")
                         }
                     }
+                } header: {
+                    FieldLabel(text: "Files", style: .files, glyph: 18)
                 }
             }
 
             if !p.notes.isEmpty {
-                Section("Notes") {
-                    Text(p.notes).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                Section {
+                    Text(p.notes).font(.pass(.body)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                } header: {
+                    FieldLabel(text: "Notes", style: .notes, glyph: 18)
                 }
             }
 
@@ -118,6 +130,7 @@ struct MacItemDetail: View {
             }
         }
         .formStyle(.grouped)
+        .font(.pass(.body))
         .quickLookPreview($preview)
         .sheet(item: $sharing) { AgentGrantEditor(grant: $0).environment(store).environment(AppServices.shared.control) }
         .toolbar {
@@ -148,10 +161,10 @@ struct MacItemDetail: View {
         case .concealed, .concealedMultiline:
             let display = spec.key == "number" ? ItemPayload.groupCardNumber(value) : value
             FieldRow(label: spec.label, value: value, display: display, browser: browser, secret: true,
-                     monospaced: true, revealed: binding(spec.key))
+                     monospaced: true, revealed: binding(spec.key), style: .of(key: spec.key, kind: spec.kind))
         default:
             FieldRow(label: spec.label, value: value, browser: browser, secret: false,
-                     monospaced: spec.kind == .number)
+                     monospaced: spec.kind == .number, style: .of(key: spec.key, kind: spec.kind))
         }
     }
 
@@ -162,9 +175,9 @@ struct MacItemDetail: View {
             CodeRow(label: custom.label, setup: custom.value, browser: browser)
         case .concealed, .concealedMultiline:
             FieldRow(label: custom.label, value: custom.value, browser: browser, secret: true, monospaced: true,
-                     revealed: binding("custom:\(custom.id)"))
+                     revealed: binding("custom:\(custom.id)"), style: .of(kind: custom.kind))
         default:
-            FieldRow(label: custom.label, value: custom.value, browser: browser, secret: false)
+            FieldRow(label: custom.label, value: custom.value, browser: browser, secret: false, style: .of(kind: custom.kind))
         }
     }
 
@@ -177,7 +190,8 @@ struct MacItemDetail: View {
                     LabeledContent("Type", value: info)
                 }
                 if let fingerprint = SSHKeys.fingerprint(publicKey) {
-                    FieldRow(label: "Fingerprint", value: fingerprint, browser: browser, secret: false, monospaced: true)
+                    FieldRow(label: "Fingerprint", value: fingerprint, browser: browser, secret: false, monospaced: true,
+                             style: .secret)
                 }
             }
         }
@@ -234,14 +248,16 @@ struct FieldRow<Accessory: View>: View {
     let secret: Bool
     var monospaced = false
     var revealed: Binding<Bool>?
+    var style: FieldStyle = .text
     @ViewBuilder var accessory: () -> Accessory
     @State private var hovering = false
     @Environment(\.revealAll) private var revealAll
 
     init(label: String, value: String, display: String? = nil, browser: Browser, secret: Bool, monospaced: Bool = false,
-         revealed: Binding<Bool>? = nil, @ViewBuilder accessory: @escaping () -> Accessory = { EmptyView() }) {
+         revealed: Binding<Bool>? = nil, style: FieldStyle = .text,
+         @ViewBuilder accessory: @escaping () -> Accessory = { EmptyView() }) {
         self.label = label; self.value = value; self.display = display; self.browser = browser; self.secret = secret
-        self.monospaced = monospaced; self.revealed = revealed; self.accessory = accessory
+        self.monospaced = monospaced; self.revealed = revealed; self.style = style; self.accessory = accessory
     }
 
     private var shown: Bool { !secret || revealAll || revealed?.wrappedValue == true }
@@ -250,7 +266,7 @@ struct FieldRow<Accessory: View>: View {
         LabeledContent {
             HStack(spacing: 8) {
                 Text(shown ? (display ?? value) : String(repeating: "•", count: min(14, max(8, value.count))))
-                    .font(shown && monospaced ? .body.monospaced() : .body)
+                    .font(shown && monospaced ? .body.monospaced() : .pass(.body))
                     .textSelection(.enabled)
                     .lineLimit(6)
                     .multilineTextAlignment(.trailing)
@@ -270,7 +286,7 @@ struct FieldRow<Accessory: View>: View {
                     .opacity(hovering ? 1 : 0)
             }
         } label: {
-            Text(label)
+            FieldLabel(text: label, style: style).font(.pass(.body, weight: .medium))
         }
         .contentShape(.rect)
         .onHover { hovering = $0 }
@@ -290,12 +306,12 @@ private struct CodeRow: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let current = code.code(at: context.date)
                 FieldRow(label: label, value: current, display: OneTimeCode.formatted(current), browser: browser,
-                         secret: false, monospaced: true) {
+                         secret: false, monospaced: true, style: .code) {
                     CountdownRing(remaining: code.secondsRemaining(at: context.date), period: code.period, size: 22)
                 }
             }
         } else {
-            FieldRow(label: label, value: setup, browser: browser, secret: true)
+            FieldRow(label: label, value: setup, browser: browser, secret: true, style: .code)
         }
     }
 }

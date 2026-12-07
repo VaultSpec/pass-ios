@@ -37,6 +37,10 @@ struct ItemEditView: View {
     @State private var pickingFiles = false
     /// The field a QR scan fills: a built-in key, or a custom field's id prefixed with "field:".
     @State private var scanTarget: String?
+    /// Name suggestions from the service directory; hidden once one is picked.
+    @State private var suggestions: [ServiceDirectory.Service] = []
+    @State private var pickedService: String?
+    @FocusState private var titleFocused: Bool
 
     /// - Parameter codeLink: an otpauth:// link to start a new item with (its issuer and account fill the title and fields).
     /// - Parameter prefill: field values to start a new item with, such as a generated password or username.
@@ -119,11 +123,43 @@ struct ItemEditView: View {
                             } else {
                                 TypeTile(type: editType == .other ? kind : editType, size: 56)
                             }
-                            TextField(editType == .login ? "Title (e.g. GitHub)" : "Title", text: $title)
-                                .font(.title3.weight(.semibold))
+                            TextField(editType == .login ? "Name (e.g. GitHub)" : "Title", text: $title)
+                                .font(.pass(.title3, weight: .semibold))
                                 .foregroundStyle(p.text)
+                                .focused($titleFocused)
+                                .submitLabel(.done)
+                                .onSubmit { if let first = suggestions.first { pick(first) } }
                         }
                         .padding(Space.lg)
+                        if editType == .login && titleFocused && !suggestions.isEmpty {
+                            VStack(spacing: 0) {
+                                ForEach(suggestions) { service in
+                                    Divider().padding(.leading, Space.lg)
+                                    Button { pick(service) } label: {
+                                        HStack(spacing: Space.md) {
+                                            ServiceIcon(queries: [service.domain, service.name], size: 34) {
+                                                ServiceMonogram(name: service.name, size: 34)
+                                            }
+                                            Text(service.name).font(.pass(.body, weight: .semibold)).foregroundStyle(p.text)
+                                            Spacer(minLength: Space.sm)
+                                            Text(service.domain).font(.pass(.footnote)).foregroundStyle(FieldStyle.website.tint)
+                                                .lineLimit(1)
+                                        }
+                                        .padding(.horizontal, Space.lg)
+                                        .padding(.vertical, 10)
+                                        .contentShape(.rect)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityHint("Fills the name and website")
+                                }
+                            }
+                        } else if showNoMatchHint {
+                            Label("Not a known site. Add its address under Websites.", systemImage: "globe")
+                                .font(.pass(.footnote))
+                                .foregroundStyle(p.muted)
+                                .padding(.horizontal, Space.lg)
+                                .padding(.bottom, Space.md)
+                        }
                         Divider().padding(.leading, Space.lg)
                         Toggle(isOn: $favorite) {
                             Label("Favorite", systemImage: "star")
@@ -147,6 +183,7 @@ struct ItemEditView: View {
                             ForEach(Array(editType.fields.enumerated()), id: \.element.key) { index, spec in
                                 if index > 0 { Divider().padding(.leading, Space.lg) }
                                 builtinRow(spec)
+                                    .environment(\.fieldStyle, FieldStyle.of(key: spec.key, kind: spec.kind))
                             }
                         }
                     }
@@ -183,6 +220,7 @@ struct ItemEditView: View {
                             ForEach(urls.indices, id: \.self) { i in
                                 if i > 0 { Divider().padding(.leading, Space.lg) }
                                 FormRow(label: "Website", text: $urls[i], keyboard: .URL)
+                                    .environment(\.fieldStyle, .website)
                             }
                             FormAddRow(label: "Add Website") { urls.append("") }
                         }
@@ -227,6 +265,7 @@ struct ItemEditView: View {
 
                     formSection("Notes") {
                         FormRow(label: "Notes", text: $notes, multiline: true)
+                            .environment(\.fieldStyle, .notes)
                     }
 
                     formSection("Files") {
@@ -277,6 +316,7 @@ struct ItemEditView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .background { Backdrop() }
+        .onChange(of: title) { refreshSuggestions() }
         .sheet(isPresented: Binding(get: { scanTarget != nil }, set: { if !$0 { scanTarget = nil } })) {
             if let target = scanTarget {
                 QRScanSheet { link in scanned(link, into: target) }
@@ -345,6 +385,36 @@ struct ItemEditView: View {
         let t = title.trimmingCharacters(in: .whitespaces)
         if !t.isEmpty { return t }
         return ItemPayload.host(urls.first ?? "") ?? kind.label
+    }
+
+    private var showNoMatchHint: Bool {
+        editType == .login && pickedService == nil && suggestions.isEmpty && title.trimmingCharacters(in: .whitespaces).count >= 3
+            && urls.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    private func refreshSuggestions() {
+        guard editType == .login else { return }
+        if let pickedService, pickedService == title { suggestions = []; return }
+        pickedService = nil
+        let found = ServiceDirectory.search(title)
+        if let top = found.first, top.name == title, urls.contains(where: { $0.contains(top.domain) }) {
+            suggestions = []
+        } else {
+            suggestions = found
+        }
+    }
+
+    /// Fills the name and the website from a known service; the icon follows from the website.
+    private func pick(_ service: ServiceDirectory.Service) {
+        pickedService = service.name
+        title = service.name
+        suggestions = []
+        titleFocused = false
+        let filled = urls.map { $0.trimmingCharacters(in: .whitespaces) }
+        if !filled.contains(where: { $0.localizedCaseInsensitiveContains(service.domain) }) {
+            if let empty = filled.firstIndex(where: \.isEmpty) { urls[empty] = service.website }
+            else { urls.insert(service.website, at: 0) }
+        }
     }
 
     @ViewBuilder
