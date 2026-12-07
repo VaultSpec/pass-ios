@@ -79,6 +79,7 @@ struct MacItemEditor: View {
                             TypeTile(type: editType == .other ? request.type : editType, size: 40)
                         }
                         TextField("Title", text: $title, prompt: Text(editType == .login ? "Name, e.g. GitHub" : editType.label))
+                            .labelsHidden()
                             .font(.pass(.title3, weight: .semibold))
                             .textFieldStyle(.plain)
                             .focused($titleFocused)
@@ -274,46 +275,48 @@ struct MacItemEditor: View {
     private func field(_ spec: FieldSpec) -> some View {
         let text = binding(spec.key)
         let style = FieldStyle.of(key: spec.key, kind: spec.kind)
-        let label = FieldLabel(text: spec.label, style: style, glyph: 20)
         switch spec.kind {
         case .concealed:
-            HStack {
-                RevealableField(label: spec.label, style: style, text: text)
+            RevealableField(label: spec.label, style: style, text: text) {
                 generateButton(spec.key, kind: spec.key == "pin" ? .pin : .password)
             }
             if spec.key == "password", !(values[spec.key] ?? "").isEmpty {
                 StrengthMeter(password: values[spec.key] ?? "")
             }
         case .multiline, .concealedMultiline:
-            VStack(alignment: .leading, spacing: 4) {
-                label
+            StackedField(label: spec.label, style: style) {
                 TextEditor(text: text)
                     .font(spec.key.contains("key") ? .body.monospaced() : .pass(.body))
                     .frame(minHeight: 70)
                     .scrollContentBackground(.hidden)
             }
         case .monthYear:
-            TextField(text: text, prompt: Text("YYYY-MM")) { label }
+            StackedField(label: spec.label, style: style) { input(spec.label, text, prompt: "YYYY-MM") }
         case .totp:
-            TextField(text: text, prompt: Text("Setup key or otpauth:// link")) { label }
-                .font(.body.monospaced())
+            StackedField(label: spec.label, style: style) {
+                input(spec.label, text, prompt: "Setup key or otpauth:// link").font(.body.monospaced())
+            }
         case .number:
-            TextField(text: text) { label }.font(.body.monospaced())
+            StackedField(label: spec.label, style: style) { input(spec.label, text).font(.body.monospaced()) }
         case .email:
-            TextField(text: text) { label }.textContentType(.emailAddress)
+            StackedField(label: spec.label, style: style) { input(spec.label, text).textContentType(.emailAddress) }
         case .url:
-            TextField(text: text) { label }.textContentType(.URL)
+            StackedField(label: spec.label, style: style) { input(spec.label, text).textContentType(.URL) }
         default:
-            if spec.key == "username", editType != .oneTimeCode {
-                HStack {
-                    TextField(text: text) { label }.textContentType(.username)
-                    generateButton(spec.key, kind: .username)
-                }
-            } else {
-                TextField(text: text) { label }
-                    .textContentType(spec.key == "username" ? .username : nil)
+            StackedField(label: spec.label, style: style) {
+                input(spec.label, text).textContentType(spec.key == "username" ? .username : nil)
+            } trailing: {
+                if spec.key == "username", editType != .oneTimeCode { generateButton(spec.key, kind: .username) }
             }
         }
+    }
+
+    /// A borderless text field under a stacked label; the label names it for VoiceOver.
+    private func input(_ label: String, _ text: Binding<String>, prompt: String? = nil) -> some View {
+        TextField(label, text: text, prompt: prompt.map { Text($0) })
+            .labelsHidden()
+            .textFieldStyle(.plain)
+            .font(.pass(.body))
     }
 
     private func generateButton(_ key: String, kind: GeneratorPopover.Kind) -> some View {
@@ -356,25 +359,30 @@ struct MacItemEditor: View {
     }
 }
 
-/// A secure field with an eye button to show what's typed.
-private struct RevealableField: View {
+/// A secure field with an eye button to show what's typed, under a stacked label.
+private struct RevealableField<Extra: View>: View {
     let label: String
     var style: FieldStyle = .secret
     @Binding var text: String
+    @ViewBuilder var extra: () -> Extra
     @State private var shown = false
 
     var body: some View {
-        HStack {
+        StackedField(label: label, style: style) {
             Group {
                 if shown {
-                    TextField(text: $text) { FieldLabel(text: label, style: style, glyph: 20) }.font(.body.monospaced())
+                    TextField(label, text: $text).font(.body.monospaced())
                 } else {
-                    SecureField(text: $text) { FieldLabel(text: label, style: style, glyph: 20) }
+                    SecureField(label, text: $text)
                 }
             }
+            .labelsHidden()
+            .textFieldStyle(.plain)
+        } trailing: {
             Button { shown.toggle() } label: { Image(systemName: shown ? "eye.slash" : "eye") }
                 .buttonStyle(.borderless)
                 .help(shown ? "Conceal" : "Reveal")
+            extra()
         }
     }
 }

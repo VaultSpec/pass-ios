@@ -263,14 +263,14 @@ struct FieldRow<Accessory: View>: View {
     private var shown: Bool { !secret || revealAll || revealed?.wrappedValue == true }
 
     var body: some View {
-        LabeledContent {
+        StackedField(label: label, style: style) {
+            Text(shown ? (display ?? value) : String(repeating: "•", count: min(14, max(8, value.count))))
+                .font(shown && monospaced ? .body.monospaced() : .pass(.body))
+                .textSelection(.enabled)
+                .lineLimit(6)
+                .privacySensitive(secret)
+        } trailing: {
             HStack(spacing: 8) {
-                Text(shown ? (display ?? value) : String(repeating: "•", count: min(14, max(8, value.count))))
-                    .font(shown && monospaced ? .body.monospaced() : .pass(.body))
-                    .textSelection(.enabled)
-                    .lineLimit(6)
-                    .multilineTextAlignment(.trailing)
-                    .privacySensitive(secret)
                 accessory()
                 if let revealed, secret {
                     Button { revealed.wrappedValue.toggle() } label: {
@@ -285,8 +285,6 @@ struct FieldRow<Accessory: View>: View {
                     .help("Copy \(label)")
                     .opacity(hovering ? 1 : 0)
             }
-        } label: {
-            FieldLabel(text: label, style: style).font(.pass(.body, weight: .medium))
         }
         .contentShape(.rect)
         .onHover { hovering = $0 }
