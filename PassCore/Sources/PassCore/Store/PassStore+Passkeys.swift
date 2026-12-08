@@ -14,14 +14,15 @@ public extension PassStore {
         ItemPayload.host(identifier) ?? identifier.lowercased()
     }
 
-    /// Logins and one-time codes for `host`: the site itself or a parent domain of it, and the other way round
-    /// (an item for accounts.example.com is offered on example.com).
+    /// Logins and one-time codes for `host`: any address on the same site, so an item for accounts.example.com is
+    /// offered on example.com and login.example.com too.
     func items(matching host: String) -> [Item] {
-        let host = host.lowercased()
+        let host = ItemPayload.host(host) ?? host.lowercased()
         guard !host.isEmpty else { return [] }
+        let site = CredentialIdentities.registrableDomain(host)
         return items.filter { item in
             item.payload.urls.compactMap(ItemPayload.host).contains { saved in
-                Self.host(host, isWithin: saved) || Self.host(saved, isWithin: host)
+                Self.host(host, isWithin: saved) || Self.host(saved, isWithin: host) || CredentialIdentities.registrableDomain(saved) == site
             }
         }
     }

@@ -37,7 +37,7 @@ public nonisolated enum CredentialIdentities {
         var out: [any ASCredentialIdentity] = []
         for item in items {
             let p = item.payload
-            let hosts = Array(Set(p.urls.compactMap(ItemPayload.host)))
+            let hosts = suggestionDomains(p.urls)
             if p.type == .login, !p.password.isEmpty {
                 for host in hosts {
                     out.append(ASPasswordCredentialIdentity(
@@ -63,6 +63,37 @@ public nonisolated enum CredentialIdentities {
         }
         return out
     }
+
+    /// The domains a login is suggested on above the keyboard. iOS matches an identity's domain against the website
+    /// or the app's associated domains, so a login saved for accounts.example.com or www.example.com is also listed
+    /// under example.com and www.example.com. App links (androidapp://) and other non-web addresses are left out.
+    public static func suggestionDomains(_ urls: [String]) -> [String] {
+        var out: [String] = []
+        func add(_ host: String) { if !host.isEmpty, !out.contains(host) { out.append(host) } }
+        for url in urls {
+            let trimmed = url.trimmingCharacters(in: .whitespaces).lowercased()
+            if let scheme = trimmed.range(of: "://").map({ String(trimmed[..<$0.lowerBound]) }), scheme != "http", scheme != "https" { continue }
+            guard let host = ItemPayload.host(trimmed), host.contains("."), host.rangeOfCharacter(from: .letters) != nil else { continue }
+            add(host)
+            let site = registrableDomain(host)
+            add(site)
+            add("www." + site)
+        }
+        return out
+    }
+
+    /// "accounts.example.co.uk" → "example.co.uk". Covers the usual two-part endings; anything else keeps the last two labels.
+    static func registrableDomain(_ host: String) -> String {
+        let labels = host.split(separator: ".").map(String.init)
+        guard labels.count > 2 else { return host }
+        let lastTwo = labels.suffix(2).joined(separator: ".")
+        let take = twoPartSuffixes.contains(lastTwo) || (labels[labels.count - 2].count <= 3 && genericSecondLevel.contains(labels[labels.count - 2]) && labels.last!.count == 2) ? 3 : 2
+        return labels.suffix(take).joined(separator: ".")
+    }
+
+    private static let genericSecondLevel: Set<String> = ["co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go", "gen", "ind", "nic", "res", "firm"]
+    private static let twoPartSuffixes: Set<String> = ["github.io", "gitlab.io", "pages.dev", "vercel.app", "netlify.app", "herokuapp.com",
+                                                       "blogspot.com", "appspot.com", "azurewebsites.net", "cloudfront.net", "web.app", "firebaseapp.com"]
 
     private static func describe(_ identity: any ASCredentialIdentity) -> String {
         "\(type(of: identity))|\(identity.serviceIdentifier.identifier)|\(identity.user)|\(identity.recordIdentifier ?? "")"
