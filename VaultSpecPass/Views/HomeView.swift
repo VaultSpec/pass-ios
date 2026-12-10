@@ -576,7 +576,7 @@ struct ItemDetailView: View {
     private var vault: VaultInfo? { store.vaults.first { $0.id == item.vaultID } }
 
     var body: some View {
-        let p = item.payload
+        let p = item.payload.promotingLegacyCardType()
         let colors = PassColors.current(scheme)
         VStack(spacing: 0) {
             HStack(spacing: Space.sm) {
@@ -842,7 +842,7 @@ struct ItemDetailView: View {
                 }
             }
         default:
-            field(spec.label, value, style: .of(key: spec.key, kind: spec.kind), monospaced: spec.kind == .number)
+            field(spec.label, value, style: .of(key: spec.key, kind: spec.kind, value: value), monospaced: spec.kind == .number)
         }
     }
 

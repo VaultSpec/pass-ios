@@ -49,60 +49,6 @@ struct LogoBadge: View {
 }
 
 extension ItemType {
-    var symbol: String {
-        switch self {
-        case .login: "key.fill"
-        case .password: "lock.fill"
-        case .note: "note.text"
-        case .apiCredential: "network"
-        case .card: "creditcard.fill"
-        case .identity: "person.text.rectangle"
-        case .bankAccount: "building.columns.fill"
-        case .wifi: "wifi"
-        case .sshKey: "terminal"
-        case .environment: "curlybraces.square.fill"
-        case .database: "externaldrive.fill"
-        case .server: "server.rack"
-        case .softwareLicense: "rosette"
-        case .cryptoWallet: "bitcoinsign.circle.fill"
-        case .emailAccount: "at"
-        case .passport: "airplane"
-        case .driverLicense: "car.fill"
-        case .aadhaar: "person.text.rectangle.fill"
-        case .pan: "indianrupeesign.square.fill"
-        case .membership: "person.crop.circle.badge.checkmark"
-        case .oneTimeCode: "timer"
-        case .other: "square.grid.2x2"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .login: Color(hex: 0x6EA8FF)
-        case .password: Color(hex: 0x2DD4BF)
-        case .note: Color(hex: 0xFBBF24)
-        case .apiCredential: Color(hex: 0x34D399)
-        case .card: Color(hex: 0xF472B6)
-        case .identity: Color(hex: 0xA78BFA)
-        case .bankAccount: Color(hex: 0xFB923C)
-        case .wifi: Color(hex: 0x22D3EE)
-        case .sshKey: Color(hex: 0xA3E635)
-        case .environment: Color(hex: 0x86EFAC)
-        case .database: Color(hex: 0xF87171)
-        case .server: Color(hex: 0x818CF8)
-        case .softwareLicense: Color(hex: 0xFACC15)
-        case .cryptoWallet: Color(hex: 0xF59E0B)
-        case .emailAccount: Color(hex: 0x38BDF8)
-        case .passport: Color(hex: 0xC084FC)
-        case .driverLicense: Color(hex: 0x4ADE80)
-        case .aadhaar: Color(hex: 0xFB923C)
-        case .pan: Color(hex: 0x60A5FA)
-        case .membership: Color(hex: 0xFB7185)
-        case .oneTimeCode: Color(hex: 0x5EEAD4)
-        case .other: Color(hex: 0xA1A1AA)
-        }
-    }
-
     var blurb: String {
         switch self {
         case .login: "Username, password and one-time codes for a site"
@@ -127,40 +73,6 @@ extension ItemType {
         case .membership: "Loyalty, gym or club membership"
         case .oneTimeCode: "Two-factor codes for an account"
         case .other: ""
-        }
-    }
-}
-
-/// Dark disc holding the type's coloured icon.
-struct TypeTile: View {
-    let type: ItemType
-    var size: CGFloat = 48
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let p = PassColors.current(scheme)
-        Image(systemName: type.symbol)
-            .font(.system(size: size * 0.38, weight: .semibold))
-            .foregroundStyle(type.tint)
-            .frame(width: size, height: size)
-            .background(p.well, in: Circle())
-            .overlay { Circle().strokeBorder(edgeStroke(p), lineWidth: 1) }
-            .accessibilityHidden(true)
-    }
-}
-
-/// Logins show a brand logo (or monogram); everything else its type disc.
-struct ItemIcon: View {
-    let payload: ItemPayload
-    var size: CGFloat = 48
-
-    var body: some View {
-        if payload.type == .login {
-            ServiceIcon(queries: payload.urls + [payload.title], size: size) {
-                ServiceMonogram(name: payload.displayTitle, size: size)
-            }
-        } else {
-            TypeTile(type: payload.type, size: size)
         }
     }
 }
@@ -194,7 +106,7 @@ struct ServiceIcon<Fallback: View>: View {
     }
 }
 
-private struct BrandDisc: View {
+struct BrandDisc: View {
     let icon: BrandIcon
     var size: CGFloat
     @Environment(\.colorScheme) private var scheme
@@ -249,7 +161,7 @@ private extension String {
     }
 }
 
-private func edgeStroke(_ p: PassColors.Palette) -> some ShapeStyle {
+func edgeStroke(_ p: PassColors.Palette) -> some ShapeStyle {
     if p.dark {
         return AnyShapeStyle(LinearGradient(
             colors: [Color.white.opacity(0.10), Color.white.opacity(0.02)],

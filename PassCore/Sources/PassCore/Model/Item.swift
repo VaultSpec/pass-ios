@@ -157,6 +157,8 @@ public nonisolated enum ItemType: String, CaseIterable, Identifiable, Sendable {
             FieldSpec(key: "expiry", label: "Expiry (MM/YY)", kind: .text),
             FieldSpec(key: "cvv", label: "Security Code", kind: .concealed),
             FieldSpec(key: "pin", label: "PIN", kind: .concealed),
+            FieldSpec(key: "card_type", label: "Card Type", kind: .text),
+            FieldSpec(key: "bank_name", label: "Bank", kind: .text),
         ]
         case .identity: [
             FieldSpec(key: "full_name", label: "Full Name", kind: .text),
@@ -463,7 +465,7 @@ public nonisolated struct ItemPayload: Codable, Equatable, Hashable, Sendable {
         case .apiCredential:
             text("username").isEmpty ? (Self.host(text("hostname")) ?? text("hostname")) : text("username")
         case .card:
-            [Self.cardBrand(text("number")), Self.last4(text("number"))].compactMap { $0 }.joined(separator: " ")
+            [cardNetwork?.shortName, Self.last4(text("number"))].compactMap { $0 }.joined(separator: " ")
         case .identity: text("full_name").isEmpty ? text("email") : text("full_name")
         case .bankAccount:
             [text("bank_name"), Self.last4(text("account_number")) ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
@@ -544,17 +546,9 @@ public nonisolated struct ItemPayload: Codable, Equatable, Hashable, Sendable {
         return t.count > 16 ? "\(t.prefix(6))…\(t.suffix(4))" : t
     }
 
+    /// The network's short name from a card number's prefix (see `CardNetwork.detect`).
     public static func cardBrand(_ number: String) -> String? {
-        let d = String(number.filter(\.isNumber))
-        guard !d.isEmpty else { return nil }
-        if d.hasPrefix("4") { return "Visa" }
-        if let two = Int(d.prefix(2)), (51...55).contains(two) { return "Mastercard" }
-        if let four = Int(d.prefix(4)), (2221...2720).contains(four) { return "Mastercard" }
-        if d.hasPrefix("34") || d.hasPrefix("37") { return "Amex" }
-        if d.hasPrefix("60") || d.hasPrefix("65") || d.hasPrefix("81") || d.hasPrefix("82") || d.hasPrefix("508") { return "RuPay" }
-        if d.hasPrefix("35") { return "JCB" }
-        if d.hasPrefix("36") || d.hasPrefix("38") { return "Diners" }
-        return nil
+        CardNetwork.detect(number: number)?.shortName
     }
 
     public static func groupCardNumber(_ number: String) -> String {

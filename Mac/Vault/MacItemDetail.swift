@@ -17,7 +17,7 @@ struct MacItemDetail: View {
     private var canEdit: Bool { vault?.canEdit == true }
 
     var body: some View {
-        let p = item.payload
+        let p = item.payload.promotingLegacyCardType()
         Form {
             Section {
                 VStack(spacing: 10) {
@@ -31,7 +31,7 @@ struct MacItemDetail: View {
                             .foregroundStyle(p.type.tint)
                         if let vault {
                             Text("·")
-                            Label(vault.name, systemImage: VaultIcon.symbol(vault.icon)).labelStyle(.titleAndIcon)
+                            Label(vault.name, glyph: VaultIcon.glyph(vault.icon)).labelStyle(.titleAndIcon)
                         }
                     }
                     .font(.pass(.callout, weight: .medium))
@@ -164,7 +164,7 @@ struct MacItemDetail: View {
                      monospaced: true, revealed: binding(spec.key), style: .of(key: spec.key, kind: spec.kind))
         default:
             FieldRow(label: spec.label, value: value, browser: browser, secret: false,
-                     monospaced: spec.kind == .number, style: .of(key: spec.key, kind: spec.kind))
+                     monospaced: spec.kind == .number, style: .of(key: spec.key, kind: spec.kind, value: value))
         }
     }
 

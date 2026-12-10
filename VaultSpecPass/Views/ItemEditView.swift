@@ -50,7 +50,7 @@ struct ItemEditView: View {
         self.kind = kind
         self.defaultVault = defaultVault
         self.onSaved = onSaved
-        let payload = item?.payload ?? ItemPayload(type: kind)
+        let payload = (item?.payload ?? ItemPayload(type: kind)).promotingLegacyCardType()
         _keptFiles = State(initialValue: payload.attachments)
         let fieldType = ItemType.of(payload.typeWire.isEmpty ? kind.wire : payload.typeWire)
         var initial: [String: String] = [:]
@@ -120,6 +120,8 @@ struct ItemEditView: View {
                                 ServiceIcon(queries: urls + [title], size: 56) {
                                     ServiceMonogram(name: title.isEmpty ? "L" : title, size: 56)
                                 }
+                            } else if editType == .card {
+                                CardIcon(values: values, title: title, size: 56)
                             } else {
                                 TypeTile(type: editType == .other ? kind : editType, size: 56)
                             }
@@ -183,7 +185,8 @@ struct ItemEditView: View {
                             ForEach(Array(editType.fields.enumerated()), id: \.element.key) { index, spec in
                                 if index > 0 { Divider().padding(.leading, Space.lg) }
                                 builtinRow(spec)
-                                    .environment(\.fieldStyle, FieldStyle.of(key: spec.key, kind: spec.kind))
+                                    .environment(\.fieldStyle, FieldStyle.of(key: spec.key, kind: spec.kind,
+                                                                             value: values[spec.key] ?? ""))
                             }
                         }
                     }
@@ -235,8 +238,10 @@ struct ItemEditView: View {
                             }
                             Menu {
                                 ForEach(FieldKind.custom, id: \.self) { fieldKind in
-                                    Button(fieldKind.label, systemImage: fieldKind.symbol) {
+                                    Button {
                                         customFields.append(CustomField.new(kind: fieldKind, section: section))
+                                    } label: {
+                                        Label(fieldKind.label, glyph: .icon(fieldKind.icon))
                                     }
                                 }
                             } label: {
@@ -486,7 +491,17 @@ struct ItemEditView: View {
         case .date:
             FormRow(label: spec.label, text: binding)
         case .text:
-            if spec.key == "username", editType != .oneTimeCode {
+            if CardChoiceMenu<EmptyView>.applies(to: spec.key, in: editType) {
+                FormRow(label: spec.label, text: binding) {
+                    CardChoiceMenu(key: spec.key, text: binding) {
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(PassColors.current(scheme).text)
+                            .frame(width: ControlSize.medium, height: ControlSize.medium)
+                            .contentShape(Circle())
+                    }
+                }
+            } else if spec.key == "username", editType != .oneTimeCode {
                 FormRow(label: spec.label, text: binding) {
                     RoundAction(symbol: "sparkles", label: "Generate Username") {
                         values[spec.key] = GeneratorPrefs.username.generate()

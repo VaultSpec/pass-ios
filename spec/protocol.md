@@ -143,7 +143,7 @@ top-level strings; blank ones are left out. Dates are `YYYY-MM-DD`.
 | `password` | `password` |
 | `note` | none (the text is `notes`) |
 | `api_credential` | `username`, `credential`, `key_type`, `hostname`, `expires` |
-| `card` | `cardholder`, `number`, `expiry` (as typed, e.g. `08/29`), `cvv`, `pin` |
+| `card` | `cardholder`, `number`, `expiry` (as typed, e.g. `08/29`), `cvv`, `pin`, `card_type` (network, see below), `bank_name` |
 | `identity` | `full_name`, `email`, `phone`, `company`, `address`, `birthday` |
 | `bank_account` | `bank_name`, `account_holder`, `account_number`, `routing_code`, `swift`, `pin` |
 | `wifi` | `ssid`, `password`, `security` |
@@ -160,6 +160,14 @@ top-level strings; blank ones are left out. Dates are `YYYY-MM-DD`.
 | `membership` | `organization`, `member_name`, `member_id`, `pin`, `expires` |
 | `one_time_code` | `issuer`, `username`, `totp` (a code without a password, e.g. for an account signed in elsewhere) |
 | `environment` | `project`, `stage`, `variables` (array, see *Environments*) |
+
+**Cards** (`card`). `card_type` names the payment network: `Visa`, `Mastercard`, `RuPay`, `American Express`,
+`Discover`, `Diners Club` or `JCB` (anything else is kept as typed). Blank means "detect it": apps read the network
+from the number's leading digits (Visa 4; Mastercard 51–55 and 2221–2720; American Express 34, 37; JCB 3528–3589;
+Diners Club 36, 38, 39, 300–305, 309; Discover 6011, 622126–622925, 644–649, 65; RuPay 60, 6521–6522, 81, 82, 508),
+and never store or log the number for it. `bank_name` is the issuing bank as typed, the same key a `bank_account` uses.
+Other password managers export the network as a custom field (e.g. `type: Visa` or `Brand: Visa`); apps show it as the
+card type, and move it into `card_type` when the item is next edited.
 
 **SSH keys** (`ssh_key`). Reference: `BE/shared/vaultspec_shared/ssh.py`; vectors: `ssh-vectors.json`.
 

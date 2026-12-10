@@ -60,4 +60,5 @@ How Pass keeps your data private: [vaultspec.me/privacy](https://vaultspec.me/pr
 ## Licence
 
 [GPL-3.0](LICENSE). The bundled Argon2 reference implementation is CC0, and brand icons come from
-[Simple Icons](https://simpleicons.org) (CC0); brand names and logos remain trademarks of their owners.
+[Simple Icons](https://simpleicons.org) (CC0), and item and field icons are [Phosphor Icons](https://phosphoricons.com)
+(MIT). Brand names and logos remain trademarks of their owners. Sources of each card and bank logo: [ICONS.md](ICONS.md).

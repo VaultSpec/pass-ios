@@ -36,8 +36,7 @@ struct MacVaultEditor: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(44), spacing: 8), count: 6), spacing: 8) {
                     ForEach(VaultIcon.all, id: \.name) { choice in
                         Button { icon = choice.name } label: {
-                            Image(systemName: choice.symbol)
-                                .font(.system(size: 16, weight: .semibold))
+                            PassGlyph.icon(choice.icon).view(size: 16)
                                 .frame(width: 44, height: 44)
                                 .foregroundStyle(icon == choice.name ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                                 .background(icon == choice.name ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary),
@@ -118,7 +117,7 @@ struct MoveToVaultMenu: View {
             Menu("Move to Vault") {
                 ForEach(targets) { vault in
                     Button { browser.move(item, to: vault, in: store) } label: {
-                        Label(vault.name, systemImage: VaultIcon.symbol(vault.icon))
+                        Label(vault.name, glyph: VaultIcon.glyph(vault.icon))
                     }
                 }
             }

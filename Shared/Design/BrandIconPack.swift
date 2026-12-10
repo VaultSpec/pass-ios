@@ -187,6 +187,12 @@ enum SVGPathParser {
             guard sawDigit, let v = Double(data[start..<i]) else { return nil }
             return CGFloat(v)
         }
+        func readFlag() -> Bool? {
+            skipSpace()
+            guard i < data.endIndex, data[i] == "0" || data[i] == "1" else { return nil }
+            defer { i = data.index(after: i) }
+            return data[i] == "1"
+        }
         func nextCommand() -> Character? {
             skipSpace()
             guard i < data.endIndex else { return nil }
@@ -260,11 +266,14 @@ enum SVGPathParser {
                 path.closeSubpath()
                 cx = startX; cy = startY
             case "a":
-                guard let _ = readNumber(), let _ = readNumber(), let _ = readNumber(),
-                      let _ = readNumber(), let _ = readNumber(),
+                // Flags are single digits and may run into the next number ("a.9.9 0 01.8.7").
+                guard let rx = readNumber(), let ry = readNumber(), let rotation = readNumber(),
+                      let large = readFlag(), let sweep = readFlag(),
                       let x = readNumber(), let y = readNumber() else { return path }
-                if absolute { cx = x; cy = y } else { cx += x; cy += y }
-                path.addLine(to: CGPoint(x: cx, y: cy))
+                let end = absolute ? CGPoint(x: x, y: y) : CGPoint(x: cx + x, y: cy + y)
+                addArc(path, from: CGPoint(x: cx, y: cy), to: end, rx: rx, ry: ry, rotation: rotation,
+                       large: large, sweep: sweep)
+                cx = end.x; cy = end.y
                 hasPoint = true
             default:
                 return path.isEmpty ? nil : path
@@ -274,5 +283,40 @@ enum SVGPathParser {
             }
         }
         return path.isEmpty ? nil : path
+    }
+
+    /// An SVG elliptical arc (endpoint form, SVG 1.1 F.6.5) as a transformed unit-circle arc.
+    private static func addArc(_ path: CGMutablePath, from start: CGPoint, to end: CGPoint, rx: CGFloat, ry: CGFloat,
+                               rotation: CGFloat, large: Bool, sweep: Bool) {
+        var rx = abs(rx), ry = abs(ry)
+        guard rx > 0, ry > 0, start != end else {
+            path.addLine(to: end)
+            return
+        }
+        let phi = rotation * .pi / 180
+        let cosPhi = cos(phi), sinPhi = sin(phi)
+        let dx = (start.x - end.x) / 2, dy = (start.y - end.y) / 2
+        let x1 = cosPhi * dx + sinPhi * dy
+        let y1 = -sinPhi * dx + cosPhi * dy
+        let lambda = (x1 * x1) / (rx * rx) + (y1 * y1) / (ry * ry)
+        if lambda > 1 { rx *= lambda.squareRoot(); ry *= lambda.squareRoot() }
+        let numerator = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1
+        let denominator = rx * rx * y1 * y1 + ry * ry * x1 * x1
+        let coefficient = (large == sweep ? -1 : 1) * (max(0, numerator / denominator)).squareRoot()
+        let cxPrime = coefficient * rx * y1 / ry
+        let cyPrime = -coefficient * ry * x1 / rx
+        let center = CGPoint(x: cosPhi * cxPrime - sinPhi * cyPrime + (start.x + end.x) / 2,
+                             y: sinPhi * cxPrime + cosPhi * cyPrime + (start.y + end.y) / 2)
+        func angle(_ ux: CGFloat, _ uy: CGFloat, _ vx: CGFloat, _ vy: CGFloat) -> CGFloat {
+            atan2(ux * vy - uy * vx, ux * vx + uy * vy)
+        }
+        let ux = (x1 - cxPrime) / rx, uy = (y1 - cyPrime) / ry
+        let vx = (-x1 - cxPrime) / rx, vy = (-y1 - cyPrime) / ry
+        let theta = angle(1, 0, ux, uy)
+        var delta = angle(ux, uy, vx, vy)
+        if !sweep && delta > 0 { delta -= 2 * .pi }
+        if sweep && delta < 0 { delta += 2 * .pi }
+        let transform = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: phi).scaledBy(x: rx, y: ry)
+        path.addRelativeArc(center: .zero, radius: 1, startAngle: theta, delta: delta, transform: transform)
     }
 }

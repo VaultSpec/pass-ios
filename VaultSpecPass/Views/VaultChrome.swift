@@ -267,7 +267,7 @@ struct VaultSidebar: View {
                     ForEach(VaultTab.allCases) { t in
                         SidebarItem(
                             label: t.label,
-                            symbol: t.symbol,
+                            symbol: .system(t.symbol),
                             count: nil,
                             selected: t == tab && (t != .vault || filter == .all)
                         ) {
@@ -295,7 +295,7 @@ struct VaultSidebar: View {
                         store.selectVault(nil)
                     }
                     ForEach(store.vaults) { v in
-                        SidebarItem(label: v.name, symbol: VaultIcon.symbol(v.icon), count: store.items.filter { $0.vaultID == v.id }.count,
+                        SidebarItem(label: v.name, symbol: VaultIcon.glyph(v.icon), count: store.items.filter { $0.vaultID == v.id }.count,
                                     selected: tab == .vault && store.selectedVaultID == v.id) {
                             tab = .vault
                             store.selectVault(v.id)
@@ -320,7 +320,7 @@ struct VaultSidebar: View {
                     }
                     ForEach(typesWithItems) { t in
                         let count = store.visibleItems.filter { $0.payload.type == t }.count
-                        SidebarItem(label: t.plural, symbol: t.symbol, count: count,
+                        SidebarItem(label: t.plural, symbol: t.glyph, count: count,
                                     selected: tab == .vault && filter == .type(t), tint: t.tint) {
                             tab = .vault
                             filter = .type(t)
@@ -339,7 +339,7 @@ struct VaultSidebar: View {
 
 struct SidebarItem: View {
     let label: String
-    let symbol: String
+    let symbol: PassGlyph
     var count: Int?
     var selected: Bool
     var tint: Color?
@@ -350,8 +350,7 @@ struct SidebarItem: View {
         let p = PassColors.current(scheme)
         Button(action: action) {
             HStack(spacing: Space.md) {
-                Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .semibold))
+                symbol.view(size: 15)
                     .foregroundStyle(selected ? p.onAccent : (tint ?? p.text))
                     .frame(width: 18)
                 Text(label)

@@ -21,8 +21,7 @@ struct VaultBadge: View {
 
     var body: some View {
         let p = PassColors.current(scheme)
-        Image(systemName: vault.map { VaultIcon.symbol($0.icon) } ?? "square.grid.2x2.fill")
-            .font(.system(size: size * 0.4, weight: .semibold))
+        (vault.map { VaultIcon.glyph($0.icon) } ?? .icon(.squaresFour)).view(size: size * 0.4)
             .foregroundStyle(selected ? p.onAccent : p.text)
             .frame(width: size, height: size)
             .background(selected ? p.accent : p.well, in: Circle())
@@ -234,8 +233,7 @@ struct VaultEditSheet: View {
                         ForEach(VaultIcon.all, id: \.name) { option in
                             let on = option.name == icon
                             Button { icon = option.name } label: {
-                                Image(systemName: option.symbol)
-                                    .font(.system(size: 18, weight: .semibold))
+                                PassGlyph.icon(option.icon).view(size: 18)
                                     .foregroundStyle(on ? p.onAccent : p.text)
                                     .frame(width: 48, height: 48)
                                     .background(on ? p.accent : p.well, in: Circle())

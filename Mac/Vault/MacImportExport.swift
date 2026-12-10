@@ -520,7 +520,7 @@ struct MacExportView: View {
                             Toggle(isOn: Binding(get: { chosen.contains(vault.id) },
                                                  set: { if $0 { chosen.insert(vault.id) } else { chosen.remove(vault.id) } })) {
                                 HStack {
-                                    Label(vault.name, systemImage: VaultIcon.symbol(vault.icon))
+                                    Label(vault.name, glyph: VaultIcon.glyph(vault.icon))
                                     Spacer()
                                     Text("\(count)").monospacedDigit().foregroundStyle(.secondary)
                                 }

@@ -31,7 +31,7 @@ struct MacItemEditor: View {
     init(request: Browser.EditRequest, onSaved: @escaping (Item) -> Void) {
         self.request = request
         self.onSaved = onSaved
-        let payload = request.existing?.payload ?? ItemPayload(type: request.type)
+        let payload = (request.existing?.payload ?? ItemPayload(type: request.type)).promotingLegacyCardType()
         var initial: [String: String] = [:]
         for spec in Self.type(of: request).fields { initial[spec.key] = payload.text(spec.key) }
         _title = State(initialValue: payload.title)
@@ -75,6 +75,8 @@ struct MacItemEditor: View {
                             ServiceIcon(queries: urls + [title], size: 40) {
                                 TypeTile(type: .login, size: 40)
                             }
+                        } else if editType == .card {
+                            CardIcon(values: values, title: title, size: 40)
                         } else {
                             TypeTile(type: editType == .other ? request.type : editType, size: 40)
                         }
@@ -99,7 +101,7 @@ struct MacItemEditor: View {
                     if isNew && editableVaults.count > 1 {
                         Picker("Vault", selection: $vaultID) {
                             ForEach(editableVaults) { vault in
-                                Label(vault.name, systemImage: VaultIcon.symbol(vault.icon)).tag(vault.id)
+                                Label(vault.name, glyph: VaultIcon.glyph(vault.icon)).tag(vault.id)
                             }
                         }
                     }
@@ -274,7 +276,7 @@ struct MacItemEditor: View {
     @ViewBuilder
     private func field(_ spec: FieldSpec) -> some View {
         let text = binding(spec.key)
-        let style = FieldStyle.of(key: spec.key, kind: spec.kind)
+        let style = FieldStyle.of(key: spec.key, kind: spec.kind, value: values[spec.key] ?? "")
         switch spec.kind {
         case .concealed:
             RevealableField(label: spec.label, style: style, text: text) {
@@ -304,9 +306,18 @@ struct MacItemEditor: View {
             StackedField(label: spec.label, style: style) { input(spec.label, text).textContentType(.URL) }
         default:
             StackedField(label: spec.label, style: style) {
-                input(spec.label, text).textContentType(spec.key == "username" ? .username : nil)
+                input(spec.label, text, prompt: CardChoiceMenu<EmptyView>.applies(to: spec.key, in: editType)
+                      ? (spec.key == "card_type" ? "Detected from the number" : "Choose or type a bank") : nil)
+                    .textContentType(spec.key == "username" ? .username : nil)
             } trailing: {
                 if spec.key == "username", editType != .oneTimeCode { generateButton(spec.key, kind: .username) }
+                if CardChoiceMenu<EmptyView>.applies(to: spec.key, in: editType) {
+                    CardChoiceMenu(key: spec.key, text: text) { Image(systemName: "chevron.up.chevron.down") }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help(spec.key == "card_type" ? "Choose a card network" : "Choose a bank")
+                }
             }
         }
     }

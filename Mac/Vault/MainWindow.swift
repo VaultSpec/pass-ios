@@ -34,7 +34,7 @@ struct MainWindow: View {
                     ForEach(newItemGroups, id: \.0) { group in
                         Section(group.0) {
                             ForEach(group.1) { type in
-                                Button { browser.newItem(type, in: store) } label: { Label(type.label, systemImage: type.symbol) }
+                                Button { browser.newItem(type, in: store) } label: { Label(type.label, glyph: type.glyph) }
                             }
                         }
                     }
@@ -182,18 +182,18 @@ private struct SidebarView: View {
         }
         List(selection: Binding(get: { browser.sidebar }, set: { if let value = $0 { browser.sidebar = value } })) {
             Section {
-                row("All Items", "square.grid.2x2", .all)
-                row("Favorites", "star", .favorites)
-                if count(.codes) > 0 { row("One-Time Codes", "clock.badge.checkmark", .codes) }
+                row("All Items", .icon(.squaresFour), .all)
+                row("Favorites", .icon(.star), .favorites, tint: Favorite)
+                if count(.codes) > 0 { row("One-Time Codes", .icon(.clockCountdown), .codes, tint: ItemType.oneTimeCode.tint) }
             }
             if !types.isEmpty {
                 Section("Categories") {
-                    ForEach(types) { type in row(type.plural, type.symbol, .type(type)) }
+                    ForEach(types) { type in row(type.plural, type.glyph, .type(type), tint: type.tint) }
                 }
             }
             Section {
                 ForEach(store.vaults) { vault in
-                    row(vault.name, VaultIcon.symbol(vault.icon), .vault(vault.id),
+                    row(vault.name, VaultIcon.glyph(vault.icon), .vault(vault.id),
                         help: vault.isOwner ? "Drop items here to move them" : "Shared with you")
                         .contextMenu {
                             if vault.canRename {
@@ -226,8 +226,17 @@ private struct SidebarView: View {
         .safeAreaInset(edge: .bottom) { SyncFooter() }
     }
 
-    private func row(_ title: String, _ symbol: String, _ selection: SidebarSelection, help: String? = nil) -> some View {
-        Label(title, systemImage: symbol)
+    private func row(_ title: String, _ glyph: PassGlyph, _ selection: SidebarSelection, tint: Color? = nil,
+                     help: String? = nil) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            glyph.image
+                .resizable()
+                .scaledToFit()
+                .frame(width: 18, height: 18)
+                .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.tint))
+        }
             .badge(count(selection))
             .tag(selection)
             .help(help ?? "")
