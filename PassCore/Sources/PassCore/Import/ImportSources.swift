@@ -724,10 +724,13 @@ public nonisolated enum ImportSources {
     // MARK: VaultSpec Pass (round trip)
 
     static let vaultSpecJSON = ImportFormat(id: "json", label: "VaultSpec export (.json or .zip)", extensions: ["json", "zip"],
-                                            steps: ["In VaultSpec Pass, choose File → Export (on the web: Settings → Export).", "Choose VaultSpec JSON (or ZIP with files) and save it."]) { f in
+                                            steps: ["In VaultSpec Pass, choose File → Export (on the web: Settings → Export).", "Choose VaultSpec JSON (or ZIP with files) and save it. If you protected it with a password, you’ll be asked for it."]) { f in
         let text = f.name.lowercased().hasSuffix(".zip") ? K.zipText(try K.readZip(f.data)) { $0.hasSuffix("vaultspec-export.json") } : f.text
         guard let text else { throw K.Failure("This ZIP has no vaultspec-export.json inside.") }
         let data = K.obj(try K.parseJSON(text, source: "VaultSpec"))
+        if K.str(data["format"]) == EncryptedExport.format {
+            throw K.Failure("This export is password-protected. Enter its password to import it.")
+        }
         guard K.str(data["format"]) == VaultExport.format, let vaults = data["vaults"] as? [Any] else {
             throw K.Failure("This isn’t a VaultSpec Pass export.")
         }
@@ -828,7 +831,7 @@ public nonisolated enum ImportSources {
         }
         if name.hasSuffix(".json") {
             let data = K.obj(try? K.parseJSON(file.text, source: ""))
-            if K.str(data["format"]) == VaultExport.format { return pick("vaultspec", "json") }
+            if K.str(data["format"]) == VaultExport.format || K.str(data["format"]) == EncryptedExport.format { return pick("vaultspec", "json") }
             if data["vaults"] is [String: Any] { return pick("proton", "zip") }
             if data["records"] is [Any] { return pick("keeper", "json") }
             if data["items"] is [Any] {

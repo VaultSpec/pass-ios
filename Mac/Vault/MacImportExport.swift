@@ -31,11 +31,15 @@ struct MacImportView: View {
     @State private var error: String?
     @State private var picking = false
     @State private var dropTargeted = false
+    /// The export password, when the file is a password-protected VaultSpec export.
+    @State private var filePassword = ""
+    @State private var decrypting = false
 
     private static let newVault = "\u{0}new"
 
     private var format: ImportFormat? { source?.formats.first { $0.id == formatID } ?? source?.formats.first }
     private var editableVaults: [VaultInfo] { store.vaults.filter(\.canEdit) }
+    private var sealed: Bool { file.map { EncryptedExport.isEncrypted($0.data) } ?? false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -136,6 +140,15 @@ struct MacImportView: View {
                     }
                 }
                 fileWell
+                if sealed {
+                    LabeledContent("Export password") {
+                        SecureField("The password chosen when exporting", text: $filePassword)
+                            .textFieldStyle(.roundedBorder).labelsHidden().frame(maxWidth: 260)
+                            .onSubmit(read)
+                    }
+                    Text("This export is password-protected. It’s decrypted on this Mac.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 LabeledContent("Import into") {
                     Picker("Import into", selection: $destination) {
                         Text("New vault").tag(Self.newVault)
@@ -157,9 +170,11 @@ struct MacImportView: View {
                 HStack {
                     Spacer()
                     Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                    if decrypting { ProgressView().controlSize(.small) }
                     Button("Import", action: read)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(file == nil || (destination == Self.newVault && newVaultName.trimmingCharacters(in: .whitespaces).isEmpty))
+                        .disabled(file == nil || decrypting || (sealed && filePassword.isEmpty)
+                                  || (destination == Self.newVault && newVaultName.trimmingCharacters(in: .whitespaces).isEmpty))
                 }
             }
         }
@@ -268,8 +283,10 @@ struct MacImportView: View {
             if outcome.failed > 0 {
                 errorLabel("Some items couldn’t be saved. Check your connection and import the file again; items already imported will be duplicated.")
             }
-            Label("Delete the export file now: it isn’t encrypted, and everything is in your vault.", systemImage: "trash")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !sealed {
+                Label("Delete the export file now: it isn’t encrypted, and everything is in your vault.", systemImage: "trash")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 0)
             HStack {
                 Spacer()
@@ -337,28 +354,51 @@ struct MacImportView: View {
                 formatID = other.id
             }
             file = loaded
+            filePassword = ""
         } catch {
             self.error = "Couldn’t read “\(url.lastPathComponent)”: \(error.localizedDescription)"
         }
     }
 
     private func read() {
-        guard let file, let format else { return }
+        guard let file, let format, !decrypting else { return }
         error = nil
-        do {
-            let result = try format.parse(file)
-            if result.named.count > 1 {
-                parsed = result
-                groupNames = [:]
-                separate = true
-                stage = .groups
-            } else {
-                run(result, separate: false)
+        if sealed {
+            guard !filePassword.isEmpty, let reader = ImportSources.source("vaultspec")?.formats.first else { return }
+            let password = filePassword
+            decrypting = true
+            Task {
+                defer { decrypting = false }
+                do {
+                    // Argon2id takes about a second: keep it off the main thread
+                    let opened = try await Task.detached { try EncryptedExport.open(file.data, password: password) }.value
+                    show(try reader.parse(ImportFile(name: "vaultspec-export.\(opened.contents.rawValue)", data: opened.data)))
+                } catch let failure as ImportKit.Failure {
+                    error = failure.message
+                } catch {
+                    self.error = error.localizedDescription
+                }
             }
+            return
+        }
+        do {
+            show(try format.parse(file))
         } catch let failure as ImportKit.Failure {
             error = failure.message
         } catch {
             self.error = "This file couldn’t be read. \(error.localizedDescription)"
+        }
+    }
+
+    /// Several vaults or folders: let the person choose how to bring them in; otherwise import straight away.
+    private func show(_ result: ImportResult) {
+        if result.named.count > 1 {
+            parsed = result
+            groupNames = [:]
+            separate = true
+            stage = .groups
+        } else {
+            run(result, separate: false)
         }
     }
 
@@ -432,7 +472,8 @@ private extension Color {
 
 // MARK: - Export
 
-/// File ▸ Export: chosen vaults as VaultSpec JSON or CSV, after Touch ID or the Mac's password.
+/// File ▸ Export: chosen vaults as VaultSpec JSON (protected with a password by default) or CSV, after Touch ID or
+/// the Mac's password.
 struct MacExportView: View {
     @Environment(PassStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -442,8 +483,18 @@ struct MacExportView: View {
     @State private var chosen: Set<String> = []
     @State private var working = false
     @State private var error: String?
+    @State private var protect = true
+    @State private var filePassword = ""
+    @State private var filePassword2 = ""
 
     private var vaults: [VaultInfo] { store.vaults.filter { chosen.contains($0.id) } }
+    private var encrypted: Bool { protect && kind == .json }
+    private var passwordProblem: String? {
+        guard encrypted else { return nil }
+        if filePassword.count < EncryptedExport.minPasswordLength { return "Use at least \(EncryptedExport.minPasswordLength) characters." }
+        if filePassword != filePassword2 { return filePassword2.isEmpty ? "Confirm the password." : "The passwords don’t match." }
+        return nil
+    }
     private var items: [Item] { store.items.filter { chosen.contains($0.vaultID) } }
 
     var body: some View {
@@ -481,16 +532,46 @@ struct MacExportView: View {
                 .frame(maxHeight: 180)
             }
 
+            if kind == .json {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle(isOn: $protect) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Protect with a password")
+                            Text("Encrypted with AES-256-GCM. Imports back into VaultSpec Pass on any device or account.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                    .toggleStyle(.checkbox)
+                    if protect {
+                        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                            GridRow {
+                                Text("Export password").gridColumnAlignment(.trailing)
+                                SecureField("At least \(EncryptedExport.minPasswordLength) characters", text: $filePassword)
+                                    .textContentType(.newPassword)
+                            }
+                            GridRow {
+                                Text("Confirm")
+                                SecureField("Type it again", text: $filePassword2).textContentType(.newPassword)
+                            }
+                        }
+                        .textFieldStyle(.roundedBorder)
+                        .padding(.leading, 20)
+                    }
+                }
+            }
+
             Label {
                 Text(kind == .csv
                      ? "The file isn’t encrypted, and CSV is plain text: anything that opens it, including spreadsheets, cloud sync and backups, can read every password. Delete it as soon as you’ve used it."
+                     : encrypted
+                     ? "Keep the export password somewhere other than this vault. Without it, nobody, including us, can open the file."
                      : "The file isn’t encrypted: anyone who opens it can read every password in it. Keep it somewhere safe and delete it once you’ve used it.")
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Image(systemName: encrypted ? "lock.fill" : "exclamationmark.triangle.fill").foregroundStyle(encrypted ? Color.secondary : .orange)
             }
             .padding(10)
-            .background(.orange.opacity(0.1), in: .rect(cornerRadius: 8))
+            .background((encrypted ? Color.secondary : .orange).opacity(0.1), in: .rect(cornerRadius: 8))
 
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout)
@@ -501,7 +582,8 @@ struct MacExportView: View {
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Export \(items.count) Item\(items.count == 1 ? "" : "s")…", action: export)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(items.isEmpty || working)
+                    .disabled(items.isEmpty || working || passwordProblem != nil)
+                    .help(passwordProblem ?? "")
             }
         }
         .padding(20)
@@ -510,25 +592,36 @@ struct MacExportView: View {
     }
 
     private func export() {
-        let vaults = vaults, items = items, kind = kind
+        if let passwordProblem { error = passwordProblem; return }
+        let vaults = vaults, items = items, kind = kind, password = encrypted ? filePassword : nil
         working = true
         error = nil
         Task {
             defer { working = false }
-            let reason = "export \(items.count) item\(items.count == 1 ? "" : "s") without encryption"
+            let what = "\(items.count) item\(items.count == 1 ? "" : "s")"
+            let reason = password == nil ? "export \(what) without encryption" : "export \(what) to a password-protected file"
             guard (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true else { return }
             let data: Data
-            do { data = try VaultExport.data(kind, vaults: vaults, items: items) } catch { self.error = error.localizedDescription; return }
+            do {
+                let plain = try VaultExport.data(kind, vaults: vaults, items: items)
+                if let password {
+                    // Argon2id takes about a second: keep it off the main thread
+                    data = try await Task.detached { try EncryptedExport.seal(plain, contents: .json, password: password) }.value
+                } else {
+                    data = plain
+                }
+            } catch { self.error = error.localizedDescription; return }
             let panel = NSSavePanel()
-            panel.nameFieldStringValue = VaultExport.fileName(kind)
+            panel.nameFieldStringValue = password == nil ? VaultExport.fileName(kind) : EncryptedExport.fileName()
             panel.allowedContentTypes = [kind == .json ? .json : .commaSeparatedText]
-            panel.message = "This file isn’t encrypted."
+            panel.message = password == nil ? "This file isn’t encrypted." : "Protected with your export password."
             guard panel.runModal() == .OK, let url = panel.url else { return }
             do {
                 // Only this user can read it.
                 try data.write(to: url, options: [.atomic])
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
                 onExported("Exported \(items.count) item\(items.count == 1 ? "" : "s")")
+                filePassword = ""; filePassword2 = ""
                 dismiss()
             } catch {
                 self.error = "Couldn’t save the file: \(error.localizedDescription)"

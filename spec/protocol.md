@@ -310,6 +310,35 @@ Custom fields, in display order:
 
 Unknown fields must be preserved when an item is edited, so newer apps can add fields safely.
 
+### Encrypted exports
+
+An export can be protected with a password chosen when exporting, separate from the account, so the file opens on
+any device or account. The plain export (the VaultSpec JSON, or the web's ZIP with files) is sealed inside a small
+JSON file:
+
+```json
+{
+  "format": "vaultspec-pass-encrypted-export",
+  "version": 1,
+  "kdf": {"alg": "argon2id", "m": 65536, "t": 3, "p": 4},
+  "salt": "<16 random bytes>",
+  "contents": "json",
+  "data": {"v": 1, "n": "…", "c": "…"}
+}
+```
+
+```
+exportKey = HKDF-SHA256(ikm = Argon2id(NFC(password), salt, m, t, p), salt = empty, info = "vsp:v1:export", length 32)
+data      = seal(exportKey, plain export, aad = "vsp:v1:export:" + contents)        (§3)
+```
+
+- `contents` is `json` (a `vaultspec-pass-export` document) or `zip` (an archive with `vaultspec-export.json` and
+  the files). It is bound into the AAD, so it can't be swapped.
+- Writers use the default KDF parameters, a fresh salt and a fresh nonce for every file. Readers refuse parameters
+  outside `m` 1024–262144, `t` 1–10, `p` 1–8, so a crafted file can't stall the device.
+- A failed `open` means the password is wrong (or the file was changed); the app says so and asks again.
+- Export passwords are at least 10 characters. Vectors: `export-vectors.json`.
+
 ## 7. API
 
 See `api.md` (flows and rules) and `openapi.json` (exact schemas, generated from the backend).

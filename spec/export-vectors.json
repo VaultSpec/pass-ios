@@ -1,0 +1,27 @@
+{
+  "about": "Password-protected exports (protocol.md, \"Encrypted exports\"). Decrypting `file` with `password` gives `plaintext`.",
+  "vectors": [
+    {
+      "password": "Correct-Horse-Battery-Stäple-🔐",
+      "password_nfd": "Correct-Horse-Battery-Stäple-🔐",
+      "plaintext": "{\"format\":\"vaultspec-pass-export\",\"version\":1,\"exported_at\":\"2026-12-10T00:00:00.000Z\",\"vaults\":[{\"name\":\"Personal\",\"items\":[{\"type\":\"login\",\"title\":\"Example\",\"username\":\"demo\",\"password\":\"hunter2-demo\",\"urls\":[\"https://example.com\"]}]}]}",
+      "file": {
+        "format": "vaultspec-pass-encrypted-export",
+        "version": 1,
+        "kdf": {
+          "alg": "argon2id",
+          "m": 1024,
+          "t": 2,
+          "p": 1
+        },
+        "salt": "AAECAwQFBgcICQoLDA0ODw",
+        "contents": "json",
+        "data": {
+          "v": 1,
+          "n": "CgsMDQ4PEBESExQV",
+          "c": "ynimq7g5OVBWO5mYMHobxgXjpUaSbSUruIrQb_cJ30EcHeWPCAU0Ypf8lsoF2RBp21hQJF4oFnYLtU0CFKy2YFbN7IlXdtZNxZJuXk410sUKKVPPrqsxjBdw8uOCmPnrZZ3rw-3-I38vSibEchHSr1VTQw3VxgMKGC5UCijFOVKKmeNFhic_EsC7oPIFbig7GyQgsAuuK-5wL6r2ygC16oc6j1Agb8UASPD0FE79QDoa7Kv2oatTyi4XK2dtVU4rpxBZU7CtZNrlyf2wlxVYB1k8HdcVC5csnxCBFaCcAdy8WUew22pNzvItc7iQ6biG4SpsmXD9n44vumH5Sy8"
+        }
+      }
+    }
+  ]
+}
