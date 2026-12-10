@@ -43,15 +43,16 @@ public nonisolated enum LocalStore {
     private static var directory: URL {
         let url = Shared.container.appending(path: "VaultSpecPass", directoryHint: .isDirectory)
         let fm = FileManager.default
-        if !fm.fileExists(atPath: url.path) {
-            // Before the App Group, these files lived in the app's own Application Support
-            let old = URL.applicationSupportDirectory.appending(path: "VaultSpecPass", directoryHint: .isDirectory)
-            if old != url, fm.fileExists(atPath: old.path) {
-                try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? fm.moveItem(at: old, to: url)
-            }
-        }
         try? fm.createDirectory(at: url, withIntermediateDirectories: true)
+        // Files kept in the app's own Application Support (before the App Group, or when it wasn't usable) move
+        // over one by one, so it works even if the AutoFill extension made the folder first
+        let old = URL.applicationSupportDirectory.appending(path: "VaultSpecPass", directoryHint: .isDirectory)
+        if old != url, let names = try? fm.contentsOfDirectory(atPath: old.path) {
+            for name in names where !fm.fileExists(atPath: url.appending(path: name).path) {
+                try? fm.moveItem(at: old.appending(path: name), to: url.appending(path: name))
+            }
+            if (try? fm.contentsOfDirectory(atPath: old.path))?.isEmpty == true { try? fm.removeItem(at: old) }
+        }
         return url
     }
 

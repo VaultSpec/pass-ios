@@ -97,7 +97,22 @@ public nonisolated enum Keychain {
         query[kSecMatchLimit] = kSecMatchLimitOne
         query[kSecUseAuthenticationContext] = context
         var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        var status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecInteractionNotAllowed {
+            // An AutoFill extension can't have the keychain show the prompt itself: ask for Face ID first,
+            // then read the item with the context that already passed
+            let done = DispatchSemaphore(value: 0)
+            final class Outcome: @unchecked Sendable { var passed = false }
+            let outcome = Outcome()
+            context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, _ in
+                outcome.passed = ok
+                done.signal()
+            }
+            done.wait()
+            guard outcome.passed else { throw KeychainError.cancelled }
+            context.interactionNotAllowed = true
+            status = SecItemCopyMatching(query as CFDictionary, &result)
+        }
         switch status {
         case errSecSuccess:
             guard let data = result as? Data else { throw KeychainError.status(errSecDecode) }

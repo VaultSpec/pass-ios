@@ -26,8 +26,14 @@ public nonisolated enum Shared {
             return dir
         }
         if let group = fm.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
+            // Writing a file is the real test: on an iPhone `isWritableFile` says no for the group's root even
+            // though it can be written, which left the AutoFill extension unable to see the account.
             try? fm.createDirectory(at: group, withIntermediateDirectories: true)
-            if fm.isWritableFile(atPath: group.path) { return group }
+            let probe = group.appending(path: ".writable-\(ProcessInfo.processInfo.processIdentifier)")
+            if (try? Data().write(to: probe)) != nil {
+                try? fm.removeItem(at: probe)
+                return group
+            }
         }
         return URL.applicationSupportDirectory
     }()
