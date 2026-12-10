@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		4868FD3730CACC160007B71F /* VaultSpecPassSafariMac.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000017 /* VaultSpecPassSafariMac.appex */; };
+		4868FD3830CACC160007B71F /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000707 /* Sparkle */; };
 		B20000000000000000000601 /* VaultSpecPassAutoFill.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000013 /* VaultSpecPassAutoFill.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B20000000000000000000602 /* PassCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000702 /* PassCore */; };
 		B20000000000000000000603 /* PassCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000703 /* PassCore */; };
@@ -15,8 +17,6 @@
 		B20000000000000000000606 /* vsp in Embed Command Line Tool */ = {isa = PBXBuildFile; fileRef = B20000000000000000000015 /* vsp */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		B20000000000000000000607 /* VaultSpecPassAutoFillMac.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000016 /* VaultSpecPassAutoFillMac.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B20000000000000000000608 /* PassCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000706 /* PassCore */; };
-		B20000000000000000000609 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000707 /* Sparkle */; };
-		B20000000000000000000609 /* VaultSpecPassSafariMac.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000017 /* VaultSpecPassSafariMac.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B20000000000000000000610 /* VaultSpecPassSafari.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000018 /* VaultSpecPassSafari.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -96,7 +96,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				B20000000000000000000607 /* VaultSpecPassAutoFillMac.appex in Embed Foundation Extensions */,
-				B20000000000000000000609 /* VaultSpecPassSafariMac.appex in Embed Foundation Extensions */,
+				4868FD3730CACC160007B71F /* VaultSpecPassSafariMac.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -109,10 +109,10 @@
 		B20000000000000000000013 /* VaultSpecPassAutoFill.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VaultSpecPassAutoFill.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000014 /* VaultSpec Pass.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "VaultSpec Pass.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000015 /* vsp */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = vsp; sourceTree = BUILT_PRODUCTS_DIR; };
-		B20000000000000000000026 /* PassCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = PassCore; sourceTree = "<group>"; };
 		B20000000000000000000016 /* VaultSpecPassAutoFillMac.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VaultSpecPassAutoFillMac.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000017 /* VaultSpecPassSafariMac.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VaultSpecPassSafariMac.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000018 /* VaultSpecPassSafari.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VaultSpecPassSafari.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000000000000000000026 /* PassCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = PassCore; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -222,8 +222,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4868FD3830CACC160007B71F /* Sparkle in Frameworks */,
 				B20000000000000000000604 /* PassCore in Frameworks */,
-				B20000000000000000000609 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -781,8 +781,8 @@
 				GCC_OPTIMIZATION_LEVEL = s;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/Debug-Info.plist";
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_CFBundleDisplayName = "VaultSpec Pass";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the QR code a site shows when you set up two-factor authentication.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock VaultSpec Pass with Face ID.";
@@ -791,6 +791,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -825,8 +826,8 @@
 				GCC_OPTIMIZATION_LEVEL = s;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_CFBundleDisplayName = "VaultSpec Pass";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the QR code a site shows when you set up two-factor authentication.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock VaultSpec Pass with Face ID.";
@@ -835,6 +836,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -904,8 +906,8 @@
 				GCC_OPTIMIZATION_LEVEL = s;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/AutoFill-Info.plist";
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_CFBundleDisplayName = "VaultSpec Pass";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock VaultSpec Pass with Face ID to fill passwords, passkeys and codes.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -938,8 +940,8 @@
 				GCC_OPTIMIZATION_LEVEL = s;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/AutoFill-Info.plist";
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_CFBundleDisplayName = "VaultSpec Pass";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock VaultSpec Pass with Face ID to fill passwords, passkeys and codes.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1194,8 +1196,8 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/SafariExtension-Info.plist";
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_CFBundleDisplayName = "VaultSpec Pass";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1225,8 +1227,8 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/SafariExtension-Info.plist";
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_CFBundleDisplayName = "VaultSpec Pass";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
