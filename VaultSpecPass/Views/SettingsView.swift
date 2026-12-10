@@ -173,6 +173,17 @@ struct SettingsView: View {
                             .padding(Space.lg)
                         }
                         .buttonStyle(.plain)
+                        Divider().overlay(p.outline)
+                        // The whole VaultSpec account (and Authenticator backups), on the web with an emailed link
+                        Link(destination: AccountDeletion.url) {
+                            HStack(spacing: Space.md) {
+                                settingsIcon("trash", tint: Danger)
+                                Text("Delete Account").foregroundStyle(Danger)
+                                Spacer()
+                                Image(systemName: "arrow.up.right").foregroundStyle(p.muted)
+                            }
+                            .padding(Space.lg)
+                        }
                     }
 
                     if let error {

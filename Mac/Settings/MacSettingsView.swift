@@ -251,6 +251,9 @@ private struct AccountPane: View {
                     .disabled(store.phase == .welcome)
                 Button("Delete Pass Data…", role: .destructive) { sheet = .deleteData }
                     .disabled(store.phase != .unlocked)
+                Link("Delete Account…", destination: AccountDeletion.url)
+                    .foregroundStyle(.red)
+                    .help("Deletes your VaultSpec account, Authenticator backups and Pass data, on vaultspec's website")
             } footer: {
                 Text("Unlock Pass to change passwords or delete data.")
                     .font(.callout).foregroundStyle(.secondary)
