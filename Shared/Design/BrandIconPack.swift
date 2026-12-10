@@ -11,7 +11,7 @@ struct BrandIcon {
 }
 
 /// Offline brand icon pack (Simple Icons, CC0) under AppResources/brand_icons (app target only).
-/// Lookups never touch the network.
+/// Lookups never touch the network; SiteIcons fetches a site's own icon when no bundled logo matches.
 enum BrandIconPack {
     static let viewport: CGFloat = 24
     /// Xcode's synchronized AppResources group flattens `brand_icons/{index.tsv,p/<slug>}`

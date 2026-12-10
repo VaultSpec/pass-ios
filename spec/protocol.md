@@ -169,6 +169,14 @@ and never store or log the number for it. `bank_name` is the issuing bank as typ
 Other password managers export the network as a custom field (e.g. `type: Visa` or `Brand: Visa`); apps show it as the
 card type, and move it into `card_type` when the item is next edited.
 
+**Website icons.** A login shows, in order: the Pass logo for VaultSpec's own domains; a bundled brand logo (Simple
+Icons, CC0) matching its website or title; the site's own icon; its initial. The site's own icon is fetched only from
+the host of the item's website (never from its title, and never from a third-party icon service), and never for bare
+IP addresses or `.local`, `.internal`, `.lan` and `.home` names. Native apps try `https://<host>/apple-touch-icon.png`,
+then up to three icons the home page's `<link rel="…icon…">` tags name (apple-touch-icon and larger sizes first, no SVG),
+then `/favicon.ico`; browsers, which can't read another site's page, try the first and last. Requests carry no cookies
+or referrer. Native apps cache the result on the device, including "no icon": found icons for 30 days, misses for 7.
+
 **SSH keys** (`ssh_key`). Reference: `BE/shared/vaultspec_shared/ssh.py`; vectors: `ssh-vectors.json`.
 
 - `private_key` is the key file's text, kept exactly as pasted or imported. Accepted formats: OpenSSH

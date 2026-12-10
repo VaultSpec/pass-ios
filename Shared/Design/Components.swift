@@ -84,6 +84,7 @@ struct ServiceIcon<Fallback: View>: View {
     @ViewBuilder var fallback: () -> Fallback
 
     @State private var icon: BrandIcon?
+    @State private var site: CGImage?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -91,6 +92,8 @@ struct ServiceIcon<Fallback: View>: View {
         Group {
             if let icon {
                 BrandDisc(icon: icon, size: size)
+            } else if let site {
+                SiteDisc(image: site, size: size)
             } else {
                 fallback()
             }
@@ -98,11 +101,39 @@ struct ServiceIcon<Fallback: View>: View {
         .task(id: keys.joined(separator: "|")) {
             if let cached = keys.compactMap(BrandIconPack.cached).first {
                 icon = cached
+                site = nil
                 return
             }
             // Index/path reads are cheap; keep on the main actor to avoid Sendable friction with CGPath.
             icon = keys.lazy.compactMap(BrandIconPack.find).first
+            guard icon == nil, let host = keys.lazy.compactMap(SiteIcons.host).first else { site = nil; return }
+            // No bundled logo: the site's own icon, fetched from that site only.
+            if let known = SiteIcons.cached(host) { site = known; return }
+            site = nil
+            try? await Task.sleep(for: .milliseconds(150))   // skip rows that scroll straight past
+            guard !Task.isCancelled else { return }
+            site = await SiteIcons.image(host)
         }
+    }
+}
+
+/// A website's own icon on the same disc as bundled logos.
+struct SiteDisc: View {
+    let image: CGImage
+    var size: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        Image(decorative: image, scale: 1)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+            .frame(width: size * 0.56, height: size * 0.56)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.12, style: .continuous))
+            .frame(width: size, height: size)
+            .background(p.well, in: Circle())
+            .overlay { Circle().strokeBorder(edgeStroke(p), lineWidth: 1) }
     }
 }
 
