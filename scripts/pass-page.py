@@ -20,7 +20,8 @@ def update(text: str, version: str, headline: str) -> str:
     changes = [
         # The announcement link and its text.
         (r'(<a class="release-note" href=")[^"]*(")', rf"\g<1>{notes}\g<2>"),
-        (r"(<span>)Pass [0-9][0-9.]* for Mac: [^<]*(</span>)",
+        # Whatever it announces now (a Mac release, or the Windows and Linux apps).
+        (r"(<span>)Pass [^<:]*: [^<]*(</span>)",
          lambda m: f"{m.group(1)}Pass {version} for Mac: {html.escape(headline, quote=False)}{m.group(2)}"),
         # The Mac row.
         (r'(<a class="inline" href="/download/mac">)Download [0-9][0-9.]*(</a>)', rf"\g<1>Download {version}\g<2>"),
