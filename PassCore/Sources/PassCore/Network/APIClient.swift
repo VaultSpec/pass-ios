@@ -152,9 +152,15 @@ public actor APIClient {
     private var savedRefreshToken: (@Sendable () -> String?)?
 
     public init(baseURL: URL = APIClient.defaultBaseURL, cloudURL: URL = APIClient.defaultCloudURL) {
+        self.init(baseURL: baseURL, cloudURL: cloudURL, protocolClasses: nil)
+    }
+
+    /// `protocolClasses`: for tests, to answer requests without a server.
+    init(baseURL: URL, cloudURL: URL, protocolClasses: [AnyClass]?) {
         self.baseURL = baseURL
         self.cloudURL = cloudURL
         let configuration = URLSessionConfiguration.ephemeral
+        if let protocolClasses { configuration.protocolClasses = protocolClasses }
         configuration.timeoutIntervalForRequest = 30
         urlSession = URLSession(configuration: configuration)
         let files = URLSessionConfiguration.ephemeral
@@ -477,7 +483,20 @@ public actor APIClient {
         }
     }
 
+    /// Not cancellable: once the server has swapped the refresh token, the new one must be saved. Otherwise the
+    /// next refresh presents the old token, which the server treats as stolen and ends the session.
+    /// Callers that need a refresh while one is under way wait for it rather than starting another.
     private func refresh() async throws {
+        if let refreshing { return try await refreshing.value }
+        let task = Task { try await refreshNow() }
+        refreshing = task
+        defer { refreshing = nil }
+        try await task.value
+    }
+
+    private var refreshing: Task<Void, Error>?
+
+    private func refreshNow() async throws {
         try await Shared.withLock("session") {
             if let latest = savedRefreshToken?() { refreshToken = latest }
             guard let refreshToken else { throw Failure.signedOut }
@@ -502,7 +521,15 @@ public actor APIClient {
             request.httpBody = json
         }
         let data: Data, response: URLResponse
-        do { (data, response) = try await urlSession.data(for: request) } catch { throw Failure.offline }
+        do {
+            (data, response) = try await urlSession.data(for: request)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()   // the caller went away; not a connection problem
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw Failure.offline
+        }
 
         let http = response as? HTTPURLResponse
         let status = http?.statusCode ?? 0

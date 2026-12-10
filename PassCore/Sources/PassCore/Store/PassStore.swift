@@ -328,9 +328,13 @@ public final class PassStore {
             throw APIClient.Failure.signedOut
         }
         do {
-            let tokens = try await api.cloudRefresh(saved)
-            try? Keychain.save(Data(tokens.refreshToken.utf8), as: .cloudRefreshToken)
-            return tokens.accessToken
+            // Not cancellable, for the same reason as Pass's own refresh: the swapped token must be saved
+            let api = api
+            return try await Task {
+                let tokens = try await api.cloudRefresh(saved)
+                try? Keychain.save(Data(tokens.refreshToken.utf8), as: .cloudRefreshToken)
+                return tokens.accessToken
+            }.value
         } catch let failure as APIClient.Failure where failure.status == 401 {
             throw Failure.message("Your VaultSpec sign-in has expired. Sign out and sign in again to change it.")
         }
@@ -449,7 +453,13 @@ public final class PassStore {
 
     // MARK: Sync
 
+    /// Runs on its own, not as part of the screen that unlocked: that screen goes away as the vault opens, and
+    /// would cancel the first sync with it.
     private func syncAndPrepare() async {
+        await Task { await prepare() }.value
+    }
+
+    private func prepare() async {
         await sync()
         // Every account starts with one vault
         if lastSyncError == nil, vaults.isEmpty {
@@ -469,6 +479,8 @@ public final class PassStore {
             rebuild()
         } catch let failure as APIClient.Failure where failure.code == "unauthorized" {
             lastSyncError = failure.message
+        } catch is CancellationError {
+            // Whoever asked went away; the next sync picks up from here
         } catch {
             lastSyncError = error.localizedDescription
         }

@@ -19,6 +19,12 @@ public nonisolated enum Shared {
     private static let usableContainer: URL = {
         let fm = FileManager.default
         if isDemo { return URL.applicationSupportDirectory }
+        // Tests never touch the real app's files or locks
+        if NSClassFromString("XCTestCase") != nil || ProcessInfo.processInfo.processName.contains("testing-helper") {
+            let dir = fm.temporaryDirectory.appending(path: "PassCoreTests-\(ProcessInfo.processInfo.processIdentifier)")
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir
+        }
         if let group = fm.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
             try? fm.createDirectory(at: group, withIntermediateDirectories: true)
             if fm.isWritableFile(atPath: group.path) { return group }
@@ -51,11 +57,46 @@ public nonisolated enum Shared {
 
     /// Runs `body` holding a lock both processes respect, so they never refresh the session at the same time
     /// (the server ends a session when an old refresh token is reused).
+    ///
+    /// Callers in the same process wait their turn without touching the file, and the wait for another process
+    /// happens on a thread of its own: blocking a Swift concurrency thread could stall the very task that would
+    /// release the lock.
     public static func withLock<T>(_ name: String, _ body: () async throws -> T) async rethrows -> T {
+        await InProcessLocks.shared.acquire(name)
         let path = container.appending(path: "\(name).lock").path
-        let fd = open(path, O_CREAT | O_RDWR, 0o600)
-        if fd >= 0 { flock(fd, LOCK_EX) }
-        defer { if fd >= 0 { flock(fd, LOCK_UN); close(fd) } }
+        let fd = await withCheckedContinuation { (done: CheckedContinuation<Int32, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let fd = open(path, O_CREAT | O_RDWR, 0o600)
+                if fd >= 0 { flock(fd, LOCK_EX) }
+                done.resume(returning: fd)
+            }
+        }
+        defer {
+            if fd >= 0 { flock(fd, LOCK_UN); close(fd) }
+            Task { await InProcessLocks.shared.release(name) }
+        }
         return try await body()
+    }
+}
+
+/// Named locks for tasks in this process, waited for without blocking a thread.
+private actor InProcessLocks {
+    static let shared = InProcessLocks()
+    private var held: Set<String> = []
+    private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
+
+    func acquire(_ name: String) async {
+        guard held.contains(name) else { held.insert(name); return }
+        await withCheckedContinuation { waiting[name, default: []].append($0) }
+    }
+
+    func release(_ name: String) {
+        if var queue = waiting[name], !queue.isEmpty {
+            let next = queue.removeFirst()   // the lock passes straight to the next in line
+            waiting[name] = queue
+            next.resume()
+        } else {
+            held.remove(name)
+        }
     }
 }
