@@ -78,7 +78,11 @@ struct GenerateSSHKeySheet: View {
     private var hint: String {
         switch algorithm {
         case .ed25519: "Recommended. Short, fast and supported by GitHub, GitLab and OpenSSH 6.5 or later."
-        case .ecdsaP256: "For servers and security policies that require NIST curves (FIPS)."
+        case .ecdsaP256: "For servers and security policies that require NIST curves (FIPS). P-256 is the most widely supported."
+        case .ecdsaP384: "For policies that require a stronger NIST curve, such as CNSA. Supported by GitHub, GitLab and OpenSSH."
+        case .ecdsaP521: "The strongest NIST curve. Some services, including AWS, don't accept it."
+        case .rsa2048: "For old servers and devices only. Prefer 3072 or 4096 where you can."
+        case .rsa3072: "OpenSSH's default RSA size. For servers that don't accept Ed25519."
         case .rsa4096: "For older servers and devices that don't accept Ed25519."
         }
     }
@@ -104,10 +108,16 @@ struct GenerateSSHKeySheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.lg) {
-                    Picker("Type", selection: $algorithm) {
-                        ForEach(SSHKeys.Algorithm.allCases) { Text($0.rawValue).tag($0) }
+                    Picker("Type", selection: Binding(get: { algorithm.family }, set: { algorithm = $0.preferred })) {
+                        ForEach(SSHKeys.Algorithm.Family.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    if algorithm.family.sizes.count > 1 {
+                        Picker(algorithm.family == .rsa ? "Bits" : "Curve", selection: $algorithm) {
+                            ForEach(algorithm.family.sizes) { Text($0.size).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                    }
                     Text(hint)
                         .font(.footnote).foregroundStyle(p.muted)
                         .padding(.horizontal, Space.sm)

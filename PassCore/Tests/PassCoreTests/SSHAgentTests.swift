@@ -52,6 +52,13 @@ nonisolated struct SSHAgentTests {
         return (try String(contentsOfFile: path, encoding: .utf8), try String(contentsOfFile: path + ".pub", encoding: .utf8))
     }
 
+    private func privateFile(_ name: String, _ text: String) throws -> String {
+        let path = dir.appending(path: name).path
+        try text.write(toFile: path, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        return path
+    }
+
     @Test func readsEveryKindOfKeyLikeSshKeygen() throws {
         for (name, args) in [("ed", ["-t", "ed25519"]), ("rsa", ["-t", "rsa", "-b", "2048"]),
                              ("p256", ["-t", "ecdsa", "-b", "256"]), ("p384", ["-t", "ecdsa", "-b", "384"]),
@@ -81,7 +88,8 @@ nonisolated struct SSHAgentTests {
         var identities: [SSHAgentProtocol.Identity] = []
         var publics: [String: String] = [:]
         for (name, args) in [("ed", ["-t", "ed25519"]), ("rsa", ["-t", "rsa", "-b", "2048"]),
-                             ("p256", ["-t", "ecdsa", "-b", "256"]), ("p521", ["-t", "ecdsa", "-b", "521"])] {
+                             ("p256", ["-t", "ecdsa", "-b", "256"]), ("p384", ["-t", "ecdsa", "-b", "384"]),
+                             ("p521", ["-t", "ecdsa", "-b", "521"])] {
             let (privateKey, publicKey) = try makeKey(name, args)
             identities.append(.init(key: try SSHSigningKey(privateKey: privateKey), name: "Key \(name)", itemID: name))
             publics[name] = publicKey
@@ -92,6 +100,35 @@ nonisolated struct SSHAgentTests {
         identities.append(.init(key: try SSHSigningKey(privateKey: try String(contentsOfFile: pem, encoding: .utf8)),
                                 name: "Key pem", itemID: "pem"))
         publics["pem"] = try String(contentsOfFile: pem + ".pub", encoding: .utf8)
+
+        // Every kind of key the app generates: ssh-keygen reads the file and finds the same public key
+        for algorithm in SSHKeys.Algorithm.allCases {
+            let name = "gen-" + algorithm.id.lowercased().replacingOccurrences(of: " ", with: "-")
+            let pair = try SSHKeys.generate(algorithm, comment: name)
+            let path = try privateFile(name, pair.privateKey)
+            let (read, derived) = try run(["ssh-keygen", "-y", "-f", path])
+            #expect(read == 0, "\(name): \(derived)")
+            #expect(SSHKeys.publicBlob(derived) == SSHKeys.publicBlob(pair.publicKey), "\(name)")
+            #expect(SSHKeys.keyType(pair.publicKey) == algorithm.keyType)
+            identities.append(.init(key: try SSHSigningKey(privateKey: pair.privateKey), name: "Key \(name)", itemID: name))
+            publics[name] = pair.publicKey
+        }
+
+        // ECDSA keys as OpenSSL writes them: SEC1 (BEGIN EC PRIVATE KEY) and PKCS#8 (BEGIN PRIVATE KEY)
+        for (name, args) in [("sec1-p384", ["ecparam", "-name", "secp384r1", "-genkey", "-noout"]),
+                             ("pkcs8-p256", ["genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-pkeyopt", "ec_param_enc:named_curve"]),
+                             ("pkcs8-p521", ["genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-521", "-pkeyopt", "ec_param_enc:named_curve"])] {
+            let path = dir.appending(path: name).path
+            try run(["openssl"] + args + ["-out", path])
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+            let text = try String(contentsOfFile: path, encoding: .utf8)
+            let (read, derived) = try run(["ssh-keygen", "-y", "-f", path])
+            #expect(read == 0, "\(name): \(derived)")
+            let parsed = try SSHKeys.parse(text)
+            #expect(parsed.publicKey.flatMap(SSHKeys.publicBlob) == SSHKeys.publicBlob(derived), "\(name)")
+            identities.append(.init(key: try SSHSigningKey(privateKey: text), name: "Key \(name)", itemID: name))
+            publics[name] = derived.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
 
         let offered = identities
         let approvals = Approvals()
@@ -107,9 +144,9 @@ nonisolated struct SSHAgentTests {
 
         let (listed, list) = try await agentRun(["ssh-add", "-L"], socket: socket)
         #expect(listed == 0)
-        for (_, line) in publics {
+        for (name, line) in publics {
             let blob = line.split(separator: " ")[1]
-            #expect(list.contains(blob))
+            #expect(list.contains(blob), "\(name) not listed")
         }
 
         let message = Data("tree 1234\nauthor test\n\nA commit\n".utf8)

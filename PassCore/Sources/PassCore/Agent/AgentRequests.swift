@@ -245,7 +245,9 @@ public nonisolated struct AgentData: Sendable {
         return all.filter(wanted.contains)
     }
 
-    static let keyPairKinds: [String: SSHKeys.Algorithm] = ["ed25519": .ed25519, "rsa": .rsa4096]
+    static let keyPairKinds: [String: SSHKeys.Algorithm] = [
+        "ed25519": .ed25519, "ecdsa": .ecdsaP256, "ecdsa-p384": .ecdsaP384, "ecdsa-p521": .ecdsaP521, "rsa": .rsa4096,
+    ]
 
     private static func kind(_ name: String?) throws(Control.Failure) -> SecretKind {
         guard let kind = SecretKind(rawValue: (name ?? "password").lowercased()) else {

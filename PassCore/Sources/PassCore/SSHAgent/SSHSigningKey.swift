@@ -3,7 +3,7 @@ import Foundation
 import Security
 
 /// A private key from an `ssh_key` item, ready to sign for the SSH agent.
-/// Reads unencrypted OpenSSH (Ed25519, RSA, ECDSA P-256/384/521), PKCS#1 RSA and PKCS#8 RSA/Ed25519 keys.
+/// Reads unencrypted OpenSSH (Ed25519, RSA, ECDSA P-256/384/521), PKCS#1 RSA, SEC1 ECDSA and PKCS#8 RSA/ECDSA/Ed25519 keys.
 public nonisolated struct SSHSigningKey: Sendable, Equatable {
     public enum LoadError: LocalizedError, Equatable {
         case missing, encrypted, unsupported(String), damaged
@@ -50,6 +50,8 @@ public nonisolated struct SSHSigningKey: Sendable, Equatable {
         }
         if let (der, _) = try? SSHKeys.pemBody(trimmed, label: "RSA PRIVATE KEY") {
             (publicBlob, material) = try Self.rsa(pkcs1: der)
+        } else if let (der, _) = try? SSHKeys.pemBody(trimmed, label: "EC PRIVATE KEY") {
+            (publicBlob, material) = try Self.ec(sec1: der, curve: nil)
         } else if let (der, _) = try? SSHKeys.pemBody(trimmed, label: "PRIVATE KEY") {
             (publicBlob, material) = try Self.pkcs8(der)
         } else {
@@ -158,22 +160,32 @@ public nonisolated struct SSHSigningKey: Sendable, Equatable {
             else { throw LoadError.damaged }
             return (SSHKeys.string("ssh-ed25519") + SSHKeys.string(key.publicKey.rawRepresentation),
                     .ed25519(seed: inner.content))
+        case SSHKeys.ecPublicKeyOID:
+            guard let curveOID = SSHKeys.DER.children(of: top[1].whole).flatMap({ $0.count > 1 ? $0[1] : nil }),
+                  curveOID.tag == 0x06, let curve = SSHKeys.curveOIDs[curveOID.content]
+            else { throw LoadError.unsupported("This curve's") }
+            return try ec(sec1: top[2].content, curve: curve)
         default:
             throw LoadError.unsupported("This kind of")
         }
     }
 
+    private static func ec(sec1 der: Data, curve: String?) throws -> (Data, Material) {
+        do {
+            let key = try SSHKeys.ecBlob(sec1: der, curve: curve)
+            return (key.blob, .ecdsa(curve: key.curve, scalar: key.scalar))
+        } catch SSHKeys.Failure.unsupportedType {
+            throw LoadError.unsupported("This curve's")
+        } catch {
+            throw LoadError.damaged
+        }
+    }
+
     /// The private scalar at the curve's full width (an mpint may drop or add a leading zero).
     private static func scalar(_ mpint: Data, curve: String) throws -> Data {
-        let width = switch curve {
-        case "nistp256": 32
-        case "nistp384": 48
-        case "nistp521": 66
-        default: throw LoadError.unsupported(curve)
-        }
-        let digits = Data(mpint.drop(while: { $0 == 0 }))
-        guard digits.count <= width else { throw LoadError.damaged }
-        return Data(repeating: 0, count: width - digits.count) + digits
+        guard ["nistp256", "nistp384", "nistp521"].contains(curve) else { throw LoadError.unsupported(curve) }
+        guard let scalar = SSHKeys.ecdsaScalar(mpint, curve: curve) else { throw LoadError.damaged }
+        return scalar
     }
 
     /// PKCS#1 RSAPrivateKey from OpenSSH's numbers, computing the CRT exponents d mod (p−1) and d mod (q−1).

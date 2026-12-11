@@ -9,8 +9,49 @@ public nonisolated enum SSHKeys {
     public enum Algorithm: String, CaseIterable, Identifiable, Sendable {
         case ed25519 = "Ed25519"
         case ecdsaP256 = "ECDSA P-256"
+        case ecdsaP384 = "ECDSA P-384"
+        case ecdsaP521 = "ECDSA P-521"
+        case rsa2048 = "RSA 2048"
+        case rsa3072 = "RSA 3072"
         case rsa4096 = "RSA 4096"
         public var id: String { rawValue }
+
+        /// The kinds a key picker offers first; each has one or more sizes.
+        public enum Family: String, CaseIterable, Identifiable, Sendable {
+            case ed25519 = "Ed25519", ecdsa = "ECDSA", rsa = "RSA"
+            public var id: String { rawValue }
+            public var sizes: [Algorithm] { Algorithm.allCases.filter { $0.family == self } }
+            /// The size picked when switching to this kind.
+            public var preferred: Algorithm {
+                switch self {
+                case .ed25519: .ed25519
+                case .ecdsa: .ecdsaP256
+                case .rsa: .rsa4096
+                }
+            }
+        }
+
+        public var family: Family {
+            switch self {
+            case .ed25519: .ed25519
+            case .ecdsaP256, .ecdsaP384, .ecdsaP521: .ecdsa
+            case .rsa2048, .rsa3072, .rsa4096: .rsa
+            }
+        }
+
+        /// "P-384", "3072": the size within its family.
+        public var size: String { String(rawValue.split(separator: " ").last ?? "") }
+
+        /// The SSH key type name it makes.
+        public var keyType: String {
+            switch self {
+            case .ed25519: "ssh-ed25519"
+            case .ecdsaP256: "ecdsa-sha2-nistp256"
+            case .ecdsaP384: "ecdsa-sha2-nistp384"
+            case .ecdsaP521: "ecdsa-sha2-nistp521"
+            case .rsa2048, .rsa3072, .rsa4096: "ssh-rsa"
+            }
+        }
     }
 
     /// A key pair ready to store: OpenSSH private key text and its authorized_keys line.
@@ -37,7 +78,7 @@ public nonisolated enum SSHKeys {
             case .notAKey: "That isn't a private key. Paste the whole file, including the BEGIN and END lines."
             case .damaged: "This key is damaged or incomplete."
             case .multipleKeys: "Files with more than one key aren't supported."
-            case .unsupportedType: "Only RSA and Ed25519 keys can be read from this format."
+            case .unsupportedType: "Only RSA, ECDSA (P-256, P-384, P-521) and Ed25519 keys can be read from this format."
             case .putty: "PuTTY keys can't be read. Convert it first: puttygen key.ppk -O private-openssh -o key"
             case .generation: "Couldn't generate the key."
             }
@@ -49,19 +90,31 @@ public nonisolated enum SSHKeys {
     private static let end = "-----END OPENSSH PRIVATE KEY-----"
     static let rsaOID = Data([0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01])
     static let ed25519OID = Data([0x2B, 0x65, 0x70])
+    /// id-ecPublicKey (1.2.840.10045.2.1) and the named curves OpenSSH supports.
+    static let ecPublicKeyOID = Data([0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01])
+    static let curveOIDs: [Data: String] = [
+        Data([0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07]): "nistp256",
+        Data([0x2B, 0x81, 0x04, 0x00, 0x22]): "nistp384",
+        Data([0x2B, 0x81, 0x04, 0x00, 0x23]): "nistp521",
+    ]
 
     // MARK: Generating
 
-    /// A new random key. RSA 4096 takes a second or two, so call this off the main actor.
+    /// A new random key. RSA takes a second or two, so call this off the main actor.
     public static func generate(_ algorithm: Algorithm, comment: String) throws -> KeyPair {
         let checkint = UInt32.random(in: .min ... .max)
         switch algorithm {
         case .ed25519:
             return ed25519(seed: Curve25519.Signing.PrivateKey().rawRepresentation, comment: comment, checkint: checkint)
         case .ecdsaP256:
-            return try ecdsaP256(scalar: P256.Signing.PrivateKey().rawRepresentation, comment: comment, checkint: checkint)
-        case .rsa4096:
-            let attributes: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 4096]
+            return try ecdsa(curve: "nistp256", scalar: P256.Signing.PrivateKey().rawRepresentation, comment: comment, checkint: checkint)
+        case .ecdsaP384:
+            return try ecdsa(curve: "nistp384", scalar: P384.Signing.PrivateKey().rawRepresentation, comment: comment, checkint: checkint)
+        case .ecdsaP521:
+            return try ecdsa(curve: "nistp521", scalar: P521.Signing.PrivateKey().rawRepresentation, comment: comment, checkint: checkint)
+        case .rsa2048, .rsa3072, .rsa4096:
+            let size = algorithm == .rsa2048 ? 2048 : algorithm == .rsa3072 ? 3072 : 4096
+            let attributes: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: size]
             guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, nil),
                   let der = SecKeyCopyExternalRepresentation(key, nil) as Data?,
                   let ints = DER.integers(inSequence: der), ints.count >= 9
@@ -80,9 +133,37 @@ public nonisolated enum SSHKeys {
 
     /// A P-256 key from its 32-byte private scalar, as ssh-keygen -t ecdsa writes it.
     public static func ecdsaP256(scalar: Data, comment: String, checkint: UInt32) throws -> KeyPair {
-        guard let key = try? P256.Signing.PrivateKey(rawRepresentation: scalar) else { throw Failure.generation }
-        let blob = string("ecdsa-sha2-nistp256") + string("nistp256") + string(key.publicKey.x963Representation)
+        try ecdsa(curve: "nistp256", scalar: scalar, comment: comment, checkint: checkint)
+    }
+
+    /// An ECDSA key ("nistp256", "nistp384" or "nistp521") from its private scalar, as ssh-keygen -t ecdsa -b … writes it.
+    public static func ecdsa(curve: String, scalar: Data, comment: String, checkint: UInt32) throws -> KeyPair {
+        guard let point = ecdsaPoint(curve: curve, scalar: scalar) else { throw Failure.generation }
+        let blob = string("ecdsa-sha2-\(curve)") + string(curve) + string(point)
         return pair(blob: blob, fields: blob + mpint(scalar), comment: comment, checkint: checkint)
+    }
+
+    /// The uncompressed public point for a private scalar, or nil if the scalar isn't a key on that curve.
+    static func ecdsaPoint(curve: String, scalar: Data) -> Data? {
+        switch curve {
+        case "nistp256": (try? P256.Signing.PrivateKey(rawRepresentation: scalar))?.publicKey.x963Representation
+        case "nistp384": (try? P384.Signing.PrivateKey(rawRepresentation: scalar))?.publicKey.x963Representation
+        case "nistp521": (try? P521.Signing.PrivateKey(rawRepresentation: scalar))?.publicKey.x963Representation
+        default: nil
+        }
+    }
+
+    /// The private scalar at the curve's full width (an mpint or DER integer may drop or add leading zeros).
+    static func ecdsaScalar(_ number: Data, curve: String) -> Data? {
+        let width = switch curve {
+        case "nistp256": 32
+        case "nistp384": 48
+        case "nistp521": 66
+        default: 0
+        }
+        let digits = Data(number.drop(while: { $0 == 0 }))
+        guard width > 0, digits.count <= width else { return nil }
+        return Data(repeating: 0, count: width - digits.count) + digits
     }
 
     /// RSA numbers as unsigned big-endian bytes; `iqmp` is q⁻¹ mod p.
@@ -137,12 +218,17 @@ public nonisolated enum SSHKeys {
         let trimmed = normalize(text).trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("PuTTY-User-Key-File") { throw Failure.putty }
         if trimmed.contains(begin) { return try parseOpenSSH(try pemBody(trimmed, label: "OPENSSH PRIVATE KEY").data) }
-        for label in ["RSA PRIVATE KEY", "PRIVATE KEY", "ENCRYPTED PRIVATE KEY"] where trimmed.contains("-----BEGIN \(label)-----") {
+        for label in ["RSA PRIVATE KEY", "EC PRIVATE KEY", "PRIVATE KEY", "ENCRYPTED PRIVATE KEY"]
+        where trimmed.contains("-----BEGIN \(label)-----") {
             let (der, headers) = try pemBody(trimmed, label: label)
             if label == "ENCRYPTED PRIVATE KEY" || headers.contains(where: { $0.hasPrefix("Proc-Type:") && $0.contains("ENCRYPTED") }) {
                 return Parsed(keyType: label == "RSA PRIVATE KEY" ? "ssh-rsa" : nil, bits: nil, encrypted: true, publicKey: nil)
             }
-            let blob = label == "RSA PRIVATE KEY" ? try rsaBlob(pkcs1: der) : try pkcs8Blob(der)
+            let blob = switch label {
+            case "RSA PRIVATE KEY": try rsaBlob(pkcs1: der)
+            case "EC PRIVATE KEY": try ecBlob(sec1: der, curve: nil).blob
+            default: try pkcs8Blob(der)
+            }
             return Parsed(keyType: try typeOf(blob), bits: bits(blob), encrypted: false, publicKey: publicLine(blob))
         }
         throw Failure.notAKey
@@ -243,9 +329,31 @@ public nonisolated enum SSHKeys {
                   let key = try? Curve25519.Signing.PrivateKey(rawRepresentation: inner.content)
             else { throw Failure.damaged }
             return string("ssh-ed25519") + string(key.publicKey.rawRepresentation)
+        case ecPublicKeyOID:
+            // A named curve; keys that spell out the curve's parameters instead aren't supported
+            guard let curveOID = DER.children(of: top[1].whole).flatMap({ $0.count > 1 ? $0[1] : nil }), curveOID.tag == 0x06,
+                  let curve = curveOIDs[curveOID.content]
+            else { throw Failure.unsupportedType }
+            return try ecBlob(sec1: top[2].content, curve: curve).blob
         default:
             throw Failure.unsupportedType
         }
+    }
+
+    /// SEC1 ECPrivateKey: SEQUENCE { version 1, OCTET STRING scalar, [0] curve OID, [1] public point }.
+    /// `curve` comes from PKCS#8 when the key itself leaves it out.
+    static func ecBlob(sec1 der: Data, curve known: String?) throws -> (blob: Data, curve: String, scalar: Data) {
+        guard let items = DER.children(of: der), items.count >= 2, items[1].tag == 0x04 else { throw Failure.damaged }
+        var curve = known
+        if let parameters = items.first(where: { $0.tag == 0xA0 }) {
+            guard let oid = DER.element(parameters.content), oid.tag == 0x06, let named = curveOIDs[oid.content]
+            else { throw Failure.unsupportedType }
+            curve = named
+        }
+        guard let curve else { throw Failure.damaged }
+        guard let scalar = ecdsaScalar(items[1].content, curve: curve), let point = ecdsaPoint(curve: curve, scalar: scalar)
+        else { throw Failure.damaged }
+        return (string("ecdsa-sha2-\(curve)") + string(curve) + string(point), curve, scalar)
     }
 
     static func pemBody(_ text: String, label: String) throws -> (data: Data, headers: [String]) {

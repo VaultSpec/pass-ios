@@ -54,7 +54,7 @@ struct MCPTool: Sendable {
 enum MCPTools {
     private static let ref = MCPTool.Param(name: "ref", kind: .string, about: "vs://Vault/Item. Leave out to use the item linked in .vsp.toml.")
     private static let reason = MCPTool.Param(name: "reason", kind: .string, about: "Why you need this, in a few words. Shown to the user.")
-    private static let kinds = (SecretKind.allCases.map(\.rawValue) + ["ed25519", "rsa"]).joined(separator: ", ")
+    private static let kinds = (SecretKind.allCases.map(\.rawValue) + ["ed25519", "ecdsa", "ecdsa-p384", "ecdsa-p521", "rsa"]).joined(separator: ", ")
 
     static let all: [MCPTool] = [
         MCPTool(name: "list_secrets", about: "Items the user has shared with agents: references, titles, types and field names. Never values.",
