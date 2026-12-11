@@ -39,9 +39,9 @@ enum PassColors {
         outline: Color(red: 0xE4 / 255, green: 0xE4 / 255, blue: 0xE8 / 255),
         strong: Color(red: 0xD4 / 255, green: 0xD4 / 255, blue: 0xDA / 255),
         highlight: .white,
-        text: Color(red: 0x18 / 255, green: 0x18 / 255, blue: 0x1B / 255),
-        muted: Color(red: 0x6E / 255, green: 0x6E / 255, blue: 0x76 / 255),
-        faint: Color(red: 0xA1 / 255, green: 0xA1 / 255, blue: 0xAA / 255),
+        text: Color(red: 0x13 / 255, green: 0x1A / 255, blue: 0x2E / 255),
+        muted: Color(red: 0x5B / 255, green: 0x64 / 255, blue: 0x78 / 255),
+        faint: Color(red: 0x9A / 255, green: 0xA1 / 255, blue: 0xB2 / 255),
         accent: Color(red: 0xD8 / 255, green: 0x3A / 255, blue: 0x16 / 255),
         onAccent: .white,
         accentText: Color(red: 0xC4 / 255, green: 0x34 / 255, blue: 0x1A / 255),
@@ -102,7 +102,12 @@ extension Color {
         #else
         (NSColor(self).usingColorSpace(.sRGB) ?? .black).getRed(&r, green: &g, blue: &b, alpha: &a)
         #endif
-        return 0.2126 * Double(r) + 0.7152 * Double(g) + 0.0722 * Double(b)
+        // WCAG relative luminance (linear light), the same as Compose's luminance() on Android.
+        func linear(_ c: CGFloat) -> Double {
+            let c = Double(c)
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
     }
 }
 
