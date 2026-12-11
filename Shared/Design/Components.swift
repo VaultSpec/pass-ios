@@ -148,7 +148,8 @@ struct BrandDisc: View {
         let glyph: Color = {
             if p.dark && lum < 0.08 { return p.text }
             if !p.dark && lum > 0.8 { return p.text }
-            return icon.color
+            // Dark brand colours (Atlassian, Codecademy, PayPal…) fade into the dark disc: lift them, keeping the hue.
+            return p.dark ? icon.color.readable(on: p.well) : icon.color
         }()
         Canvas { context, canvasSize in
             let scale = canvasSize.width / BrandIconPack.viewport

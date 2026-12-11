@@ -357,7 +357,7 @@ struct CardIcon: View {
                 .overlay(alignment: .bottomTrailing) {
                     if let network {
                         NetworkChip(network: network, height: size * 0.36)
-                            .offset(x: size * 0.1, y: size * 0.04)
+                            .offset(x: size * 0.08, y: size * 0.04)
                     }
                 }
                 .accessibilityHidden(true)
@@ -380,7 +380,7 @@ struct NetworkLogo: View {
         Group {
             if let icon = network.brandIcon {
                 BrandGlyph(icon: icon, color: network.color)
-                    .frame(width: size * 0.64, height: size * 0.5)
+                    .frame(width: size * 0.54, height: size * 0.42)
             } else {
                 NetworkWordmark(network: network, height: size * 0.26, onLight: true)
             }
@@ -401,12 +401,12 @@ struct NetworkChip: View {
         Group {
             if let icon = network.brandIcon {
                 BrandGlyph(icon: icon, color: network.color)
-                    .frame(width: height * 1.2, height: height * 0.66)
+                    .frame(width: height * 1.12, height: height * 0.5)
             } else {
                 NetworkWordmark(network: network, height: height * 0.5, onLight: true)
             }
         }
-        .frame(width: height * 1.5, height: height)
+        .frame(width: height * 1.6, height: height)
         .background(.white, in: RoundedRectangle(cornerRadius: height * 0.22, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: height * 0.22, style: .continuous)

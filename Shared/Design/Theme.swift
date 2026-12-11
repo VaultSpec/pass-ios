@@ -109,6 +109,30 @@ extension Color {
         }
         return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
     }
+
+    /// WCAG contrast ratio between two colours.
+    func contrast(with other: Color) -> Double {
+        let a = luminance, b = other.luminance
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    /// This colour lifted toward white, keeping its hue, until it reaches `ratio` against `background`.
+    func readable(on background: Color, ratio: Double = 3.5) -> Color {
+        guard contrast(with: background) < ratio else { return self }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        #if canImport(UIKit)
+        UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+        #else
+        (NSColor(self).usingColorSpace(.sRGB) ?? .black).getRed(&r, green: &g, blue: &b, alpha: &a)
+        #endif
+        var mixed = self
+        for step in 1...10 {
+            let t = CGFloat(step) / 10
+            mixed = Color(.sRGB, red: Double(r + (1 - r) * t), green: Double(g + (1 - g) * t), blue: Double(b + (1 - b) * t))
+            if mixed.contrast(with: background) >= ratio { break }
+        }
+        return mixed
+    }
 }
 
 /// Primary actions: Ember → magenta, deep enough for white labels.
