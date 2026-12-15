@@ -358,3 +358,98 @@ data      = seal(exportKey, plain export, aad = "vsp:v1:export:" + contents)    
 ## 7. API
 
 See `api.md` (flows and rules) and `openapi.json` (exact schemas, generated from the backend).
+
+## 8. Sharing and organisations (draft)
+
+**Status:** draft, 2026-12-14. No released app or server uses this section yet, and it can still change. The
+reference is `BE/shared/vaultspec_shared/orgs.py`; vectors: `org-vectors.json`. Who it protects against, and what it
+doesn't: `org-security.md`.
+
+Signed messages and AADs join their fields with `:`. Ids are lowercase UUIDs, numbers are decimal without leading
+zeros (1 to 999999999), and hashes are 64 lowercase hex characters. Anything else is refused before it is joined, so
+two different sets of fields can never give the same text.
+
+### 8.1 Wrapped keys
+
+Vaults, teams and the organisation recovery key each have an **epoch**: the version of their key, starting at 1 and
+going up by one. A person's is their `key_version`. Teams and the recovery key have one X-Wing key pair, whose
+private key is a 32-byte seed.
+
+| Key being wrapped (`what`) | Wrapped for (`kind`) | Why |
+|---|---|---|
+| `vault-key` | `user`, `team`, `recovery` | Opens a vault |
+| `team-key` (the team's seed) | `user`, `recovery` | Opens everything shared with the team |
+| `org-recovery-key` (the recovery seed) | `user` (owners only) | Opens every organisation vault |
+
+```
+(ss, kem) = X-Wing.encapsulate(recipient's X-Wing public key)
+wrapped   = {"v": 1, "kem": kem, "n", "c"}, where n, c come from
+            seal(HKDF-SHA256(ss, info = "vsp:v1:<what>"), key,
+                 "vsp:v1:<what>:<key_id>:<epoch>:<kind>:<recipient_id>:<recipient_epoch>")
+```
+
+- For `recovery`, `recipient_id` is the organisation's id.
+- Keys wrapped the §6 way (`vsp:v1:vault-key:<vault_id>:<user_id>`) stay valid for personal vaults at epoch 1.
+- **Printed recovery kit:** a random 32-byte `kitKey`, shown as text like a personal recovery key (§4). The server
+  stores `seal(kitKey, recovery seed, "vsp:v1:org-recovery-kit:<org_id>:<epoch>")`, so paper alone opens nothing.
+
+### 8.2 Items, version 2
+
+```
+itemKey = 32 random bytes, new on every save
+k       = seal(vaultKey, itemKey, "vsp:v2:item-key:<vault_id>:<item_id>:<epoch>")
+body    = seal(itemKey, item JSON, "vsp:v2:item:<vault_id>:<item_id>")
+item    = {"v": 2, "e": <vault key epoch>, "k": {"n", "c"}, "n": body.n, "c": body.c}
+```
+
+- **Changing a vault's key** re-wraps each `k` under the new key with `e` + 1, and seals the vault metadata again. Item
+  contents and files aren't touched.
+- A new key on every save means that someone who kept an old item key can't read later edits.
+- Version 1 items (§6) are valid only at epoch 1. Changing the vault's key turns them into version 2.
+- **Rollout:** apps released before this section skip items they can't read. Every app must be able to *read* version 2
+  for at least one release before any app *writes* it.
+
+### 8.3 Grants
+
+Every wrapped vault key comes with a statement signed (§5, hybrid) by whoever gave the access:
+
+```
+vsp:v1:grant:<org_id or "personal">:<vault_id>:<epoch>:<kind>:<recipient_id>:<recipient_epoch>:<role>:<commitment>:<signer_id>
+commitment = hex(HKDF-SHA256(vaultKey, info = "vsp:v1:key-commitment"))
+```
+
+`role` is `viewer`, `editor` or `admin`, or `recovery` when `kind` is `recovery`. A recipient accepts a vault key only
+if the signature verifies, the signer is a current member (or, for a personal vault, someone whose key they've
+accepted), and the commitment matches the key they unwrapped. Roles themselves are enforced by the server.
+
+### 8.4 Organisation log
+
+A signed, hash-chained list of who belongs to an organisation, which keys are theirs, and which teams exist. Apps take
+people's and teams' public keys from the server but trust them only if their hash is in the log.
+
+```
+entry   = {"v": 1, "org", "seq", "prev", "signer", "type", "args": [text, …], "sig"}
+message = vsp:v1:org-log:<org>:<seq>:<prev>:<signer>:<type>:<args joined by ":">
+hash    = hex(SHA-256(message))          the next entry's "prev"; the first has 64 zeros
+```
+
+| `type` | `args` | Who may sign |
+|---|---|---|
+| `create` | key version, key hash | The founder, who becomes the first owner |
+| `member` | user, role, key version, key hash | Adds someone, changes a role or accepts new keys: owners for anyone; admins for `billing`, `auditor` and `member`. Anyone may replace their own keys, signing with the old ones. |
+| `remove` | user | The same, or the person leaving |
+| `team` | team, epoch, key hash | A new team: owners and admins. Its next key: also its managers. |
+| `team-member` | team, user, `member`, `manager` or `none` | Owners and admins. Managers, for plain members of their own team. Anyone, to leave. |
+| `team-remove` | team | Owners and admins. The id can't be used again. |
+| `recovery` | epoch, key hash | Owners |
+
+- Organisation roles: `owner`, `admin`, `billing`, `auditor`, `member`. There is always at least one owner.
+- A person's key hash is SHA-256 of encoded(public) (§5); a team's or the recovery key's is SHA-256 of its X-Wing key.
+- Removing someone removes them from their teams. A team that loses anyone, and the recovery key when an owner leaves
+  or steps down, is marked **stale** until it gets a new key.
+- **Checks run in this order**, and the first failure decides the error: format (`unsupported` for a newer version, type
+  or role; `invalid` for a bad field), `chain`, whether the signer is a member (`forbidden`), `signature`, then the
+  rules above (`forbidden` or `invalid`, in the order the reference checks them).
+- Apps **stop** at an entry they can't accept; they never skip one. `unsupported` means "update the app".
+- **Remembering the log:** an invite carries the hash of entry 1. Apps then keep the `seq` and `hash` of the last entry
+  they saw. A log that is shorter, or differs there, is refused (`rollback`).
