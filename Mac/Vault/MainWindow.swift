@@ -62,6 +62,7 @@ struct MainWindow: View {
         .sheet(item: $browser.vaultEditor) { request in
             MacVaultEditor(vault: request.vault) { id in browser.sidebar = .vault(id) }
         }
+        .sheet(item: $browser.sharing) { SharingView(vault: $0) }
         .sheet(isPresented: Binding(get: { AppServices.shared.requests.securityCheck },
                                     set: { AppServices.shared.requests.securityCheck = $0 })) {
             SecurityCheckView { item in
@@ -199,6 +200,7 @@ private struct SidebarView: View {
                             if vault.canRename {
                                 Button("Edit Vault…") { browser.vaultEditor = .init(vault: vault) }
                             }
+                            Button(vault.canShare ? "Share…" : "People…") { browser.sharing = vault }
                             if vault.isOwner {
                                 Button("Delete Vault…", role: .destructive) { browser.vaultEditor = .init(vault: vault) }
                             }
