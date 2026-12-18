@@ -595,9 +595,17 @@ public nonisolated struct VaultInfo: Identifiable, Hashable, Sendable {
     public let key: Data
     /// One of `VaultIcon` names, from the vault's encrypted metadata. Empty: the default folder.
     public var icon: String = ""
+    /// The vault key's version (protocol §8.1).
+    public var epoch: Int = 1
+    /// Who gave you access; nil for your own vaults.
+    public var addedBy: String? = nil
+    /// Invited people who now have Pass and are waiting for you to share the key (admins only).
+    public var invitesReady: Int = 0
 
     public var canEdit: Bool { ["editor", "admin", "owner"].contains(role) }
     public var canRename: Bool { ["admin", "owner"].contains(role) }
+    /// Admins and the owner add, change and remove members.
+    public var canShare: Bool { canRename }
     public var isOwner: Bool { role == "owner" }
 }
 

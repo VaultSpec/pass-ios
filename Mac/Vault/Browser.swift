@@ -29,6 +29,8 @@ final class Browser {
     var confirmingDelete: Item?
     var newItemPicker = false
     var vaultEditor: VaultEditRequest?
+    /// The vault whose sharing sheet is open.
+    var sharing: VaultInfo?
     /// File ▸ Import, or a file dropped on the window.
     var importing: ImportRequest?
     var exporting = false
