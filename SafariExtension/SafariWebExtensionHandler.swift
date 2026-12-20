@@ -46,7 +46,9 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
               let path = socketPath, let fd = connect(path) else { return nil }
         defer { close(fd) }
         line.append(0x0A)
-        guard write(fd, line), let answer = readLine(fd) else { return nil }
+        // The app can refuse before the request is sent. Sending then fails, but the refusal is there to read.
+        if !write(fd, line) { Darwin.shutdown(fd, SHUT_WR) }
+        guard let answer = readLine(fd) else { return nil }
         return try? JSONSerialization.jsonObject(with: answer)
     }
 

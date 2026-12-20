@@ -43,11 +43,20 @@ public final class SocketBackend: VSPBackend, BrowserTransport, @unchecked Senda
     private func sendBlocking(_ request: Control.Request) throws -> Control.Response {
         try lock.withLock {
             if fd < 0 { fd = try Self.connectOrLaunch(path: path, bundleID: bundleID) }
-            let data = try Control.encode(request)
-            guard Self.write(fd, data) else { throw Self.lost() }
-            guard let line = Self.readLine(fd) else { throw Self.lost() }
-            return try Control.decode(Control.Response.self, from: line)
+            return try Self.exchange(fd, request)
         }
+    }
+
+    /// One request and its response on an open connection.
+    static func exchange(_ fd: Int32, _ request: Control.Request) throws -> Control.Response {
+        let sent = write(fd, try Control.encode(request))
+        // Pass can refuse a connection before the request is sent. Sending then fails, but its reason is there to read.
+        // Done sending either way, so reading ends if there isn't one.
+        if !sent { Darwin.shutdown(fd, SHUT_WR) }
+        guard let line = readLine(fd) else { throw lost() }
+        let response = try Control.decode(Control.Response.self, from: line)
+        guard sent || response.error != nil else { throw lost() }
+        return response
     }
 
     private static func lost() -> VSPError {
