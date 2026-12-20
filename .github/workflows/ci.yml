@@ -24,6 +24,13 @@ jobs:
     name: PassCore and vsp tests
     runs-on: macos-26
     timeout-minutes: 30
+    env:
+      # The sshd round-trip tests fail here rather than skip, and the parser fuzzing runs longer than locally.
+      VSP_REQUIRE_SSHD: "1"
+      VSP_FUZZ_ROUNDS: "100000"
+      # One Swift concurrency thread: a test that blocks one while the agent or control server it talks to
+      # needs one hangs every time here, not only on a runner with few cores.
+      LIBDISPATCH_COOPERATIVE_POOL_STRICT: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Newest Xcode on the runner
@@ -37,17 +44,17 @@ jobs:
           ssh -V
       - name: No logging in app code
         run: scripts/check-no-logging.sh
-      - name: Test
+      # On their own: they time real ssh against the agent in the test process. Among the other tests, with one
+      # Swift concurrency thread, the agent's answers queue behind CPU-heavy tests and the times mean nothing.
+      - name: SSH round trips
         working-directory: PassCore
         timeout-minutes: 15
-        env:
-          # The sshd round-trip tests fail here rather than skip, and the parser fuzzing runs longer than locally.
-          VSP_REQUIRE_SSHD: "1"
-          VSP_FUZZ_ROUNDS: "100000"
-          # One Swift concurrency thread: a test that blocks one while the agent or control server it talks to
-          # needs one hangs every time here, not only on a runner with few cores.
-          LIBDISPATCH_COOPERATIVE_POOL_STRICT: "1"
-        run: swift test
+        run: swift test --filter SSHRoundTripTests
+      - name: Test
+        if: ${{ !cancelled() }}
+        working-directory: PassCore
+        timeout-minutes: 15
+        run: swift test --skip SSHRoundTripTests
 
   build:
     name: Build ${{ matrix.name }}
