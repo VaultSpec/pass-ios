@@ -104,7 +104,7 @@ struct JoinOrgView: View {
                 } else {
                     Section {
                         Label("You get a private work vault. Colleagues can't see it, but \(invite.org_name)'s owners can open it with the recovery key, for example if you leave.", systemImage: "building.2")
-                        Label("Your personal vaults stay yours. Nobody at \(invite.org_name) can open or see them.", systemImage: "eye.slash")
+                        Label("Your personal vaults stay yours. \(invite.org_name) can't open or see them unless you share them.", systemImage: "eye.slash")
                         Label("Its admins can sign you out of VaultSpec Pass on all your devices, for example if one is lost.", systemImage: "key")
                     }
                     if let error { Section { Text(error).foregroundStyle(.red) } }
