@@ -11,15 +11,17 @@ and may show `message`.
 
 | HTTP | `error` codes |
 |---|---|
-| 400 | `invalid_signature` |
+| 400 | `invalid_signature`; on the payment page `missing_fields`, `bad_signature` |
 | 401 | `unauthorized` (sign in again; on `/auth/cloud`, the Cloud token was refused), `invalid_credentials`, `invalid_code`, `code_expired` |
+| 402 | `no_seats` (the organisation's plan has no free seat) |
 | 403 | `email_not_verified`, `forbidden`, `invalid_signature`; for organisations also `not_available`, `not_in_org`, `last_owner`, `log_forbidden` |
-| 503 | `cloud_unavailable` (couldn't reach VaultSpec Cloud; try again), `attachments_unavailable` |
+| 502 | `payments_failed` (Razorpay refused the request) |
+| 503 | `cloud_unavailable` (couldn't reach VaultSpec Cloud; try again), `attachments_unavailable`, `payments_unavailable` (couldn't reach Razorpay) |
 | 404 | `not_found` (also for vaults you can't access) |
-| 409 | `version_conflict` (header `X-Current-Version`), `key_changed` (header `X-Key-Epoch`), `exists`, `vault_keys_mismatch`, `too_many`, `upload_missing`; for organisations also `last_owner` (deleting your account), `last_admin`, `log_chain`, `log_rollback`, `keys_changed`, `recovery_changed`, `org_log_mismatch`, `not_confirmed`, `invalid_state` |
+| 409 | `version_conflict` (header `X-Current-Version`), `key_changed` (header `X-Key-Epoch`), `exists`, `vault_keys_mismatch`, `too_many`, `upload_missing`; for organisations also `last_owner` (deleting your account), `last_admin`, `log_chain`, `log_rollback`, `keys_changed`, `recovery_changed`, `org_log_mismatch`, `not_confirmed`, `invalid_state`; for billing `details_needed`, `too_few_seats`, `no_plan` |
 | 413 | `too_large` (file over 25 MB), `quota_exceeded` (the vault owner's 1 GB of files is used up) |
 | 422 | `invalid_request`, `size_mismatch`; for organisations also `log_invalid`, `log_signature`, `log_unsupported`, `recovery_required` |
-| 423 | `frozen` (the organisation has no owner) |
+| 423 | `frozen` (the organisation has no owner), `read_only` (its plan isn't paid for) |
 | 429 | `rate_limited` (header `Retry-After`) |
 
 **Auth header:** `Authorization: Bearer <access_token>`.
@@ -264,7 +266,8 @@ Creating organisations is off until Business launches: 403 `not_available`.
 | `GET /orgs/{id}/log?after=N` | anyone in it | `{entries, keys}`: entries after N, and every public key the log has named, by key hash |
 | `GET /orgs/{id}/people` | active | Owners, admins and auditors also see waiting and suspended people |
 | `GET /orgs/{id}/dashboard` | auditor | Counts |
-| `GET /orgs/{id}/events?before=&limit=` | auditor | Newest first |
+| `GET /orgs/{id}/events`, `POST /orgs/{id}/events` | auditor to read | See Activity |
+| `/orgs/{id}/billing…` | owner, billing | See Billing |
 | `GET /orgs/{id}/invites` | auditor | Open invitations |
 | `POST /orgs/{id}/invites {invites: [{email, role}]}` | admin | Up to 100. `{invited, skipped: [{email, reason}]}`. Inviting again renews the invitation |
 | `POST /orgs/{id}/invites/{iid}/resend` | admin | Emails it again, for another 14 days |
@@ -306,6 +309,69 @@ stop and warn. Check that the log names your own current keys.
 - Share only with active people whose key hash is the one in the log. Grants name the `org_id` (§8.3). Invitations to a
   single vault are refused.
 - Show them apart from personal vaults, and say who can open them: the organisation's owners can, with the recovery key.
+
+## Activity
+
+`GET /orgs/{id}/events?before=&limit=&person=&vault=&since=&until=` is an organisation's log, newest first, for owners,
+admins and auditors. `person` matches who did it and who it was done to; `since` and `until` need a time zone; for the
+next page, `before` is the last `id`. Entries are kept for 365 days (`ACTIVITY_DAYS`).
+
+There are two kinds of entry:
+
+- **Recorded by the server**, which did it: sign-ins, people, roles, teams, sharing, keys, policies, recovery, billing,
+  items deleted or moved out, files downloaded.
+- **Reported by the apps** (`detail.reported`). Vaults sync whole, so the server can't know when an item is opened.
+
+| Report | When |
+|---|---|
+| `item.viewed` | Someone showed a concealed value |
+| `item.copied` | Someone copied a concealed value or a one-time code, or saved a private key |
+| `item.filled` | It was filled into a site or app, used as a passkey or SSH key, or handed to a program or agent |
+| `vault.exported` | The vault was in an export. The only one without an `item_id` |
+
+Apps send `POST /orgs/{id}/events {events: [{type, vault_id, item_id}]}`, up to 200 at once. Rules for apps:
+
+- **Never report a personal vault.** The server also ignores vaults that aren't the organisation's.
+- The same type for the same item within five minutes counts once.
+- Never hold up what the person is doing. Keep what couldn't be sent and add it to the next report; drop it on a 4xx
+  other than 429. What's still waiting when the app closes is lost.
+
+A changed app, or one that stays offline, can leave reports out. Say so wherever the log is shown. Entries hold ids, not
+names: show the names the reader can open. Tell people what is recorded before they join.
+
+## Billing
+
+A plan is a number of seats at one price per person per month, tax included. Everyone `active` or `waiting` needs a
+seat; suspended people don't. Servers without Razorpay keys answer `enabled: false`, and nothing becomes read-only.
+
+| Call | Needs | Notes |
+|---|---|---|
+| `GET /orgs/{id}/billing` | owner, billing, admin | Admins only look: `can_change` is false and there's no `pay_url` |
+| `PUT /orgs/{id}/billing/details {name, address, country, state, tax_id}` | owner, billing | For the next invoices. In India, `state` is the GST state code, or comes from the GSTIN |
+| `POST /orgs/{id}/billing/subscribe {seats}` | owner, billing | Answers with a `pay_url` to approve it. 409 `details_needed`, `exists`, `too_few_seats` |
+| `PUT /orgs/{id}/billing/seats {seats}` | owner, billing | More seats work at once, fewer from the next payment (`next_seats`). A plan paid by UPI or bank mandate can't be changed, so a new one needs approval: again a `pay_url` |
+| `POST /orgs/{id}/billing/cancel` | owner, billing | Nothing more is charged. What's paid for still counts |
+| `POST /orgs/{id}/billing/refresh` | owner, billing | Asks Razorpay now. Call it when someone comes back from paying |
+
+`state`: `trial` · `paying` · `failed` (Razorpay couldn't charge, and tries again) · `ending` (cancelled, still paid
+for) · `ended`. Amounts are in paise or cents.
+
+**Read-only.** An organisation is paid for until its trial (14 days) or the last month paid ends, whichever is later. If
+no live subscription carries it on, its vaults become read-only 14 days after that, at `read_only_at` in `/sync`. From
+then on the server answers 423 `read_only` to changing items, files and vaults, sharing, roles in vaults, teams,
+inviting and confirming. These still work: opening, copying, filling, exporting, downloading files, changing keys,
+recovery, organisation roles, and taking people or their access away. Nothing is deleted. Apps turn editing off from
+`read_only_at` and say why. Personal vaults aren't affected.
+
+**Seats.** With a plan, inviting more people than there are free seats skips them (`no free seat`), and accepting an
+invitation or lifting a suspension answers 402 `no_seats`. A trial has no limit.
+
+**The payment page.** `pay_url` opens `/pay/{subscription}/{token}` on the API's own address, with Razorpay's window.
+Apps open it in a browser and never load Razorpay's script themselves: next to an unlocked vault, it could read it. The
+page posts Razorpay's answer to `…/verify`, which checks the signature and then reads the subscription from Razorpay.
+To fix a failed payment, `pay_url` is Razorpay's own page. Card, UPI and bank details never reach VaultSpec.
+
+**Only on the web.** The iPhone, iPad and Android apps don't sell seats, show prices or link to the payment page.
 
 ## Policies
 

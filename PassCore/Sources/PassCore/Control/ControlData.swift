@@ -118,6 +118,19 @@ public nonisolated struct ControlData: Sendable {
         return Control.TOTP(code: code.code(at: date), secondsLeft: left)
     }
 
+    /// The items whose secrets an answer gives away, for their organisation's activity log.
+    public func handedOver(_ params: Control.Params, _ result: Control.Result) -> [Item] {
+        var ids: Set<String> = []
+        for found in result.resolved ?? [] where found.value != nil && found.secret == true {
+            if let ref = try? SecretReference(parsing: found.ref), let r = try? ref.resolve(vaults: referenceVaults, items: entries) { ids.insert(r.itemID) }
+        }
+        if let item = result.item, item.fields.contains(where: { $0.secret && !$0.value.isEmpty }) || item.variables?.contains(where: { $0.secret == true && !$0.value.isEmpty }) == true {
+            ids.insert(item.row.id)
+        }
+        if result.totp != nil || result.variables?.isEmpty == false, let name = params.item, let item = try? item(vault: params.vault, item: name) { ids.insert(item.id) }
+        return items.filter { ids.contains($0.id) }
+    }
+
     // MARK: Writing
 
     private static func checked(_ variables: [Control.Variable]?) throws(Control.Failure) -> [EnvVariable] {

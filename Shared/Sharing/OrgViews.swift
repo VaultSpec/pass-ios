@@ -40,7 +40,7 @@ struct OrgNotices: View {
     let onView: (APIClient.OrgInvite) -> Void
 
     static func isEmpty(_ store: PassStore) -> Bool {
-        store.orgInvites.isEmpty && store.orgs.allSatisfy { $0.isActive && $0.problem == nil && $0.withheld.isEmpty }
+        store.orgInvites.isEmpty && store.orgs.allSatisfy { $0.isActive && $0.problem == nil && $0.withheld.isEmpty && !$0.isReadOnly }
     }
 
     var body: some View {
@@ -54,7 +54,7 @@ struct OrgNotices: View {
                     .accessibilityLabel("View \(invite.org_name)'s invitation")
             }
         }
-        ForEach(store.orgs.filter { !$0.isActive || $0.problem != nil || !$0.withheld.isEmpty }) { org in
+        ForEach(store.orgs.filter { !$0.isActive || $0.problem != nil || !$0.withheld.isEmpty || $0.isReadOnly }) { org in
             Label {
                 Text(text(org)).font(.callout).fixedSize(horizontal: false, vertical: true)
             } icon: {
@@ -67,6 +67,7 @@ struct OrgNotices: View {
     private func text(_ org: OrgInfo) -> String {
         if let problem = org.problem { return "\(org.name): \(problem)" }
         if !org.withheld.isEmpty { return "To open \(org.name)'s vaults, \(OrgRules.fix(org.withheld))." }
+        if org.isReadOnly { return "\(org.readOnlyReason) You can still open and copy everything." }
         return org.remote.status == "waiting" ? "Waiting for \(org.name) to confirm you."
             : "\(org.name) suspended your access, so its vaults aren't shown."
     }
@@ -107,6 +108,7 @@ struct JoinOrgView: View {
                         Label("You get a private work vault. Colleagues can't see it, but \(invite.org_name)'s owners can open it with the recovery key, for example if you leave.", systemImage: "building.2")
                         Label("Your personal vaults stay yours. \(invite.org_name) can't open or see them unless you share them.", systemImage: "eye.slash")
                         Label("Its admins can sign you out of VaultSpec Pass on all your devices, for example if one is lost.", systemImage: "key")
+                        Label("Its owners, admins and auditors can see when you sign in, and when you open, copy, use or export something from a work vault.", systemImage: "clock.arrow.circlepath")
                     }
                     if let error { Section { Text(error).foregroundStyle(.red) } }
                     Section {

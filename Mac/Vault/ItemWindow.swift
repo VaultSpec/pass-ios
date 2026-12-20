@@ -41,6 +41,7 @@ struct ItemWindow: View {
         }
         .frame(minWidth: 420, minHeight: 360)
         .onChange(of: store.phase) { if store.phase != .unlocked { browser = Browser() } }
+        .onChange(of: ObjectIdentifier(browser), initial: true) { browser.copiedSecret = { [store] in store.report(.copied, $0) } }
         .focusedSceneValue(\.browser, browser)
         .focusedSceneValue(\.selectedItem, item)
         .confirmationDialog("Delete this item?", isPresented: Binding(get: { browser.confirmingDelete != nil },

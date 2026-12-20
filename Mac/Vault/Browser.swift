@@ -38,6 +38,8 @@ final class Browser {
     var exporting = false
     var toast: String?
     var revealAll = false
+    /// Tells a work vault's organisation that a secret was copied.
+    @ObservationIgnored var copiedSecret: (Item) -> Void = { _ in }
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
     struct VaultEditRequest: Identifiable {
@@ -78,7 +80,7 @@ final class Browser {
     }
 
     func copyPassword(_ item: Item) {
-        if let (spec, value) = item.payload.primarySecret { copy(value, label: spec.label) }
+        if let (spec, value) = item.payload.primarySecret { copy(value, label: spec.label); copiedSecret(item) }
     }
 
     func copyUsername(_ item: Item) {
@@ -90,6 +92,7 @@ final class Browser {
     func copyCode(_ item: Item) {
         if let setup = item.payload.oneTimeSetup, let code = OneTimeCode(setup) {
             copy(code.code(), label: "One-time code")
+            copiedSecret(item)
         }
     }
 

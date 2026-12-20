@@ -316,14 +316,14 @@ private struct ItemListPane: View {
                             // Prefixed ids so the same item can appear under Favorites and All Items
                             // (LazyVStack collapses duplicate ForEach identities otherwise).
                             ForEach(favorites.prefix(3).map { ListRow(id: "fav-\($0.id)", item: $0) }) { row in
-                                ItemCard(item: row.item, selected: row.item.id == selectedId, onCopy: copy,
+                                ItemCard(item: row.item, selected: row.item.id == selectedId, onCopy: { copy(row.item, $0, $1) },
                                          onSelect: { onSelect(row.item) })
                             }
                         }
                         SectionTitle(title: home ? "All Items" : filter.heading, action: "\(visible.count)")
                             .padding(.top, Space.sm)
                         ForEach(visible.map { ListRow(id: "all-\($0.id)", item: $0) }) { row in
-                            ItemCard(item: row.item, selected: row.item.id == selectedId, onCopy: copy,
+                            ItemCard(item: row.item, selected: row.item.id == selectedId, onCopy: { copy(row.item, $0, $1) },
                                      onSelect: { onSelect(row.item) })
                         }
                     }
@@ -343,8 +343,9 @@ private struct ItemListPane: View {
         .sheet(item: $joining) { JoinOrgView(invite: $0) }
     }
 
-    private func copy(_ label: String, _ value: String) {
+    private func copy(_ item: Item, _ label: String, _ value: String) {
         Clipboard.copy(value)
+        store.report(.copied, item)
         withAnimation(.snappy) { toast = "\(label) copied" }
         Task {
             try? await Task.sleep(for: .seconds(1.6))
@@ -693,7 +694,7 @@ struct ItemDetailView: View {
         }
         .fileExporter(isPresented: $exportingKey, document: SSHKeyFile(text: item.payload.text("private_key")),
                       contentType: .data, defaultFilename: SSHKeys.fileName(item.payload.text("public_key"))) { result in
-            if case .success = result { withAnimation(.snappy) { toast = "Private key saved" } }
+            if case .success = result { store.report(.copied, item); withAnimation(.snappy) { toast = "Private key saved" } }
         }
     }
 
@@ -791,10 +792,10 @@ struct ItemDetailView: View {
             let key = "env:" + variable.key
             let show = !variable.secret || revealed.contains(key)
             field(variable.key, show ? variable.value : String(repeating: "•", count: 12),
-                  style: variable.secret ? .secret : .text, copyValue: variable.value, monospaced: true) {
+                  style: variable.secret ? .secret : .text, copyValue: variable.value, secret: variable.secret, monospaced: true) {
                 if variable.secret {
                     RoundAction(symbol: show ? "eye.slash" : "eye", label: show ? "Hide" : "Show") {
-                        if show { revealed.remove(key) } else { revealed.insert(key) }
+                        if show { revealed.remove(key) } else { reveal(key) }
                     }
                 }
             }
@@ -847,9 +848,9 @@ struct ItemDetailView: View {
             let show = revealed.contains(spec.key)
             let display = show ? (spec.key == "number" ? ItemPayload.groupCardNumber(value) : value)
                 : String(repeating: "•", count: min(12, max(8, value.count)))
-            field(spec.label, display, style: .of(key: spec.key, kind: spec.kind), copyValue: value, monospaced: show) {
+            field(spec.label, display, style: .of(key: spec.key, kind: spec.kind), copyValue: value, secret: true, monospaced: show) {
                 RoundAction(symbol: show ? "eye.slash" : "eye", label: show ? "Hide" : "Show") {
-                    if show { revealed.remove(spec.key) } else { revealed.insert(spec.key) }
+                    if show { revealed.remove(spec.key) } else { reveal(spec.key) }
                 }
             }
         default:
@@ -875,9 +876,9 @@ struct ItemDetailView: View {
             let key = "custom:\(custom.id)"
             let show = revealed.contains(key)
             field(custom.label, show ? custom.value : String(repeating: "•", count: 12),
-                  style: .of(kind: custom.kind), copyValue: custom.value, monospaced: show) {
+                  style: .of(kind: custom.kind), copyValue: custom.value, secret: true, monospaced: show) {
                 RoundAction(symbol: show ? "eye.slash" : "eye", label: show ? "Hide" : "Show") {
-                    if show { revealed.remove(key) } else { revealed.insert(key) }
+                    if show { revealed.remove(key) } else { reveal(key) }
                 }
             }
         default:
@@ -885,7 +886,12 @@ struct ItemDetailView: View {
         }
     }
 
-    private func field(_ label: String, _ value: String, style: FieldStyle, copyValue: String? = nil, monospaced: Bool = false,
+    private func reveal(_ key: String) {
+        revealed.insert(key)
+        store.report(.viewed, item)
+    }
+
+    private func field(_ label: String, _ value: String, style: FieldStyle, copyValue: String? = nil, secret: Bool = false, monospaced: Bool = false,
                        @ViewBuilder accessory: () -> some View = { EmptyView() }) -> some View {
         let colors = PassColors.current(scheme)
         return HStack(spacing: 14) {
@@ -902,6 +908,7 @@ struct ItemDetailView: View {
             accessory()
             RoundAction(symbol: "doc.on.doc", label: "Copy \(label)", tint: colors.accentText) {
                 Clipboard.copy(copyValue ?? value)
+                if secret || style == .code { store.report(.copied, item) }
                 withAnimation(.snappy) { toast = "\(label) copied" }
                 Task {
                     try? await Task.sleep(for: .seconds(1.6))

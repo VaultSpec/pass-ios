@@ -123,7 +123,7 @@ extension PassStore {
     /// Checked ahead of time, so AutoFill and saving don't have to wait for it. Problems are said when someone saves.
     private func checkNewKeys() async {
         var found: [String: VaultKeys.Pin] = [:]
-        for vault in vaults where vault.canEdit { if let pin = try? await newPin(vault) { found[vault.id] = pin } }
+        for vault in vaults where vault.writes { if let pin = try? await newPin(vault) { found[vault.id] = pin } }
         saveVaultPins(found)
     }
 
@@ -150,8 +150,13 @@ extension PassStore {
     func sealAndSend<T>(_ payload: ItemPayload, vault vaultID: String, id: String,
                         _ send: (VaultInfo, VSPOrg.SealedItem) async throws -> T) async throws -> T {
         try await withKey(vaultID) { vault in
-            guard vault.canEdit else { throw Failure.readOnly }
-            return try await send(vault, try Self.sealItem(payload, vault: vault, id: id, personalV2: cache.personal_key_changes ?? false))
+            guard vault.canEdit else { throw readOnly(vaultID) }
+            do {
+                return try await send(vault, try Self.sealItem(payload, vault: vault, id: id, personalV2: cache.personal_key_changes ?? false))
+            } catch {
+                await noticeReadOnly(error, vaultID)
+                throw error
+            }
         }
     }
 

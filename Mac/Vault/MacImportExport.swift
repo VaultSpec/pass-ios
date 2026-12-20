@@ -625,6 +625,7 @@ struct MacExportView: View {
                 // Only this user can read it.
                 try data.write(to: url, options: [.atomic])
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+                store.reportExport(vaults)
                 onExported("Exported \(items.count) item\(items.count == 1 ? "" : "s")")
                 filePassword = ""; filePassword2 = ""
                 dismiss()

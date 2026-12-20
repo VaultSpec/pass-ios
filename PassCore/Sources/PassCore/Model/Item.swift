@@ -614,11 +614,16 @@ public nonisolated struct VaultInfo: Identifiable, Hashable, Sendable {
     /// Someone lost access, so this app changes its key after the next sync; `keyProblem` says why it couldn't.
     public var needsNewKey: Bool = false
     public var keyProblem: String? = nil
+    /// Its organisation's plan isn't paid for, so nobody can change it.
+    public var isReadOnly: Bool = false
 
-    public var canEdit: Bool { ["editor", "admin", "owner"].contains(role) }
-    public var canRename: Bool { ["admin", "owner"].contains(role) }
-    /// Admins and the owner add, change and remove members.
-    public var canShare: Bool { canRename && !isPrivateWork }
+    /// Whether your role lets you change items, paid for or not: those people's apps check and change its key.
+    var writes: Bool { ["editor", "admin", "owner"].contains(role) }
+    private var manages: Bool { ["admin", "owner"].contains(role) }
+    public var canEdit: Bool { writes && !isReadOnly }
+    public var canRename: Bool { manages && !isReadOnly }
+    /// Admins and the owner add, change and remove members. Taking access away works in a read-only vault too.
+    public var canShare: Bool { manages && !isPrivateWork }
     public var isOwner: Bool { role == "owner" }
     public var canLeave: Bool { !isOwner && !isPrivateWork && isDirect && through.isEmpty }
     /// Your role, as the vault lists say it.

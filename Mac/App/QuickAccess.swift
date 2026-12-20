@@ -215,6 +215,7 @@ private struct QuickAccessView: View {
         guard let value, !value.isEmpty else { NSSound.beep(); return }
         AppServices.shared.recents.add(item.id)
         Clipboard.copy(value, secret: secret)
+        if secret { store.report(.copied, item) }
         close()
     }
 

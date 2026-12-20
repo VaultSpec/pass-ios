@@ -396,7 +396,7 @@ private struct FieldList: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.sm) {
                     ForEach(entries) { e in
-                        Button { model.insert(e.value) } label: {
+                        Button { model.insert(e.value, from: e.concealed ? item : nil) } label: {
                             HStack(spacing: Space.md) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(e.label).font(.caption.weight(.semibold)).foregroundStyle(p.muted)

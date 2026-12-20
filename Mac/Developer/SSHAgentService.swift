@@ -224,7 +224,9 @@ final class SSHAgentService {
             return await self.decide(identity, purpose, client, app, signing, forwarded)
         }
         lastPrompt = Task { _ = await task.value }
-        return await task.value
+        let allowed = await task.value
+        if allowed, let item = store?.items.first(where: { $0.id == identity.itemID }) { store?.report(.used, item) }
+        return allowed
     }
 
     /// Whether the agent hands this key to ssh (its own switch and its vault's are on).

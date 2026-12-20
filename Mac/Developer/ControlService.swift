@@ -184,12 +184,14 @@ final class ControlService {
             return Control.Result(vaults: data.vaultRows)
         case .items:
             return Control.Result(items: try data.itemRows(params))
-        case .item:
-            return Control.Result(item: try data.detail(params))
-        case .resolve:
-            return Control.Result(resolved: data.resolve(params.refs ?? []))
-        case .totp:
-            return Control.Result(totp: try data.totp(params))
+        case .item, .resolve, .totp:
+            let result = switch request.method {
+            case .item: Control.Result(item: try data.detail(params))
+            case .resolve: Control.Result(resolved: data.resolve(params.refs ?? []))
+            default: Control.Result(totp: try data.totp(params))
+            }
+            for item in data.handedOver(params, result) { store.report(.used, item) }
+            return result
         case .envSet:
             let (existing, payload) = try data.envSet(params)
             let saved = try await store.save(payload, existing: existing, vaultID: existing.vaultID)

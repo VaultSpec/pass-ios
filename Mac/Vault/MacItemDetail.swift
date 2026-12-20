@@ -151,6 +151,8 @@ struct MacItemDetail: View {
             }
         }
         .environment(\.revealAll, browser.revealAll)
+        .environment(\.reportSecret) { store.report($0, item) }
+        .onChange(of: browser.revealAll) { _, all in if all, !item.payload.filledFields.allSatisfy({ !$0.0.kind.secret }) { store.report(.viewed, item) } }
     }
 
     @ViewBuilder
@@ -237,6 +239,8 @@ struct MacItemDetail: View {
 extension EnvironmentValues {
     /// Reveal every concealed field (Item ▸ Reveal Fields).
     @Entry var revealAll = false
+    /// Says that a secret of the item on screen was shown or copied.
+    @Entry var reportSecret: @MainActor (Reported) -> Void = { _ in }
 }
 
 /// A label and value; hover shows copy (and reveal for secrets). Double-click copies.
@@ -252,6 +256,7 @@ struct FieldRow<Accessory: View>: View {
     @ViewBuilder var accessory: () -> Accessory
     @State private var hovering = false
     @Environment(\.revealAll) private var revealAll
+    @Environment(\.reportSecret) private var reportSecret
 
     init(label: String, value: String, display: String? = nil, browser: Browser, secret: Bool, monospaced: Bool = false,
          revealed: Binding<Bool>? = nil, style: FieldStyle = .text,
@@ -273,14 +278,14 @@ struct FieldRow<Accessory: View>: View {
             HStack(spacing: 8) {
                 accessory()
                 if let revealed, secret {
-                    Button { revealed.wrappedValue.toggle() } label: {
+                    Button { revealed.wrappedValue.toggle(); if revealed.wrappedValue { reportSecret(.viewed) } } label: {
                         Image(systemName: shown ? "eye.slash" : "eye")
                     }
                     .buttonStyle(.borderless)
                     .help(shown ? "Conceal" : "Reveal")
                     .opacity(hovering || shown ? 1 : 0)
                 }
-                Button { browser.copy(value, label: label, secret: secret) } label: { Image(systemName: "doc.on.doc") }
+                Button { copy() } label: { Image(systemName: "doc.on.doc") }
                     .buttonStyle(.borderless)
                     .help("Copy \(label)")
                     .opacity(hovering ? 1 : 0)
@@ -288,8 +293,13 @@ struct FieldRow<Accessory: View>: View {
         }
         .contentShape(.rect)
         .onHover { hovering = $0 }
-        .onTapGesture(count: 2) { browser.copy(value, label: label, secret: secret) }
-        .accessibilityAction(named: "Copy") { browser.copy(value, label: label, secret: secret) }
+        .onTapGesture(count: 2) { copy() }
+        .accessibilityAction(named: "Copy") { copy() }
+    }
+
+    private func copy() {
+        browser.copy(value, label: label, secret: secret)
+        if secret || style == .code { reportSecret(.copied) }
     }
 }
 

@@ -105,6 +105,7 @@ struct CodesView: View {
         let subtitle = entry.multiple ? entry.label : payload.subtitle
         return Button {
             Clipboard.copy(current)
+            store.report(.copied, entry.item)
             withAnimation(.snappy) { toast = "Code copied" }
             Task {
                 try? await Task.sleep(for: .seconds(1.6))
