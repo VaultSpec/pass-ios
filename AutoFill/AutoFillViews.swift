@@ -458,7 +458,7 @@ private struct RegisterPasskeyView: View {
                     if vaults.count > 1 {
                         FormCard {
                             Picker("Vault", selection: $vaultID) {
-                                ForEach(vaults) { v in Text(v.name).tag(v.id) }
+                                VaultOptions()
                             }
                             .tint(p.text)
                             .padding(.horizontal, Space.lg)

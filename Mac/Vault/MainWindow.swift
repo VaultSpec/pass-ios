@@ -59,8 +59,9 @@ struct MainWindow: View {
         .sheet(item: $browser.editing) { request in
             MacItemEditor(request: request) { saved in browser.selection = saved.id }
         }
+        .sheet(item: $browser.joining) { JoinOrgView(invite: $0) }
         .sheet(item: $browser.vaultEditor) { request in
-            MacVaultEditor(vault: request.vault) { id in browser.sidebar = .vault(id) }
+            MacVaultEditor(vault: request.vault, org: request.org) { id in browser.sidebar = .vault(id) }
         }
         .sheet(item: $browser.sharing) { SharingView(vault: $0) }
         .sheet(isPresented: Binding(get: { AppServices.shared.requests.securityCheck },
@@ -182,6 +183,9 @@ private struct SidebarView: View {
             type != .oneTimeCode && store.items.contains { $0.payload.type == type }
         }
         List(selection: Binding(get: { browser.sidebar }, set: { if let value = $0 { browser.sidebar = value } })) {
+            if !OrgNotices.isEmpty(store) {
+                Section { OrgNotices { browser.joining = $0 } }.selectionDisabled()
+            }
             Section {
                 row("All Items", .icon(.squaresFour), .all)
                 row("Favorites", .icon(.star), .favorites, tint: Favorite)
@@ -192,40 +196,46 @@ private struct SidebarView: View {
                     ForEach(types) { type in row(type.plural, type.glyph, .type(type), tint: type.tint) }
                 }
             }
-            Section {
-                ForEach(store.vaults) { vault in
-                    row(vault.name, VaultIcon.glyph(vault.icon), .vault(vault.id),
-                        help: vault.isOwner ? "Drop items here to move them" : "Shared with you")
-                        .contextMenu {
-                            if vault.canRename {
-                                Button("Edit Vault…") { browser.vaultEditor = .init(vault: vault) }
-                            }
-                            Button(vault.canShare ? "Share…" : "People…") { browser.sharing = vault }
-                            if vault.isOwner {
-                                Button("Delete Vault…", role: .destructive) { browser.vaultEditor = .init(vault: vault) }
-                            }
+            ForEach(store.vaultGroups) { group in
+                Section {
+                    ForEach(group.vaults) { vault in vaultRow(vault, in: group) }
+                } header: {
+                    HStack {
+                        Text(group.org?.name ?? "Vaults").help(group.access)
+                        Spacer()
+                        if group.org?.canCreateVaults != false {
+                            Button { browser.vaultEditor = .init(vault: nil, org: group.org) } label: { Image(systemName: "plus") }
+                                .buttonStyle(.borderless)
+                                .help(group.org == nil ? "New Vault" : "New Work Vault")
+                                .accessibilityLabel(group.org.map { "New Vault at \($0.name)" } ?? "New Vault")
                         }
-                        .dropDestination(for: String.self) { ids, _ in
-                            guard vault.canEdit else { return false }
-                            let moving = store.items.filter { ids.contains($0.id) && $0.vaultID != vault.id }
-                            for item in moving { browser.move(item, to: vault, in: store) }
-                            return !moving.isEmpty
-                        }
-                }
-            } header: {
-                HStack {
-                    Text("Vaults")
-                    Spacer()
-                    Button { browser.vaultEditor = .init(vault: nil) } label: { Image(systemName: "plus") }
-                        .buttonStyle(.borderless)
-                        .help("New Vault")
-                        .accessibilityLabel("New Vault")
+                    }
                 }
             }
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .top, spacing: 0) { SidebarBrand() }
         .safeAreaInset(edge: .bottom) { SyncFooter() }
+    }
+
+    private func vaultRow(_ vault: VaultInfo, in group: VaultGroup) -> some View {
+        row(vault.name, VaultIcon.glyph(vault.icon), .vault(vault.id),
+            help: group.org?.access ?? (vault.isOwner ? "Drop items here to move them" : "Shared with you"))
+            .contextMenu {
+                if vault.canRename {
+                    Button("Edit Vault…") { browser.vaultEditor = .init(vault: vault) }
+                }
+                if !vault.isPrivateWork { Button(vault.canShare ? "Share…" : "People…") { browser.sharing = vault } }
+                if vault.canDelete {
+                    Button("Delete Vault…", role: .destructive) { browser.vaultEditor = .init(vault: vault) }
+                }
+            }
+            .dropDestination(for: String.self) { ids, _ in
+                guard vault.canEdit else { return false }
+                let moving = store.items.filter { ids.contains($0.id) && $0.vaultID != vault.id }
+                for item in moving { browser.move(item, to: vault, in: store) }
+                return !moving.isEmpty
+            }
     }
 
     private func row(_ title: String, _ glyph: PassGlyph, _ selection: SidebarSelection, tint: Color? = nil,

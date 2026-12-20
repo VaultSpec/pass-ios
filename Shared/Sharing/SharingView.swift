@@ -29,7 +29,9 @@ struct SharingView: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
                 .navigationDestination(for: SharingStep.self) { step in
                     switch step {
-                    case .add: AddPersonView(vault: vault, path: $path, onDone: done)
+                    case .add:
+                        if vault.orgID == nil { AddPersonView(vault: vault, path: $path, onDone: done) }
+                        else { AddColleagueView(vault: vault, onDone: done) }
                     case .confirm(let person, let role): ConfirmPersonView(vault: vault, person: person, role: role, onDone: done)
                     }
                 }
@@ -61,7 +63,10 @@ struct SharingView: View {
                 if vault.role == "viewer" {
                     Text("You can view and copy, not change anything.").font(.callout).foregroundStyle(.secondary)
                 }
-                if let mine, let by = mine.by {
+                if let org = store.org(of: vault) {
+                    Text("Belongs to \(org.name). Its owners can open it.").font(.callout).foregroundStyle(.secondary)
+                }
+                if let mine, let by = mine.by, by.fingerprint != store.myFingerprint {
                     if mine.status == .failed {
                         Label {
                             Text("The signature on your access doesn't match. Don't trust what's in this vault until you've checked with \(by.email).")
@@ -106,7 +111,7 @@ struct SharingView: View {
                 Section { Text(error).foregroundStyle(.red) }
             }
 
-            if !vault.isOwner {
+            if vault.canLeave {
                 Section {
                     Button("Leave Vault", role: .destructive) { leaving = true }
                 }
@@ -224,6 +229,55 @@ struct SharingView: View {
 }
 
 // MARK: - Adding someone
+
+/// Organisation vaults are shared only inside it, and its signed record already says whose key is whose.
+private struct AddColleagueView: View {
+    @Environment(PassStore.self) private var store
+    let vault: VaultInfo
+    let onDone: () -> Void
+
+    @State private var people: [APIClient.OrgPerson]?
+    @State private var chosen = ""
+    @State private var role = "editor"
+    @State private var working = false
+    @State private var error: String?
+
+    private var org: String { store.org(of: vault)?.name ?? "your organisation" }
+
+    var body: some View {
+        Form {
+            Section {
+                if let people {
+                    if people.isEmpty {
+                        Text("Everyone at \(org) already has this vault. Invite more people in the admin panel on the web.")
+                    } else {
+                        Picker("Person", selection: $chosen) {
+                            Text("Choose").tag("")
+                            ForEach(people) { Text($0.email).tag($0.id) }
+                        }
+                    }
+                } else if error == nil { ProgressView().frame(maxWidth: .infinity) }
+                RolePicker(role: $role)
+            } header: { Text("Someone at \(org)") } footer: { Text(Sharing.roleHint(role)) }
+            if let error { Section { Text(error).foregroundStyle(.red) } }
+            Section {
+                Button(action: share) { HStack { Text("Share"); if working { Spacer(); ProgressView() } } }
+                    .disabled(chosen.isEmpty || working)
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Add a Person")
+        .task { do { people = try await store.colleagues(for: vault) } catch { self.error = error.localizedDescription } }
+    }
+
+    private func share() {
+        working = true; error = nil
+        Task {
+            defer { working = false }
+            do { try await store.share(vault, withColleague: chosen, role: role); onDone() } catch { self.error = error.localizedDescription }
+        }
+    }
+}
 
 private struct AddPersonView: View {
     @Environment(PassStore.self) private var store

@@ -74,6 +74,14 @@ public final class PassStore {
     /// Sharing: what this device remembers about people's keys, and keys fetched this session.
     var keyPins: [String: KeyPin]?
     var fetchedKeys: [String: Person] = [:]
+    /// Organisations: what this device remembers of their signed records, and what's wrong with them.
+    var orgPins: [String: OrgPin]?
+    var orgProblems: [String: String] = [:]
+    /// The app, not the AutoFill extension, which only reads vaults and has little time.
+    private let isApp: Bool
+    /// Organisations you're in (not those you were removed from), and invitations to answer.
+    public private(set) var orgs: [OrgInfo] = []
+    public internal(set) var orgInvites: [APIClient.OrgInvite] = []
     private var pendingSignUp: VSP.NewAccount?
     /// Email and account password between the password step and the emailed code.
     private var pendingCredentials: (email: String, password: String)?
@@ -99,6 +107,7 @@ public final class PassStore {
 
     /// - Parameter migrate: the app moves older data where the AutoFill extension can reach it.
     public init(migrate: Bool = true) {
+        isApp = migrate
         if migrate {
             Shared.migrateDefaults([Self.biometricsFlag, Self.selectedVaultKey])
             Keychain.migrateToSharedGroup()
@@ -383,6 +392,10 @@ public final class PassStore {
         privateKeys = nil
         keyPins = nil
         fetchedKeys = [:]
+        orgPins = nil
+        orgProblems = [:]
+        orgs = []
+        orgInvites = []
         vaults = []
         items = []
         try? FileManager.default.removeItem(at: Self.openedFiles)
@@ -470,7 +483,7 @@ public final class PassStore {
     private func prepare() async {
         await sync()
         // Every account starts with one vault
-        if lastSyncError == nil, vaults.isEmpty {
+        if lastSyncError == nil, !vaults.contains(where: { $0.orgID == nil }) {
             try? await createVault(named: "Personal")
         }
     }
@@ -480,11 +493,14 @@ public final class PassStore {
         isSyncing = true
         defer { isSyncing = false }
         do {
-            let result = try await api.sync(since: cache.revision)
-            cache.apply(result)
-            try? LocalStore.save(cache: cache)
+            try await fetchChanges()
             lastSyncError = nil
+            guard isApp else { return }
+            // Neither may hold up or fail the vault itself
+            await checkOrgs()
             rebuild()
+            if let invites = try? await api.orgInvites(), phase == .unlocked { orgInvites = invites }
+            if await makePrivateVaults() { try await fetchChanges() }
         } catch let failure as APIClient.Failure where failure.code == "unauthorized" {
             lastSyncError = failure.message
         } catch is CancellationError {
@@ -494,22 +510,52 @@ public final class PassStore {
         }
     }
 
+    private func fetchChanges() async throws {
+        let result = try await api.sync(since: cache.revision)
+        guard phase == .unlocked else { return }
+        cache.apply(result)
+        try? LocalStore.save(cache: cache)
+        rebuild()
+    }
+
+    /// A sync already under way may have asked before the change: wait for it, then sync again.
+    func syncAfterChange() async {
+        while isSyncing { try? await Task.sleep(for: .milliseconds(50)) }
+        await sync()
+    }
+
     /// Decrypts the cache into vaults and items. Anything that doesn't open is skipped, not fatal.
     private func rebuild() {
         guard let privateKeys, let userID = account?.keys.user_id else { return }
+        orgs = (cache.orgs ?? []).filter { $0.status != "removed" }.map { OrgInfo(remote: $0, problem: orgProblems[$0.id]) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         var opened: [VaultInfo] = []
         for vault in cache.vaults.values {
-            guard let wrapped = vault.wrapped_key,
-                  let key = try? VSP.unwrapVaultKey(wrapped, with: privateKeys, vault: vault.id, user: userID)
-            else { continue }
+            guard let wrapped = vault.wrapped_key else { continue }
+            let unwrapped: Data? = if vault.org_id == nil {
+                try? VSP.unwrapVaultKey(wrapped, with: privateKeys, vault: vault.id, user: userID)
+            } else {
+                // Organisation vaults use the §8.1 wrap, never §6
+                try? VSPOrg.unwrap(wrapped, withXwingSeed: privateKeys.xwing, Orgs.vaultBinding(
+                    vault.id, epoch: vault.key_epoch ?? 1, user: userID, keyVersion: account?.keys.key_version ?? 1))
+            }
+            guard let key = unwrapped else { continue }
             struct Metadata: Decodable { let name: String?; let icon: String? }
             let meta = vault.metadata.flatMap { try? VSP.decryptJSON(Metadata.self, key, $0, aad: VSP.AAD.vault(vault.id)) }
             let manager = vault.role == "owner" || vault.role == "admin"
             opened.append(VaultInfo(id: vault.id, name: meta?.name ?? "Vault", role: vault.role, key: key, icon: meta?.icon ?? "",
                                     epoch: vault.key_epoch ?? 1, addedBy: vault.role == "owner" ? nil : vault.added_by,
-                                    invitesReady: manager ? vault.invites_ready ?? 0 : 0))
+                                    invitesReady: manager ? vault.invites_ready ?? 0 : 0, orgID: vault.org_id,
+                                    isPrivateWork: vault.kind == "private",
+                                    canDelete: vault.org_id == nil ? vault.role == "owner" : manager && vault.kind != "private"
+                                        && orgs.contains { $0.id == vault.org_id && ["owner", "admin"].contains($0.remote.role) }))
         }
-        vaults = opened.sorted { ($0.role == "owner" ? 0 : 1, $0.name) < ($1.role == "owner" ? 0 : 1, $1.name) }
+        // Personal vaults first, yours before others'; then each organisation's, your private work vault first
+        let place = Dictionary(uniqueKeysWithValues: orgs.enumerated().map { ($1.id, $0 + 1) })
+        func order(_ v: VaultInfo) -> (Int, Int, String) {
+            (v.orgID.map { place[$0] ?? .max } ?? 0, (v.orgID == nil ? v.isOwner : v.isPrivateWork) ? 0 : 1, v.name)
+        }
+        vaults = opened.sorted { order($0) < order($1) }
         if let selectedVaultID, !vaults.contains(where: { $0.id == selectedVaultID }) { selectVault(nil) }
         let byID = Dictionary(uniqueKeysWithValues: vaults.map { ($0.id, $0) })
         items = cache.items.values.compactMap { remote in
@@ -542,7 +588,7 @@ public final class PassStore {
         Shared.defaults.set(id, forKey: Self.selectedVaultKey)
     }
 
-    private func vaultMetadata(_ key: Data, id: String, name: String, icon: String) throws -> VSP.Envelope {
+    func vaultMetadata(_ key: Data, id: String, name: String, icon: String) throws -> VSP.Envelope {
         var fields = ["name": name.trimmingCharacters(in: .whitespacesAndNewlines)]
         if !icon.isEmpty { fields["icon"] = icon }
         return try VSP.encryptJSON(key, fields, aad: VSP.AAD.vault(id))
@@ -550,8 +596,14 @@ public final class PassStore {
 
     /// A new vault owned by this account. Returns its id.
     @discardableResult
-    public func createVault(named name: String, icon: String = "") async throws -> String {
+    public func createVault(named name: String, icon: String = "", org: OrgInfo? = nil) async throws -> String {
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { throw Failure.message("Give the vault a name.") }
+        if let org {
+            let id = UUID().uuidString.lowercased()
+            try await postOrgVault(id, org: org.id, kind: "shared", name: name, icon: icon)
+            await syncAfterChange()
+            return id
+        }
         guard let privateKeys, let account else { throw Failure.message("Unlock first.") }
         let id = UUID().uuidString.lowercased()
         let key = Data.random(32)

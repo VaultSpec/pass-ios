@@ -31,6 +31,8 @@ final class Browser {
     var vaultEditor: VaultEditRequest?
     /// The vault whose sharing sheet is open.
     var sharing: VaultInfo?
+    /// The organisation invitation being answered.
+    var joining: APIClient.OrgInvite?
     /// File ▸ Import, or a file dropped on the window.
     var importing: ImportRequest?
     var exporting = false
@@ -42,6 +44,8 @@ final class Browser {
         let id = UUID()
         /// nil: a new vault.
         var vault: VaultInfo?
+        /// The organisation a new vault belongs to.
+        var org: OrgInfo?
     }
 
     struct ImportRequest: Identifiable {

@@ -2,15 +2,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 import PassCore
 
-private func roleLabel(_ role: String) -> String {
-    switch role {
-    case "owner": "Yours"
-    case "admin": "Shared · admin"
-    case "editor": "Shared · can edit"
-    default: "Shared · view only"
-    }
-}
-
 private func countLabel(_ n: Int) -> String { "\(n) item\(n == 1 ? "" : "s")" }
 
 struct VaultBadge: View {
@@ -68,8 +59,12 @@ struct VaultPickerSheet: View {
             ScrollView {
                 VStack(spacing: Space.xs) {
                     row(nil, subtitle: countLabel(store.items.count))
-                    ForEach(store.vaults) { v in
-                        row(v, subtitle: "\(roleLabel(v.role)) · \(countLabel(store.items.filter { $0.vaultID == v.id }.count))")
+                    let groups = store.vaultGroups
+                    ForEach(groups) { group in
+                        if groups.count > 1 { VaultGroupHeader(group: group).padding(.top, Space.md) }
+                        ForEach(group.vaults) { v in
+                            row(v, subtitle: "\(v.roleLabel) · \(countLabel(store.items.filter { $0.vaultID == v.id }.count))")
+                        }
                     }
                     Button {
                         dismiss()
@@ -125,7 +120,31 @@ struct VaultPickerSheet: View {
     }
 }
 
+/// "Personal" or the organisation's name, and who can open the vaults under it.
+struct VaultGroupHeader: View {
+    let group: VaultGroup
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(group.title).font(.subheadline.weight(.semibold)).foregroundStyle(p.muted)
+            Text(group.access).font(.caption).foregroundStyle(p.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, Space.lg)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
 // MARK: - Managing vaults
+
+/// A vault being created: personal, or in an organisation.
+private struct NewVault: Identifiable {
+    let org: OrgInfo?
+    var id: String { org?.id ?? "personal" }
+}
 
 struct VaultsView: View {
     @Environment(PassStore.self) private var store
@@ -133,7 +152,7 @@ struct VaultsView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var editing: VaultInfo?
     @State private var sharing: VaultInfo?
-    @State private var creating = false
+    @State private var creating: NewVault?
     @State private var usage: APIClient.StorageUsage?
 
     var body: some View {
@@ -145,46 +164,52 @@ struct VaultsView: View {
                         .font(.subheadline)
                         .foregroundStyle(p.muted)
 
-                    Text("Your vaults").font(.subheadline.weight(.semibold)).foregroundStyle(p.muted).padding(.leading, Space.lg)
-                    FormCard {
-                        ForEach(Array(store.vaults.enumerated()), id: \.element.id) { index, v in
-                            if index > 0 { Divider().padding(.leading, Space.lg) }
-                            Button {
-                                if v.canRename { editing = v }
-                            } label: {
-                                HStack(spacing: Space.md) {
-                                    VaultBadge(vault: v)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(v.name).font(.body.weight(.semibold)).foregroundStyle(p.text).lineLimit(1)
-                                        Text("\(roleLabel(v.role)) · \(countLabel(store.items.filter { $0.vaultID == v.id }.count))")
-                                            .font(.caption).foregroundStyle(p.muted)
+                    let groups = store.vaultGroups
+                    ForEach(groups) { group in
+                        if groups.count > 1 { VaultGroupHeader(group: group) }
+                        else { Text("Your vaults").font(.subheadline.weight(.semibold)).foregroundStyle(p.muted).padding(.leading, Space.lg) }
+                        FormCard {
+                            ForEach(Array(group.vaults.enumerated()), id: \.element.id) { index, v in
+                                if index > 0 { Divider().padding(.leading, Space.lg) }
+                                Button {
+                                    if v.canRename { editing = v }
+                                } label: {
+                                    HStack(spacing: Space.md) {
+                                        VaultBadge(vault: v)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(v.name).font(.body.weight(.semibold)).foregroundStyle(p.text).lineLimit(1)
+                                            Text("\(v.roleLabel) · \(countLabel(store.items.filter { $0.vaultID == v.id }.count))")
+                                                .font(.caption).foregroundStyle(p.muted)
+                                        }
+                                        Spacer()
+                                        if v.canRename { Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(p.faint) }
                                     }
-                                    Spacer()
-                                    if v.canRename { Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(p.faint) }
-                                }
-                                .padding(.leading, Space.lg)
-                                .padding(.vertical, 12)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .overlay(alignment: .trailing) {
-                                Button { sharing = v } label: {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "person.2.fill")
-                                        if v.invitesReady > 0 { Text("\(v.invitesReady)").font(.caption.weight(.bold)) }
-                                    }
-                                    .font(.subheadline)
-                                    .foregroundStyle(v.invitesReady > 0 ? p.accent : p.muted)
-                                    .padding(.horizontal, Space.md)
-                                    .frame(minWidth: 44, minHeight: 44)
+                                    .padding(.horizontal, Space.lg)
+                                    .padding(.vertical, 12)
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .padding(.trailing, v.canRename ? 28 : Space.sm)
-                                .accessibilityLabel(v.canShare ? "Share \(v.name)" : "People in \(v.name)")
+                                .overlay(alignment: .trailing) {
+                                    if !v.isPrivateWork { Button { sharing = v } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "person.2.fill")
+                                            if v.invitesReady > 0 { Text("\(v.invitesReady)").font(.caption.weight(.bold)) }
+                                        }
+                                        .font(.subheadline)
+                                        .foregroundStyle(v.invitesReady > 0 ? p.accent : p.muted)
+                                        .padding(.horizontal, Space.md)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .padding(.trailing, v.canRename ? 28 : Space.sm)
+                                    .accessibilityLabel(v.canShare ? "Share \(v.name)" : "People in \(v.name)") }
+                                }
+                            }
+                            if group.org?.canCreateVaults != false {
+                                Divider()
+                                FormAddRow(label: group.org == nil ? "New Vault" : "New Work Vault") { creating = NewVault(org: group.org) }
                             }
                         }
-                        Divider()
-                        FormAddRow(label: "New Vault") { creating = true }
                     }
 
                     if let usage {
@@ -215,7 +240,7 @@ struct VaultsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task(id: store.vaults.count) { usage = try? await store.storageUsage() }
         }
-        .sheet(isPresented: $creating) { VaultEditSheet(vault: nil) }
+        .sheet(item: $creating) { VaultEditSheet(vault: nil, org: $0.org) }
         .sheet(item: $editing) { VaultEditSheet(vault: $0) }
         .sheet(item: $sharing) { SharingView(vault: $0) }
     }
@@ -227,14 +252,17 @@ struct VaultEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     let vault: VaultInfo?
+    /// The organisation a new vault belongs to; nil for a personal one.
+    let org: OrgInfo?
     @State private var name: String
     @State private var icon: String
     @State private var working = false
     @State private var error: String?
     @State private var confirmingDelete = false
 
-    init(vault: VaultInfo?) {
+    init(vault: VaultInfo?, org: OrgInfo? = nil) {
         self.vault = vault
+        self.org = org
         _name = State(initialValue: vault?.name ?? "")
         _icon = State(initialValue: vault.map { $0.icon.isEmpty ? "folder" : $0.icon } ?? "vault")
     }
@@ -260,10 +288,14 @@ struct VaultEditSheet: View {
                             .accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }
+                    if let org {
+                        Text("It belongs to \(org.name): its owners can open it, and only people in the organisation can be added.")
+                            .font(.footnote).foregroundStyle(p.muted)
+                    }
                     ErrorText(message: error)
                     PrimaryButton(title: vault == nil ? "Create Vault" : "Save", working: working,
                                   enabled: !name.trimmingCharacters(in: .whitespaces).isEmpty, action: save)
-                    if vault?.isOwner == true {
+                    if vault?.canDelete == true {
                         Button(role: .destructive) { confirmingDelete = true } label: {
                             Label("Delete Vault", systemImage: "trash")
                                 .frame(maxWidth: .infinity)
@@ -275,7 +307,7 @@ struct VaultEditSheet: View {
                 .padding(Space.lg)
             }
             .background { Backdrop() }
-            .navigationTitle(vault == nil ? "New Vault" : "Edit Vault")
+            .navigationTitle(vault != nil ? "Edit Vault" : org.map { "New Vault at \($0.name)" } ?? "New Vault")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .confirmationDialog("Delete \(vault?.name ?? "vault")?", isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -295,7 +327,7 @@ struct VaultEditSheet: View {
             defer { working = false }
             do {
                 if let vault { try await store.updateVault(vault, name: name, icon: icon) }
-                else { try await store.createVault(named: name, icon: icon) }
+                else { try await store.createVault(named: name, icon: icon, org: org) }
                 dismiss()
             } catch { self.error = error.localizedDescription }
         }
@@ -334,7 +366,7 @@ struct MoveItemSheet: View {
                                 VaultBadge(vault: v)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(v.name).font(.body.weight(.semibold)).foregroundStyle(p.text)
-                                    Text(roleLabel(v.role)).font(.caption).foregroundStyle(p.muted)
+                                    Text(store.org(of: v).map { "\($0.name) · \(v.roleLabel)" } ?? v.roleLabel).font(.caption).foregroundStyle(p.muted)
                                 }
                                 Spacer()
                                 if working == v.id { ProgressView() }

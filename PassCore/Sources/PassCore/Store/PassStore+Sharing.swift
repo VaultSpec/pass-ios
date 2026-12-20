@@ -80,22 +80,23 @@ public nonisolated enum Sharing {
     }
 
     public static func grantMessage(vault: String, epoch: Int, recipient: String, recipientEpoch: Int, role: String,
-                                    vaultKey: Data, signer: String) throws -> Data {
+                                    vaultKey: Data, signer: String, org: String? = nil) throws -> Data {
         guard let role = VSPOrg.GrantRole(rawValue: role), role != .recovery else { throw VSPOrg.Failure.badField }
         let binding = VSPOrg.Binding(what: .vault, keyID: vault, epoch: epoch, kind: .user, recipientID: recipient,
                                      recipientEpoch: recipientEpoch)
-        return try VSPOrg.grantMessage(org: nil, binding, role: role, vaultKey: vaultKey, signer: signer)
+        return try VSPOrg.grantMessage(org: org, binding, role: role, vaultKey: vaultKey, signer: signer)
     }
 
     /// The server doesn't keep the recipient's key version from when the grant was signed, and people reset their
     /// keys, so every version up to the current one is tried, newest first. No signature is "unverified", not an error.
     public static func checkGrant(_ signature: VSP.Signature?, signer: VSP.PublicKeys, vaultKey: Data, vault: String, epoch: Int,
-                                  recipient: String, role: String, signerID: String, recipientKeyVersion: Int) -> GrantStatus {
+                                  recipient: String, role: String, signerID: String, recipientKeyVersion: Int,
+                                  org: String? = nil) -> GrantStatus {
         if role == "owner" { return .owner }
         guard let signature, roles.contains(role) else { return .unverified }
         for version in stride(from: max(1, recipientKeyVersion), through: 1, by: -1) {
             if let message = try? grantMessage(vault: vault, epoch: epoch, recipient: recipient, recipientEpoch: version,
-                                               role: role, vaultKey: vaultKey, signer: signerID),
+                                               role: role, vaultKey: vaultKey, signer: signerID, org: org),
                VSP.verify(signer, message, signature) { return .verified }
         }
         return .failed
@@ -135,7 +136,7 @@ extension PassStore {
         }
     }
 
-    private func keys(of userID: String) async throws -> Person {
+    func keys(of userID: String) async throws -> Person {
         if let known = fetchedKeys[userID] { return known }
         let found = try Sharing.person(try await api.userKeys(userID), pins: loadPins())
         fetchedKeys[userID] = found
@@ -167,7 +168,7 @@ extension PassStore {
                 if let person, let signer = try? await keys(of: m.added_by) {
                     status = Sharing.checkGrant(m.grant_signature, signer: signer.keys, vaultKey: vault.key, vault: vault.id,
                                                 epoch: vault.epoch, recipient: m.user_id, role: m.role, signerID: m.added_by,
-                                                recipientKeyVersion: person.keyVersion)
+                                                recipientKeyVersion: person.keyVersion, org: vault.orgID)
                 } else { status = .unverified }
             }
             members.append(MemberView(userID: m.user_id, email: m.email, role: m.role, isMe: m.user_id == account?.keys.user_id,
@@ -181,10 +182,19 @@ extension PassStore {
     public func share(_ vault: VaultInfo, with person: Person, role: String, keyChecked: Bool = false) async throws {
         guard let privateKeys, let me = account?.keys.user_id else { throw Failure.message("Unlock first.") }
         guard vault.canShare else { throw Failure.message("Only the vault's owner and admins can share it.") }
-        if person.keyStatus == .changed, !keyChecked { throw Failure.message("Their key changed. Compare fingerprints before sharing.") }
-        let wrapped = try VSP.wrapVaultKey(vault.key, for: person.keys, vault: vault.id, user: person.id)
+        // Inside an organisation the signed record says which keys are theirs; outside, this device's memory does
+        let wrapped: VSP.WrappedKey
+        if let org = vault.orgID {
+            try checkInLog(person, org: org)
+            wrapped = try VSPOrg.wrap(vault.key, forXwing: person.keys.xwing,
+                                      Orgs.vaultBinding(vault.id, epoch: vault.epoch, user: person.id, keyVersion: person.keyVersion))
+        } else {
+            if person.keyStatus == .changed, !keyChecked { throw Failure.message("Their key changed. Compare fingerprints before sharing.") }
+            wrapped = try VSP.wrapVaultKey(vault.key, for: person.keys, vault: vault.id, user: person.id)
+        }
         let message = try Sharing.grantMessage(vault: vault.id, epoch: vault.epoch, recipient: person.id,
-                                               recipientEpoch: person.keyVersion, role: role, vaultKey: vault.key, signer: me)
+                                               recipientEpoch: person.keyVersion, role: role, vaultKey: vault.key, signer: me,
+                                               org: vault.orgID)
         do {
             try await api.addMember(vault: vault.id, user: person.id, role: role, wrappedKey: wrapped,
                                     grantSignature: try VSP.sign(privateKeys, message))
@@ -199,7 +209,8 @@ extension PassStore {
         guard let privateKeys, let me = account?.keys.user_id else { throw Failure.message("Unlock first.") }
         let person = if let p = member.person { p } else { try await keys(of: member.userID) }
         let message = try Sharing.grantMessage(vault: vault.id, epoch: vault.epoch, recipient: person.id,
-                                               recipientEpoch: person.keyVersion, role: role, vaultKey: vault.key, signer: me)
+                                               recipientEpoch: person.keyVersion, role: role, vaultKey: vault.key, signer: me,
+                                               org: vault.orgID)
         try await api.updateMember(vault: vault.id, user: member.userID, role: role, grantSignature: try VSP.sign(privateKeys, message))
         await sync()
     }
@@ -212,6 +223,7 @@ extension PassStore {
 
     /// Leaves a vault someone shared with you. It's deleted from this device straight away.
     public func leave(_ vault: VaultInfo) async throws {
+        if vault.isPrivateWork { throw Failure.message("Your private work vault stays with you while you're in the organisation.") }
         guard !vault.isOwner, let me = account?.keys.user_id else { throw Failure.message("You own this vault. Delete it instead.") }
         try await api.removeMember(vault: vault.id, user: me)
         dropVault(vault.id)
@@ -243,6 +255,6 @@ extension PassStore {
         let signature = cache.vaults[vault.id]?.grant_signature
         return (by, Sharing.checkGrant(signature, signer: by.keys, vaultKey: vault.key, vault: vault.id, epoch: vault.epoch,
                                        recipient: me, role: vault.role, signerID: addedBy,
-                                       recipientKeyVersion: account?.keys.key_version ?? 1))
+                                       recipientKeyVersion: account?.keys.key_version ?? 1, org: vault.orgID))
     }
 }

@@ -601,12 +601,29 @@ public nonisolated struct VaultInfo: Identifiable, Hashable, Sendable {
     public var addedBy: String? = nil
     /// Invited people who now have Pass and are waiting for you to share the key (admins only).
     public var invitesReady: Int = 0
+    /// The organisation it belongs to; nil for personal vaults.
+    public var orgID: String? = nil
+    /// Your private work vault: never shared, but the organisation's owners can open it with the recovery key.
+    public var isPrivateWork: Bool = false
+    /// Personal vaults: the owner. Work vaults: its admins who are also the organisation's owners or admins.
+    public var canDelete: Bool = false
 
     public var canEdit: Bool { ["editor", "admin", "owner"].contains(role) }
     public var canRename: Bool { ["admin", "owner"].contains(role) }
     /// Admins and the owner add, change and remove members.
-    public var canShare: Bool { canRename }
+    public var canShare: Bool { canRename && !isPrivateWork }
     public var isOwner: Bool { role == "owner" }
+    public var canLeave: Bool { !isOwner && !isPrivateWork }
+    /// Your role, as the vault lists say it.
+    public var roleLabel: String {
+        if isPrivateWork { return "Private to you at work" }
+        return switch role {
+        case "owner": "Yours"
+        case "admin": "Shared · admin"
+        case "editor": "Shared · can edit"
+        default: "Shared · view only"
+        }
+    }
 }
 
 /// A file in an item. `size` is before encryption; `key` (base64url) is the file's own key.

@@ -294,11 +294,21 @@ struct VaultSidebar: View {
                         tab = .vault
                         store.selectVault(nil)
                     }
-                    ForEach(store.vaults) { v in
-                        SidebarItem(label: v.name, symbol: VaultIcon.glyph(v.icon), count: store.items.filter { $0.vaultID == v.id }.count,
-                                    selected: tab == .vault && store.selectedVaultID == v.id) {
-                            tab = .vault
-                            store.selectVault(v.id)
+                    ForEach(store.vaultGroups) { group in
+                        if let org = group.org {
+                            Text(org.name).font(.caption.weight(.semibold)).foregroundStyle(p.muted).lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, Space.lg)
+                                .padding(.top, Space.md)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityHint(org.access)
+                        }
+                        ForEach(group.vaults) { v in
+                            SidebarItem(label: v.name, symbol: VaultIcon.glyph(v.icon), count: store.items.filter { $0.vaultID == v.id }.count,
+                                        selected: tab == .vault && store.selectedVaultID == v.id) {
+                                tab = .vault
+                                store.selectVault(v.id)
+                            }
                         }
                     }
 

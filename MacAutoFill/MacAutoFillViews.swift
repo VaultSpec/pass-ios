@@ -171,7 +171,7 @@ private struct MacRegisterView: View {
             Section("Save Passkey") {
                 LabeledContent("Website", value: rp)
                 if let user = identity?.userName, !user.isEmpty { LabeledContent("Account", value: user) }
-                Picker("Vault", selection: $vaultID) { ForEach(vaults) { Text($0.name).tag($0.id) } }
+                Picker("Vault", selection: $vaultID) { VaultOptions() }
                 if let error { Text(error).foregroundStyle(.red) }
             }
             HStack {

@@ -7,6 +7,8 @@ struct MacVaultEditor: View {
     @Environment(\.dismiss) private var dismiss
     /// nil: a new vault.
     let vault: VaultInfo?
+    /// The organisation a new vault belongs to; nil for a personal one.
+    var org: OrgInfo?
     var onCreated: (String) -> Void = { _ in }
 
     @State private var name: String
@@ -15,8 +17,9 @@ struct MacVaultEditor: View {
     @State private var error: String?
     @State private var confirmingDelete = false
 
-    init(vault: VaultInfo?, onCreated: @escaping (String) -> Void = { _ in }) {
+    init(vault: VaultInfo?, org: OrgInfo? = nil, onCreated: @escaping (String) -> Void = { _ in }) {
         self.vault = vault
+        self.org = org
         self.onCreated = onCreated
         _name = State(initialValue: vault?.name ?? "")
         _icon = State(initialValue: vault?.icon.isEmpty == false ? vault!.icon : "vault")
@@ -26,7 +29,7 @@ struct MacVaultEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(vault == nil ? "New Vault" : "Edit Vault").font(.title2.weight(.semibold))
+            Text(vault != nil ? "Edit Vault" : org.map { "New Vault at \($0.name)" } ?? "New Vault").font(.title2.weight(.semibold))
             TextField("Name", text: $name, prompt: Text("e.g. Work"))
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.large)
@@ -49,13 +52,14 @@ struct MacVaultEditor: View {
                     }
                 }
             }
-            Text("Each vault has its own key. Items in one vault can't be read with another's.")
+            Text(org.map { "It belongs to \($0.name): its owners can open it, and only people in the organisation can be added." }
+                 ?? "Each vault has its own key. Items in one vault can't be read with another's.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout)
             }
             HStack {
-                if let vault, vault.isOwner {
+                if let vault, vault.canDelete {
                     Button("Delete Vault…", role: .destructive) { confirmingDelete = true }
                 }
                 Spacer()
@@ -85,7 +89,7 @@ struct MacVaultEditor: View {
                 if let vault {
                     try await store.updateVault(vault, name: name, icon: icon)
                 } else {
-                    onCreated(try await store.createVault(named: name, icon: icon))
+                    onCreated(try await store.createVault(named: name, icon: icon, org: org))
                 }
                 dismiss()
             } catch {
@@ -115,9 +119,14 @@ struct MoveToVaultMenu: View {
         let targets = store.vaults.filter { $0.canEdit && $0.id != item.vaultID }
         if !targets.isEmpty, store.vaults.first(where: { $0.id == item.vaultID })?.canEdit == true {
             Menu("Move to Vault") {
-                ForEach(targets) { vault in
-                    Button { browser.move(item, to: vault, in: store) } label: {
-                        Label(vault.name, glyph: VaultIcon.glyph(vault.icon))
+                let groups = store.vaultGroups.map { ($0, $0.vaults.filter { v in targets.contains { $0.id == v.id } }) }.filter { !$0.1.isEmpty }
+                ForEach(groups, id: \.0.id) { group, vaults in
+                    Section(groups.count > 1 ? group.title : "") {
+                        ForEach(vaults) { vault in
+                            Button { browser.move(item, to: vault, in: store) } label: {
+                                Label(vault.name, glyph: VaultIcon.glyph(vault.icon))
+                            }
+                        }
                     }
                 }
             }
