@@ -13,12 +13,13 @@ and may show `message`.
 |---|---|
 | 400 | `invalid_signature` |
 | 401 | `unauthorized` (sign in again; on `/auth/cloud`, the Cloud token was refused), `invalid_credentials`, `invalid_code`, `code_expired` |
-| 403 | `email_not_verified`, `forbidden`, `invalid_signature` |
+| 403 | `email_not_verified`, `forbidden`, `invalid_signature`; for organisations also `not_available`, `not_in_org`, `last_owner`, `log_forbidden` |
 | 503 | `cloud_unavailable` (couldn't reach VaultSpec Cloud; try again), `attachments_unavailable` |
 | 404 | `not_found` (also for vaults you can't access) |
-| 409 | `version_conflict` (header `X-Current-Version`), `exists`, `vault_keys_mismatch`, `too_many`, `upload_missing` |
+| 409 | `version_conflict` (header `X-Current-Version`), `key_changed` (header `X-Key-Epoch`), `exists`, `vault_keys_mismatch`, `too_many`, `upload_missing`; for organisations also `last_owner` (deleting your account), `last_admin`, `log_chain`, `log_rollback`, `keys_changed`, `recovery_changed`, `org_log_mismatch`, `not_confirmed`, `invalid_state` |
 | 413 | `too_large` (file over 25 MB), `quota_exceeded` (the vault owner's 1 GB of files is used up) |
-| 422 | `invalid_request`, `size_mismatch` |
+| 422 | `invalid_request`, `size_mismatch`; for organisations also `log_invalid`, `log_signature`, `log_unsupported`, `recovery_required` |
+| 423 | `frozen` (the organisation has no owner) |
 | 429 | `rate_limited` (header `Retry-After`) |
 
 **Auth header:** `Authorization: Bearer <access_token>`.
@@ -110,6 +111,9 @@ signed out. Vault data is untouched.
   the Pass account only; the VaultSpec account stays.
   - Erases the account and the items of every vault it owns.
   - Other members see those vaults as deleted on their next sync.
+  - Organisation vaults stay with the organisation. The last owner of an organisation with other people in it gets
+    409 `last_owner` and must hand over first. An organisation with nobody else in it is deleted too.
+  - Deletion by emailed link can't ask for a hand-over, so it freezes the organisation instead.
 
 ## Keys and people
 
@@ -118,10 +122,16 @@ signed out. Vault data is untouched.
 - **Always verify `public_keys_signature`** (both parts) before wrapping a vault key for someone, and
   offer the fingerprint for comparison.
 - **Rotate keys:** `POST /auth/keys/rotate` with
-  `{public_keys, public_keys_signature, rotation_signature, private_keys, vault_keys: {vault_id: wrapped_key}}`.
+  `{public_keys, public_keys_signature, rotation_signature, private_keys, vault_keys: {vault_id: wrapped_key},
+  vault_epochs, team_keys, recovery_keys, org_log}`.
   - `rotation_signature` is made with the **current** keys over `rotation_message`.
   - `vault_keys` must cover every vault you belong to, or the server returns 409
-    `vault_keys_mismatch`.
+    `vault_keys_mismatch`. `vault_epochs: {vault_id: epoch}` says which key you wrapped, for vaults above epoch 1.
+  - `team_keys: {team_id: {epoch: wrapped}}` must cover every version of every team key you hold, and
+    `recovery_keys: {org_id: wrapped}` the recovery key of every organisation you own.
+  - `org_log: {org_id: entry}` must hold a signed `member` entry for every organisation whose log names you, with your
+    current role, `key_version` + 1 and your new key hash, signed with your **old** keys. Otherwise 409
+    `org_log_mismatch`.
 
 ## Vaults, members, items
 
@@ -131,16 +141,45 @@ signed out. Vault data is untouched.
 
 | Call | Needs | Notes |
 |---|---|---|
-| `POST /vaults {id, metadata, wrapped_key}` | signed in | `wrapped_key` is the vault key wrapped for yourself; you become owner |
+| `POST /vaults {id, metadata, wrapped_key}` | signed in | `wrapped_key` is the vault key wrapped for yourself; you become owner. With `org_id`, `kind`, `grant_signature` and `recovery_key` it's an organisation vault: see *Organisations* |
 | `PATCH /vaults/{id} {metadata}` | admin | |
 | `DELETE /vaults/{id}` | owner | Items and files are erased; the vault becomes a tombstone |
-| `GET /vaults/{id}/members` | viewer | `[{user_id, email, role, added_by}]` |
-| `POST /vaults/{id}/members {user_id, role, wrapped_key}` | admin | Wrap with *their* verified X-Wing key |
-| `PATCH /vaults/{id}/members/{uid} {role}` | admin | The owner can't be changed |
-| `DELETE /vaults/{id}/members/{uid}` | admin, or yourself to leave | Then rotate the vault key (re-wrap for the rest) |
-| `PUT /vaults/{id}/items/{item_id} {data, expected_version}` | editor | `expected_version` 0 creates; otherwise it must equal the current version |
+| `GET /vaults/{id}/members` | viewer | `{members: [{user_id, email, role, added_by, grant_signature}], invites: […]}`. Only admins see `invites`. |
+| `POST /vaults/{id}/members {user_id, role, wrapped_key, grant_signature}` | admin | Wrap with *their* verified X-Wing key. The member is emailed. |
+| `PATCH /vaults/{id}/members/{uid} {role, grant_signature}` | admin | The owner can't be changed. 409 `last_admin`: an organisation's vault keeps at least one active admin |
+| `DELETE /vaults/{id}/members/{uid}` | admin, or yourself to leave | They lose the vault on their next sync. 409 `last_admin` as above |
+| `POST /vaults/{id}/invites {email, role}` | admin | For someone without Pass; see *Sharing* |
+| `DELETE /vaults/{id}/invites/{invite_id}` | admin | Cancels an invitation |
+| `PUT /vaults/{id}/items/{item_id} {data, expected_version, key_epoch}` | editor | `expected_version` 0 creates; otherwise it must equal the current version |
 | `DELETE /vaults/{id}/items/{item_id}?expected_version=N` | editor | Leaves a tombstone; the item's files are deleted |
-| `POST /vaults/{id}/items/{item_id}/move {expected_version, to_vault_id, to_item_id, data}` | editor in both | See *Moving an item* |
+| `POST /vaults/{id}/items/{item_id}/move {expected_version, to_vault_id, to_item_id, data, to_key_epoch}` | editor in both | See *Moving an item* |
+
+## Sharing
+
+**Sharing with someone who has Pass**
+1. `POST /users/lookup {email}`, then verify `public_keys_signature` and offer the fingerprint for comparison.
+2. Remember their key hash (`protocol.md` §8.4) the first time. If it changes later, warn clearly before sharing again.
+3. Wrap the vault key for them (§6), sign the grant (§8.3: `org_id` null, `kind` `user`, `recipient_epoch` their
+   `key_version`) and `POST /vaults/{id}/members`.
+
+**Sharing with someone without Pass:** lookup returns 404, so `POST /vaults/{id}/invites`. They're emailed. Once they
+set up Pass, `/sync` shows `invites_ready` above 0 on that vault for its admins, and `GET /vaults/{id}/members` lists
+the invitation with their `user_id`. The admin's app then does steps 1 to 3, which closes the invitation. Invitations
+last 14 days. Inviting someone who already has Pass returns 409 `exists`.
+
+**Checking a vault you were given.** `/sync` gives each vault's `added_by`, `grant_signature` and `key_epoch`. Verify
+the signature with `added_by`'s keys and the key you unwrapped. A missing signature (older apps, or a role change
+without one) shows as "not verified", never as an error. Ask before trusting a vault whose signature fails.
+
+**Removing someone** stops the server sending them anything; their apps drop the vault on the next sync. They may have
+copied what they could see, so remind the admin to change those passwords. The vault then gets a new key.
+
+**Vault key epochs.** Each vault has a `key_epoch`, 1 until its key is first changed. Writes send the epoch they used
+(`key_epoch`, or `to_key_epoch` when moving). Version 1 items are accepted only at epoch 1, and version 2 items
+(§8.2) only when their `e` matches. Otherwise the answer is 409 `key_changed`: sync, then seal the item again.
+Leaving the field out means epoch 1. Sharing, role changes and `PATCH /vaults/{id}` send `key_epoch` too. Apps write
+version 2 items in organisation vaults, and in personal ones once `/sync` says `personal_key_changes` or the key has
+changed.
 
 **409 `version_conflict`:** another device changed the item.
 1. Sync.
@@ -153,6 +192,29 @@ the target vault's key and `aad_item(to_vault_id, to_item_id)`. The old item bec
 the old vault drop it; the new item appears in the target vault at version 1. Its files move with it unchanged:
 each has its own key, kept in the item. If the vaults have different owners, the files count against the new
 owner's quota.
+
+## Changing a vault's key
+
+When someone loses a vault (they were removed, left, or their team lost it), `/sync` shows `needs_new_key` to
+the people who can change its key: an organisation vault's admins, or a personal vault's owner. Personal vaults change
+keys only while the server's `PERSONAL_KEY_CHANGES` setting is on: turn it on once everyone's apps read version 2 items.
+
+`POST /vaults/{id}/rotate-key {from_epoch, metadata, members, teams, recovery_key, items}` → `{key_epoch, revision}`
+- `members: {user_id: {wrapped_key, key_version, grant_signature}}`: every member, wrapped with §8.1 at the new epoch.
+  A personal vault's owner signs `admin` for themselves.
+- `teams: {team_id: {wrapped_key, team_epoch, grant_signature}}`: every team that has the vault.
+- `recovery_key: {wrapped, epoch, grant_signature}`: organisation vaults.
+- `items: {item_id: {version, k}}` for version 2 items (only the item key is wrapped again), or `{version, data}` for
+  version 1 items, sealed again as version 2. Every live item, at its current version.
+
+It's all or nothing, so an app that closes halfway changes nothing and starts again after its next sync. On 409, sync
+and start again: `key_changed` (someone else was first), `vault_changed` (an item, member or team isn't the one you
+had), `recovery_changed`, or `team_key_first` (a team that has the vault needs its own new key before this).
+
+**Before sealing anything with a key above epoch 1**, or with any organisation vault's key, check its grant (§8.3) and
+refuse an epoch below one you already accepted. Otherwise the server could hand out a key it knows.
+
+The old items, still sealed with the old key, are kept for 30 days in case something went wrong, then erased.
 
 ## Attachments
 
@@ -173,9 +235,109 @@ encryption, 50 files per item, 1 GB per account across the vaults it owns (pendi
 `attachments`. If saving fails or is cancelled, delete the files you uploaded. **Removing a file:** save the item
 without it, then `DELETE` it. Uploads that are never completed are deleted after an hour.
 
+## Organisations
+
+An organisation has people with one role each, its own vaults, a recovery key its owners hold, and a signed log
+(`protocol.md` §8.4) that says who belongs and with which keys. The server replays every entry before storing it, but
+**apps must check the log themselves** and stop at anything that doesn't verify.
+
+Creating organisations is off until Business launches: 403 `not_available`.
+
+**Roles:** `owner` manages everyone · `admin` manages `billing`, `auditor` and `member`, and makes shared vaults ·
+`auditor` reads people, invitations and events · `billing` and `member` see the active people.
+
+**Status:** `waiting` (accepted, not confirmed: not in the log) · `active` · `suspended` · `removed`.
+
+| Call | Needs | Notes |
+|---|---|---|
+| `POST /orgs {id, name, logo, log, recovery_public, recovery_wrapped, recovery_kit}` | signed in | `log` is entry 1 (`create`) and entry 2 (`recovery`) |
+| `GET /orgs/{id}` | anyone in it | The same object as in `/sync` |
+| `PATCH /orgs/{id} {name, logo, remove_logo, domains}` | admin | `domains`: work sites, for suggesting a work vault |
+| `GET /orgs/{id}/log?after=N` | anyone in it | `{entries, keys}`: entries after N, and every public key the log has named, by key hash |
+| `GET /orgs/{id}/people` | active | Owners, admins and auditors also see waiting and suspended people |
+| `GET /orgs/{id}/dashboard` | auditor | Counts |
+| `GET /orgs/{id}/events?before=&limit=` | auditor | Newest first |
+| `GET /orgs/{id}/invites` | auditor | Open invitations |
+| `POST /orgs/{id}/invites {invites: [{email, role}]}` | admin | Up to 100. `{invited, skipped: [{email, reason}]}`. Inviting again renews the invitation |
+| `POST /orgs/{id}/invites/{iid}/resend` | admin | Emails it again, for another 14 days |
+| `DELETE /orgs/{id}/invites/{iid}` | admin | |
+| `GET /org-invites` | signed in | Invitations to your email address |
+| `POST /org-invites/{iid}/accept`, `…/decline` | the invited person | Accepting makes you `waiting` |
+| `POST /orgs/{id}/members/{uid}/confirm {entry, recovery_wrapped}` | admin | A `member` entry with their current keys |
+| `POST /orgs/{id}/members/{uid}/role {entry, recovery_wrapped}` | admin | A `member` entry with the same keys and the new role |
+| `POST /orgs/{id}/members/{uid}/remove {entry}` | admin, or yourself to leave | A `remove` entry; null for someone still waiting. Also clears a deleted account from the log |
+| `POST /orgs/{id}/members/{uid}/suspend`, `…/unsuspend` | admin | Not in the log: only the server enforces it |
+| `POST /orgs/{id}/members/{uid}/sign-out` | admin | Ends all their Pass sessions |
+
+"admin" means an owner or admin, and always only over roles they manage.
+
+**Creating one.** Make the recovery key (an X-Wing seed) and a 32-byte kit key. Show the kit key as text and have the
+owner save it **before** sending anything: it can't be shown again. `recovery_wrapped` is the seed wrapped for the owner
+(§8.1, `org-recovery-key`); `recovery_kit` is the seed sealed with the kit key. Suggest adding a second owner.
+
+**Joining.**
+1. The invitation email links to `/join?invite=<id>&log=<hash>`. `log` is the hash of log entry 1. `GET /org-invites`
+   gives the same hash as `log_hash`; refuse if the two differ. Keep it, and check that the log starts with it.
+2. Accept. Show the person their own fingerprint, for whoever confirms them.
+3. An owner or admin fetches their keys, shows the fingerprint and signs a `member` entry. On 409 `log_chain` someone
+   else changed the log first: fetch it, check it and sign again.
+4. On the next `/sync` the person is `active`. If they have no `private` vault in the organisation, their app makes
+   one. 409 `exists` means another of their devices just did.
+
+**Owners.** `recovery_wrapped` is required when someone becomes an owner: the seed, wrapped for them.
+
+**Checking the log.** Keep the last state you checked, sealed with the account key. `/sync` gives `log_seq` and
+`log_head`: if `log_seq` is higher, fetch `?after=` and apply the entries; if it's lower, or equal with another head,
+stop and warn. Check that the log names your own current keys.
+
+**Organisation vaults.**
+- The vault key is wrapped with §8.1, never §6, and also for the recovery key: `recovery_key: {wrapped, epoch,
+  grant_signature}`. First check `recovery_public` against the log. The creator's role is `admin`; there is no `owner`.
+- `kind` is `shared` (made by owners and admins) or `private` (one for each person). Private vaults can't be shared,
+  left or deleted.
+- Share only with active people whose key hash is the one in the log. Grants name the `org_id` (§8.3). Invitations to a
+  single vault are refused.
+- Show them apart from personal vaults, and say who can open them: the organisation's owners can, with the recovery key.
+
+## Teams
+
+A team has its own key pair. A vault's key is wrapped once for the team, and the team's key (an X-Wing seed) once for
+each member and for the recovery key, so adding one person opens all the team's vaults. The log (`protocol.md` §8.4)
+says which key is a team's and who is in it. Check both; the server's lists are only a convenience.
+
+**Who can do what:** owners and admins create, rename and delete teams and choose managers. Managers add and remove plain
+members of their own team. Adding someone needs the team's key: managers have it, and owners reach it with the recovery
+key. Anyone can leave.
+
+| Call | Needs | Notes |
+|---|---|---|
+| `GET /orgs/{id}/teams` | active | `[{id, name, is_default, epoch, public: {epoch: key}, stale, members, vaults, recovery}]`. `recovery` is for owners only |
+| `POST /orgs/{id}/teams {id, name, is_default, public, recovery, log, wrapped}` | admin | `log`: a `team` entry at epoch 1, then yourself as `manager`. `recovery` is `{wrapped, epoch}`; `wrapped` is the seed for you |
+| `PATCH /orgs/{id}/teams/{tid} {name, is_default}` | admin | `is_default`: the app that confirms a new person also adds them to this team |
+| `POST /orgs/{id}/teams/{tid}/remove {entry}` | admin | A `team-remove` entry |
+| `POST /orgs/{id}/teams/{tid}/members/{uid} {entry, keys}` | manager, or yourself to leave | A `team-member` entry: `member`, `manager` or `none`. Only when adding, `keys: {epoch: wrapped}` holds every version in `public`; otherwise 409 `team_keys_mismatch` |
+| `POST /orgs/{id}/teams/{tid}/rotate-key {entry, public, recovery, members}` | manager | A `team` entry at the next epoch; `members: {user_id: {wrapped, key_version}}`, all of them. 409 `team_key_changed`, `team_changed` |
+| `PUT /vaults/{id}/teams/{tid} {role, wrapped_key, team_epoch, grant_signature, key_epoch}` | vault admin | Shares a `shared` vault, or changes the team's role. 409 `team_key_changed` |
+| `DELETE /vaults/{id}/teams/{tid}` | vault admin | 409 `last_admin` as for members |
+| `GET /orgs/{id}/people/{uid}/access` | auditor, or yourself | `[{vault_id, kind, role, routes: [{role, team_id, team_name}]}]`: every vault they can open, and how |
+
+**When someone leaves a team**, the team is `stale` until it gets a new key, and its vaults need one too. After each sync
+an app changes what it can: team keys first, then vault keys. Old versions of a team's key stay until no vault uses them.
+
+**Opening a vault through a team.** `/sync` gives the vault `teams: [{team_id, team_epoch, role, wrapped_key, added_by,
+grant_signature}]`, and `orgs[].teams: [{id, name, role, epoch, keys: {epoch: wrapped}}]`. Unwrap the seed, then the
+vault key. `role` and `wrapped_key` on the vault are your own membership: `wrapped_key` is null when you have none, and
+the highest of all the roles counts. Apps from before teams skip those vaults, and `needs_update` in the people list
+shows who has one.
+
 ## Sync
 
-`GET /sync?since=<revision>` → `{revision, full, vaults: [...], items: [...]}`
+`GET /sync?since=<revision>&app=3&page=1000` →
+`{revision, full, vaults: [...], items: [...], orgs: [...], personal_key_changes, next}`
+
+- **Pages:** with `page`, at most that many items come at once. While `next` is set, ask again with the same `since`
+  and `cursor=<next>`. Later pages hold only items. Apply everything together, after the last page.
+- **`app`:** what the app can do. `3` means it opens vaults through teams.
 
 - **First run:** `since=0` returns the full state (live vaults and their live items).
 - **After that:** pass the last `revision` you stored. You get only what changed, including
@@ -184,6 +346,8 @@ without it, then `DELETE` it. Uploads that are never completed are deleted after
     owner deleted their account)
   - `items[].deleted: true` with `data: null`: drop the item
 - A vault you were just added to arrives with all its items.
+- `orgs` always lists every organisation you're in, with your `role` and `status`. Organisation vaults carry `org_id` and
+  `kind`. While you're suspended they arrive as deleted; when that's lifted they arrive in full.
 - `vaults[].wrapped_key` is the vault key for you. Unwrap it with your X-Wing key; the AAD uses your
   own user id.
 - Store the new `revision` only after you have applied the whole response.

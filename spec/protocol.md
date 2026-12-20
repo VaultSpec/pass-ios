@@ -406,6 +406,9 @@ item    = {"v": 2, "e": <vault key epoch>, "k": {"n", "c"}, "n": body.n, "c": bo
   contents and files aren't touched.
 - A new key on every save means that someone who kept an old item key can't read later edits.
 - Version 1 items (§6) are valid only at epoch 1. Changing the vault's key turns them into version 2.
+- **Before writing** with a vault key at epoch 2 or later, an app checks its grant (§8.3) and refuses a lower epoch
+  than it has already accepted. Otherwise the server could offer a key of its own, or an old one.
+- Whoever changes the key checks every member's public key as when sharing, and stops if any item doesn't open.
 - **Rollout:** apps released before this section skip items they can't read. Every app must be able to *read* version 2
   for at least one release before any app *writes* it.
 
@@ -418,7 +421,8 @@ vsp:v1:grant:<org_id or "personal">:<vault_id>:<epoch>:<kind>:<recipient_id>:<re
 commitment = hex(HKDF-SHA256(vaultKey, info = "vsp:v1:key-commitment"))
 ```
 
-`role` is `viewer`, `editor` or `admin`, or `recovery` when `kind` is `recovery`. A recipient accepts a vault key only
+`role` is `viewer`, `editor` or `admin`, or `recovery` when `kind` is `recovery`. From epoch 2 on, a personal
+vault's owner has a grant too: `admin`, signed by themselves. A recipient accepts a vault key only
 if the signature verifies, the signer is a current member (or, for a personal vault, someone whose key they've
 accepted), and the commitment matches the key they unwrapped. Roles themselves are enforced by the server.
 

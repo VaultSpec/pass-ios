@@ -87,24 +87,33 @@ public nonisolated enum Orgs {
         .init(what: .vault, keyID: vault, epoch: epoch, kind: .user, recipientID: user, recipientEpoch: keyVersion)
     }
 
-    /// A new organisation vault: its key wrapped for its maker and for the recovery key (checked against the log),
-    /// both grants signed.
-    static func vaultKeys(_ org: APIClient.RemoteOrg, _ state: VSPOrg.State, vault: String, key: Data, kind: String,
-                          me: String, keyVersion: Int, keys: VSP.PrivateKeys) throws -> (wrapped: VSP.WrappedKey, fields: APIClient.OrgVaultFields) {
+    /// The organisation's recovery key, if it's the one its signed record names.
+    static func recoveryKey(_ org: APIClient.RemoteOrg, _ state: VSPOrg.State) throws -> (xwing: Data, epoch: Int) {
         guard let recovery = org.recovery_public.flatMap({ Data(base64URL: $0) }), let logged = state.recovery,
               logged.epoch == org.recovery_epoch, VSPOrg.xwingKeyHash(recovery) == logged.key_hash else {
             throw LogProblem(message: "The organisation's recovery key doesn't match its signed record.")
         }
+        return (recovery, logged.epoch)
+    }
+
+    static func recoveryGrant(org: String, _ recovery: (xwing: Data, epoch: Int), vault: String, epoch: Int, key: Data,
+                              signer: VaultKeys.Signer) throws -> APIClient.OrgVaultFields.Recovery {
+        let to = VSPOrg.Binding(what: .vault, keyID: vault, epoch: epoch, kind: .recovery, recipientID: org, recipientEpoch: recovery.epoch)
+        return .init(wrapped: try VSPOrg.wrap(key, forXwing: recovery.xwing, to), epoch: recovery.epoch, grant_signature: try VSP.sign(
+            signer.keys, VSPOrg.grantMessage(org: org, to, role: .recovery, vaultKey: key, signer: signer.userID)))
+    }
+
+    /// A new organisation vault: its key wrapped for its maker and for the recovery key (checked against the log),
+    /// both grants signed.
+    static func vaultKeys(_ org: APIClient.RemoteOrg, _ state: VSPOrg.State, vault: String, key: Data, kind: String,
+                          me: String, keyVersion: Int, keys: VSP.PrivateKeys) throws -> (wrapped: VSP.WrappedKey, fields: APIClient.OrgVaultFields) {
+        let recovery = try recoveryKey(org, state)
         let mine = vaultBinding(vault, epoch: 1, user: me, keyVersion: keyVersion)
-        let recoverable = VSPOrg.Binding(what: .vault, keyID: vault, epoch: 1, kind: .recovery, recipientID: org.id,
-                                         recipientEpoch: logged.epoch)
         let wrapped = try VSPOrg.wrap(key, forXwing: try keys.publicKeys().xwing, mine)
         return (wrapped, .init(
             org_id: org.id, kind: kind,
             grant_signature: try VSP.sign(keys, VSPOrg.grantMessage(org: org.id, mine, role: .admin, vaultKey: key, signer: me)),
-            recovery_key: .init(
-                wrapped: try VSPOrg.wrap(key, forXwing: recovery, recoverable), epoch: logged.epoch,
-                grant_signature: try VSP.sign(keys, VSPOrg.grantMessage(org: org.id, recoverable, role: .recovery, vaultKey: key, signer: me)))))
+            recovery_key: try recoveryGrant(org: org.id, recovery, vault: vault, epoch: 1, key: key, signer: .init(userID: me, keys: keys))))
     }
 
     private static func host(_ url: String) -> String? {
@@ -204,7 +213,7 @@ extension PassStore {
         pinOrg(org.id) { $0.state = state }
     }
 
-    private func checked(_ id: String) throws -> (org: OrgInfo, state: VSPOrg.State) {
+    func checked(_ id: String) throws -> (org: OrgInfo, state: VSPOrg.State) {
         guard let org = orgs.first(where: { $0.id == id }), org.isActive else { throw Failure.message("You don't have access to this organisation.") }
         guard org.problem == nil, let state = loadOrgPins()[id]?.state else {
             throw Failure.message(org.problem ?? "Its signed record hasn't been checked yet. Sync and try again.")

@@ -39,7 +39,7 @@ public final class PassStore {
             case .passwordsDiffer: "The passwords don't match."
             case .conflict: "This item was changed on another device. Your copy has been updated; make your edit again."
             case .readOnly: "You can view this vault but not change it."
-            case .keyChanged: "This vault's key changed on another device. Update VaultSpec Pass, then try again."
+            case .keyChanged: "This vault's key is being changed. Try again in a moment."
             }
         }
     }
@@ -77,6 +77,11 @@ public final class PassStore {
     /// Organisations: what this device remembers of their signed records, and what's wrong with them.
     var orgPins: [String: OrgPin]?
     var orgProblems: [String: String] = [:]
+    /// Vault keys this device checked, why one couldn't be changed, and your teams' keys (PassStore+Keys.swift).
+    var vaultPins: [String: VaultKeys.Pin]?
+    var keyProblems: [String: String] = [:]
+    var teamSeeds: [String: Data] = [:]
+    var changingKeys = false
     /// The app, not the AutoFill extension, which only reads vaults and has little time.
     private let isApp: Bool
     /// Organisations you're in (not those you were removed from), and invitations to answer.
@@ -394,6 +399,7 @@ public final class PassStore {
         fetchedKeys = [:]
         orgPins = nil
         orgProblems = [:]
+        forgetKeys()
         orgs = []
         orgInvites = []
         vaults = []
@@ -417,6 +423,7 @@ public final class PassStore {
         cache = .empty
         accountKey = nil
         privateKeys = nil
+        forgetKeys()
         vaults = []
         items = []
         email = ""
@@ -501,6 +508,7 @@ public final class PassStore {
             rebuild()
             if let invites = try? await api.orgInvites(), phase == .unlocked { orgInvites = invites }
             if await makePrivateVaults() { try await fetchChanges() }
+            Task { await changeStaleKeys() }
         } catch let failure as APIClient.Failure where failure.code == "unauthorized" {
             lastSyncError = failure.message
         } catch is CancellationError {
@@ -525,30 +533,27 @@ public final class PassStore {
     }
 
     /// Decrypts the cache into vaults and items. Anything that doesn't open is skipped, not fatal.
-    private func rebuild() {
-        guard let privateKeys, let userID = account?.keys.user_id else { return }
+    func rebuild() {
+        guard privateKeys != nil else { return }
         orgs = (cache.orgs ?? []).filter { $0.status != "removed" }.map { OrgInfo(remote: $0, problem: orgProblems[$0.id]) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         var opened: [VaultInfo] = []
         for vault in cache.vaults.values {
-            guard let wrapped = vault.wrapped_key else { continue }
-            let unwrapped: Data? = if vault.org_id == nil {
-                try? VSP.unwrapVaultKey(wrapped, with: privateKeys, vault: vault.id, user: userID)
-            } else {
-                // Organisation vaults use the §8.1 wrap, never §6
-                try? VSPOrg.unwrap(wrapped, withXwingSeed: privateKeys.xwing, Orgs.vaultBinding(
-                    vault.id, epoch: vault.key_epoch ?? 1, user: userID, keyVersion: account?.keys.key_version ?? 1))
-            }
-            guard let key = unwrapped else { continue }
+            guard let key = openKey(vault) else { continue }
             struct Metadata: Decodable { let name: String?; let icon: String? }
             let meta = vault.metadata.flatMap { try? VSP.decryptJSON(Metadata.self, key, $0, aad: VSP.AAD.vault(vault.id)) }
-            let manager = vault.role == "owner" || vault.role == "admin"
-            opened.append(VaultInfo(id: vault.id, name: meta?.name ?? "Vault", role: vault.role, key: key, icon: meta?.icon ?? "",
-                                    epoch: vault.key_epoch ?? 1, addedBy: vault.role == "owner" ? nil : vault.added_by,
+            let routes = vault.teams ?? [], myTeams = cache.orgs?.first { $0.id == vault.org_id }?.teams ?? []
+            let role = VaultKeys.highest([vault.role] + routes.map(\.role))
+            let manager = role == "owner" || role == "admin"
+            opened.append(VaultInfo(id: vault.id, name: meta?.name ?? "Vault", role: role, key: key, icon: meta?.icon ?? "",
+                                    epoch: vault.key_epoch ?? 1, addedBy: vault.role == "owner" ? nil : vault.wrapped_key == nil ? routes.first?.added_by : vault.added_by,
                                     invitesReady: manager ? vault.invites_ready ?? 0 : 0, orgID: vault.org_id,
                                     isPrivateWork: vault.kind == "private",
                                     canDelete: vault.org_id == nil ? vault.role == "owner" : manager && vault.kind != "private"
-                                        && orgs.contains { $0.id == vault.org_id && ["owner", "admin"].contains($0.remote.role) }))
+                                        && orgs.contains { $0.id == vault.org_id && ["owner", "admin"].contains($0.remote.role) },
+                                    through: routes.map { r in myTeams.first { $0.id == r.team_id }?.name ?? "A team" },
+                                    isDirect: vault.wrapped_key != nil, needsNewKey: vault.needs_new_key ?? false,
+                                    keyProblem: vault.needs_new_key == true ? keyProblems[vault.id] : nil))
         }
         // Personal vaults first, yours before others'; then each organisation's, your private work vault first
         let place = Dictionary(uniqueKeysWithValues: orgs.enumerated().map { ($1.id, $0 + 1) })
@@ -618,7 +623,9 @@ public final class PassStore {
 
     public func updateVault(_ vault: VaultInfo, name: String, icon: String) async throws {
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { throw Failure.message("Give the vault a name.") }
-        try await api.updateVault(id: vault.id, metadata: try vaultMetadata(vault.key, id: vault.id, name: name, icon: icon))
+        try await withKey(vault.id) { v in
+            try await api.updateVault(id: v.id, metadata: try vaultMetadata(v.key, id: v.id, name: name, icon: icon), keyEpoch: v.epoch)
+        }
         await sync()
     }
 
@@ -633,15 +640,16 @@ public final class PassStore {
     /// Moves an item to another vault, with its files. It gets a new id there.
     @discardableResult
     public func move(_ item: Item, to vaultID: String) async throws -> Item {
-        guard let target = vaults.first(where: { $0.id == vaultID && $0.canEdit }) else {
+        guard vaults.contains(where: { $0.id == vaultID && $0.canEdit }) else {
             throw Failure.message("Choose a vault you can edit.")
         }
         guard vaults.first(where: { $0.id == item.vaultID })?.canEdit == true else { throw Failure.readOnly }
         let newID = UUID().uuidString.lowercased()
-        let envelope = try sealItem(item.payload, vault: target, id: newID)
         do {
-            let remote = try await api.moveItem(vault: item.vaultID, item: item.id, expectedVersion: item.version,
-                                                toVault: vaultID, toItem: newID, data: envelope, toKeyEpoch: target.epoch)
+            let remote = try await sealAndSend(item.payload, vault: vaultID, id: newID) { target, data in
+                try await api.moveItem(vault: item.vaultID, item: item.id, expectedVersion: item.version,
+                                       toVault: vaultID, toItem: newID, data: data, toKeyEpoch: target.epoch)
+            }
             cache.items[item.id] = nil
             cache.items[newID] = remote
             try? LocalStore.save(cache: cache)
@@ -652,18 +660,12 @@ public final class PassStore {
             throw Failure.conflict
         } catch let failure as APIClient.Failure where Self.lostAccess.contains(failure.code) {
             await sync()
-            throw failure.code == "key_changed" ? Failure.keyChanged : Failure.readOnly
+            throw Failure.readOnly
         }
     }
 
-    /// Answers that mean this device's copy of a vault is out of date: its key changed, or you lost access.
-    static let lostAccess: Set<String> = ["key_changed", "forbidden", "not_found"]
-
-    /// Writing version 2 items starts in business plan B3; until then a vault whose key changed is read-only here.
-    private func sealItem(_ payload: ItemPayload, vault: VaultInfo, id: String) throws -> VSP.Envelope {
-        guard vault.epoch == 1 else { throw Failure.keyChanged }
-        return try VSP.encryptJSON(vault.key, payload, aad: VSP.AAD.item(vault: vault.id, item: id))
-    }
+    /// Answers that mean you lost access to a vault.
+    static let lostAccess: Set<String> = ["forbidden", "not_found"]
 
     // MARK: Items
 
@@ -684,6 +686,7 @@ public final class PassStore {
             return item
         }
         #endif
+        try await checkKey(vault)   // before uploading any files
         var uploaded: [Attachment] = []
         do {
             for file in newFiles { uploaded.append(try await upload(file, vault: vaultID, item: id)) }
@@ -696,9 +699,9 @@ public final class PassStore {
             final.attachments = payload.attachments.filter { kept in !removed.contains { $0.id == kept.id } } + uploaded
         }
         do {
-            let envelope = try sealItem(final, vault: vault, id: id)
-            let remote = try await api.putItem(vault: vaultID, item: id, data: envelope, expectedVersion: existing?.version ?? 0,
-                                               keyEpoch: vault.epoch)
+            let remote = try await sealAndSend(final, vault: vaultID, id: id) { vault, data in
+                try await api.putItem(vault: vaultID, item: id, data: data, expectedVersion: existing?.version ?? 0, keyEpoch: vault.epoch)
+            }
             cache.items[id] = remote
             try? LocalStore.save(cache: cache)
             rebuild()
@@ -711,7 +714,7 @@ public final class PassStore {
         } catch let failure as APIClient.Failure where Self.lostAccess.contains(failure.code) {
             await discard(uploaded, vault: vaultID)
             await sync()
-            throw failure.code == "key_changed" ? Failure.keyChanged : Failure.readOnly
+            throw Failure.readOnly
         } catch {
             await discard(uploaded, vault: vaultID)
             throw error
@@ -731,18 +734,19 @@ public final class PassStore {
             return 0
         }
         #endif
-        guard vault.epoch == 1 else { throw Failure.keyChanged }
-        let api = api, key = vault.key
+        try await checkKey(vault)
+        let api = api
         var failed = 0, done = 0, next = 0
         await withTaskGroup(of: (String, APIClient.RemoteItem?).self) { group in
             func start() {
                 guard next < payloads.count else { return }
                 let payload = payloads[next]
                 next += 1
-                group.addTask {
+                group.addTask { [self] in
                     let id = UUID().uuidString.lowercased()
-                    guard let envelope = try? VSP.encryptJSON(key, payload, aad: VSP.AAD.item(vault: vaultID, item: id)) else { return (id, nil) }
-                    return (id, try? await api.putItem(vault: vaultID, item: id, data: envelope, expectedVersion: 0, keyEpoch: 1))
+                    return (id, try? await sealAndSend(payload, vault: vaultID, id: id) { vault, data in
+                        try await api.putItem(vault: vaultID, item: id, data: data, expectedVersion: 0, keyEpoch: vault.epoch)
+                    })
                 }
             }
             for _ in 0..<6 { start() }

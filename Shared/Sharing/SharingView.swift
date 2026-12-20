@@ -1,14 +1,18 @@
 import SwiftUI
 import PassCore
 
-fileprivate enum SharingStep: Hashable { case add, confirm(Person, role: String) }
+fileprivate enum SharingStep: Hashable { case add, team, confirm(Person, role: String) }
 
 /// A vault's sharing screen, on iPhone and Mac (business plan B1): members, roles, invitations, fingerprints,
 /// leaving. The crypto and calls are in PassCore's PassStore+Sharing.swift.
 struct SharingView: View {
     @Environment(PassStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    let vault: VaultInfo
+    private let opened: VaultInfo
+    /// Its key can change while this is open, so always the current one.
+    private var vault: VaultInfo { store.vaults.first { $0.id == opened.id } ?? opened }
+
+    init(vault: VaultInfo) { opened = vault }
 
     @State private var data: VaultMembers?
     @State private var mine: (by: Person?, status: GrantStatus)?
@@ -16,6 +20,7 @@ struct SharingView: View {
     @State private var error: String?
     @State private var busy: String?
     @State private var removing: MemberView?
+    @State private var removingTeam: VaultTeamView?
     @State private var removed: String?
     @State private var leaving = false
 
@@ -32,6 +37,7 @@ struct SharingView: View {
                     case .add:
                         if vault.orgID == nil { AddPersonView(vault: vault, path: $path, onDone: done) }
                         else { AddColleagueView(vault: vault, onDone: done) }
+                    case .team: AddTeamView(vault: vault, onDone: done)
                     case .confirm(let person, let role): ConfirmPersonView(vault: vault, person: person, role: role, onDone: done)
                     }
                 }
@@ -39,8 +45,8 @@ struct SharingView: View {
         #if os(macOS)
         .frame(minWidth: 520, idealWidth: 560, minHeight: 520, idealHeight: 620)
         #endif
-        .task { await load() }
-        .task { if !vault.isOwner { mine = await store.myGrant(vault) } }
+        .task(id: vault.epoch) { await load() }
+        .task(id: vault.epoch) { if !vault.isOwner { mine = await store.myGrant(vault) } }
         // Removed from the vault meanwhile (another device, or an admin)
         .onChange(of: store.vaults.contains { $0.id == vault.id }) { _, present in if !present { dismiss() } }
     }
@@ -60,6 +66,9 @@ struct SharingView: View {
         Form {
             Section {
                 LabeledContent(vault.name, value: vault.isOwner ? "You're the owner" : "You're “\(Sharing.roleName(vault.role))”")
+                if !vault.isDirect {
+                    Text("Through \(vault.through.formatted(.list(type: .and))).").font(.callout).foregroundStyle(.secondary)
+                }
                 if vault.role == "viewer" {
                     Text("You can view and copy, not change anything.").font(.callout).foregroundStyle(.secondary)
                 }
@@ -81,6 +90,12 @@ struct SharingView: View {
                 }
             }
 
+            if let problem = vault.keyProblem {
+                Section { Label("This vault still needs a new key. \(problem)", systemImage: "key") }
+            } else if vault.needsNewKey {
+                Section { Label("Someone lost access, so this vault is getting a new key. Keep Pass open for a moment.", systemImage: "key") }
+            }
+
             if let removed {
                 Section {
                     Label {
@@ -98,6 +113,15 @@ struct SharingView: View {
                 }
                 if vault.canShare {
                     Button { path.append(.add) } label: { Label("Add a Person", systemImage: "person.badge.plus") }
+                }
+            }
+
+            if vault.orgID != nil, vault.canShare || data?.teams.isEmpty == false {
+                Section("Teams") {
+                    ForEach(data?.teams ?? []) { team in teamRow(team) }
+                    if vault.canShare {
+                        Button { path.append(.team) } label: { Label("Add a Team", systemImage: "person.2.badge.plus") }
+                    }
                 }
             }
 
@@ -124,10 +148,41 @@ struct SharingView: View {
         } message: { _ in
             Text("They lose access straight away, and their apps delete their copy of “\(vault.name)” the next time they sync. They may have copied passwords they could see, so change the ones that matter.")
         }
+        .confirmationDialog("Remove \(removingTeam?.name ?? "")?", isPresented: Binding(get: { removingTeam != nil }, set: { if !$0 { removingTeam = nil } }),
+                            titleVisibility: .visible, presenting: removingTeam) { team in
+            Button("Remove", role: .destructive) { remove(team) }
+        } message: { _ in
+            Text("Its people lose “\(vault.name)” the next time they sync, unless it's shared with them another way. They may have copied passwords they could see, so change the ones that matter.")
+        }
         .confirmationDialog("Leave “\(vault.name)”?", isPresented: $leaving, titleVisibility: .visible) {
             Button("Leave Vault", role: .destructive, action: leave)
         } message: {
             Text("It's removed from all your devices. To get it back, someone who manages it has to share it with you again.")
+        }
+    }
+
+    private func teamRow(_ t: VaultTeamView) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 3) {
+                Label(t.name, systemImage: "person.2").fontWeight(.semibold).lineLimit(1)
+                grantLine(t.grant, by: t.addedByEmail)
+            }
+            Spacer(minLength: 8)
+            if vault.canShare {
+                Menu {
+                    Picker("Role", selection: Binding(get: { t.role }, set: { changeRole(t, to: $0) })) {
+                        ForEach(Sharing.roles, id: \.self) { Text(Sharing.roleName($0)).tag($0) }
+                    }
+                    Divider()
+                    Button("Remove…", role: .destructive) { removingTeam = t }
+                } label: {
+                    if busy == t.id { ProgressView().controlSize(.small) } else { Text(Sharing.roleName(t.role)) }
+                }
+                .fixedSize()
+                .disabled(busy != nil)
+            } else {
+                Text(Sharing.roleName(t.role)).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -136,7 +191,7 @@ struct SharingView: View {
         return HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(m.isMe ? "\(m.email) (you)" : m.email).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-                grantLine(m)
+                grantLine(m.grant, by: m.addedByEmail)
                 if m.person?.keyStatus == .changed {
                     Text("Key changed since you last shared with them").font(.caption).foregroundStyle(.orange)
                 }
@@ -163,9 +218,9 @@ struct SharingView: View {
         }
     }
 
-    @ViewBuilder private func grantLine(_ m: MemberView) -> some View {
-        let by = m.addedByEmail.map { " by \($0)" } ?? ""
-        switch m.grant {
+    @ViewBuilder private func grantLine(_ grant: GrantStatus, by email: String?) -> some View {
+        let by = email.map { " by \($0)" } ?? ""
+        switch grant {
         case .owner: EmptyView()
         case .verified: Label("Added\(by) · signed", systemImage: "checkmark.seal.fill").font(.caption).foregroundStyle(.secondary)
         case .failed: Label("Added\(by) · signature doesn't match", systemImage: "exclamationmark.shield.fill").font(.caption).foregroundStyle(.red)
@@ -211,6 +266,19 @@ struct SharingView: View {
         run(m.userID) {
             try await store.remove(m, from: vault)
             removed = m.email
+            await load()
+        }
+    }
+
+    private func changeRole(_ t: VaultTeamView, to role: String) {
+        guard role != t.role else { return }
+        run(t.id) { try await store.share(vault, withTeam: t.id, role: role); await load() }
+    }
+
+    private func remove(_ t: VaultTeamView) {
+        run(t.id) {
+            try await store.remove(team: t.id, from: vault)
+            removed = t.name
             await load()
         }
     }
@@ -275,6 +343,55 @@ private struct AddColleagueView: View {
         Task {
             defer { working = false }
             do { try await store.share(vault, withColleague: chosen, role: role); onDone() } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+/// Everyone in the team, now and later, can open the vault.
+private struct AddTeamView: View {
+    @Environment(PassStore.self) private var store
+    let vault: VaultInfo
+    let onDone: () -> Void
+
+    @State private var teams: [APIClient.RemoteTeam]?
+    @State private var chosen = ""
+    @State private var role = "editor"
+    @State private var working = false
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section {
+                if let teams {
+                    if teams.isEmpty {
+                        Text("There are no other teams to add. Owners and admins make them in the admin panel on the web.")
+                    } else {
+                        Picker("Team", selection: $chosen) {
+                            Text("Choose").tag("")
+                            ForEach(teams) { Text($0.name).tag($0.id) }
+                        }
+                    }
+                } else if error == nil { ProgressView().frame(maxWidth: .infinity) }
+                RolePicker(role: $role)
+            } footer: {
+                Text("\(Sharing.roleHint(role)). People who join the team later can open the vault too.")
+            }
+            if let error { Section { Text(error).foregroundStyle(.red) } }
+            Section {
+                Button(action: share) { HStack { Text("Share"); if working { Spacer(); ProgressView() } } }
+                    .disabled(chosen.isEmpty || working)
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Add a Team")
+        .task { do { teams = try await store.teams(for: vault) } catch { self.error = error.localizedDescription } }
+    }
+
+    private func share() {
+        working = true; error = nil
+        Task {
+            defer { working = false }
+            do { try await store.share(vault, withTeam: chosen, role: role); onDone() } catch { self.error = error.localizedDescription }
         }
     }
 }

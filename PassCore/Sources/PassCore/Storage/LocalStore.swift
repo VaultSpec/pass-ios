@@ -18,6 +18,7 @@ public nonisolated enum LocalStore {
         public var items: [String: APIClient.RemoteItem]
         /// Optional, so caches from before organisations still open.
         public var orgs: [APIClient.RemoteOrg]? = nil
+        public var personal_key_changes: Bool? = nil
 
         public static let empty = Cache(revision: 0, vaults: [:], items: [:])
 
@@ -38,6 +39,7 @@ public nonisolated enum LocalStore {
                 items[item.id] = item.deleted ? nil : item
             }
             orgs = result.orgs
+            personal_key_changes = result.personal_key_changes
             revision = result.revision
         }
     }

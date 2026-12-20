@@ -46,6 +46,7 @@ public nonisolated struct MemberView: Identifiable, Sendable {
 public nonisolated struct VaultMembers: Sendable {
     public var members: [MemberView]
     public var invites: [APIClient.RemoteInvite]
+    public var teams: [VaultTeamView] = []
 }
 
 public nonisolated enum Sharing {
@@ -174,7 +175,15 @@ extension PassStore {
             members.append(MemberView(userID: m.user_id, email: m.email, role: m.role, isMe: m.user_id == account?.keys.user_id,
                                       addedByEmail: m.role == "owner" ? nil : emails[m.added_by], person: person, grant: status))
         }
-        return VaultMembers(members: members, invites: result.invites)
+        var teams: [VaultTeamView] = []
+        for t in result.teams ?? [] {
+            let signer = try? await keys(of: t.added_by)
+            let status = signer.map { VaultKeys.checkTeamGrant(t.grant_signature, signer: $0.keys, signerID: t.added_by, team: t.team_id,
+                                                               teamEpoch: t.team_epoch, role: t.role, vault: vault.id, org: vault.orgID,
+                                                               key: vault.key, epoch: vault.epoch) }
+            teams.append(VaultTeamView(id: t.team_id, name: t.name, role: t.role, addedByEmail: signer?.email, grant: status ?? .unverified))
+        }
+        return VaultMembers(members: members, invites: result.invites, teams: teams)
     }
 
     /// Wraps the vault key for their checked X-Wing key and signs the grant. A key that changed since this device
@@ -183,21 +192,22 @@ extension PassStore {
         guard let privateKeys, let me = account?.keys.user_id else { throw Failure.message("Unlock first.") }
         guard vault.canShare else { throw Failure.message("Only the vault's owner and admins can share it.") }
         // Inside an organisation the signed record says which keys are theirs; outside, this device's memory does
-        let wrapped: VSP.WrappedKey
         if let org = vault.orgID {
             try checkInLog(person, org: org)
-            wrapped = try VSPOrg.wrap(vault.key, forXwing: person.keys.xwing,
-                                      Orgs.vaultBinding(vault.id, epoch: vault.epoch, user: person.id, keyVersion: person.keyVersion))
-        } else {
-            if person.keyStatus == .changed, !keyChecked { throw Failure.message("Their key changed. Compare fingerprints before sharing.") }
-            wrapped = try VSP.wrapVaultKey(vault.key, for: person.keys, vault: vault.id, user: person.id)
+        } else if person.keyStatus == .changed, !keyChecked {
+            throw Failure.message("Their key changed. Compare fingerprints before sharing.")
         }
-        let message = try Sharing.grantMessage(vault: vault.id, epoch: vault.epoch, recipient: person.id,
-                                               recipientEpoch: person.keyVersion, role: role, vaultKey: vault.key, signer: me,
-                                               org: vault.orgID)
         do {
-            try await api.addMember(vault: vault.id, user: person.id, role: role, wrappedKey: wrapped,
-                                    grantSignature: try VSP.sign(privateKeys, message))
+            try await withKey(vault.id) { v in
+                let wrapped = v.orgID == nil && v.epoch == 1
+                    ? try VSP.wrapVaultKey(v.key, for: person.keys, vault: v.id, user: person.id)
+                    : try VSPOrg.wrap(v.key, forXwing: person.keys.xwing,
+                                      Orgs.vaultBinding(v.id, epoch: v.epoch, user: person.id, keyVersion: person.keyVersion))
+                let message = try Sharing.grantMessage(vault: v.id, epoch: v.epoch, recipient: person.id, recipientEpoch: person.keyVersion,
+                                                       role: role, vaultKey: v.key, signer: me, org: v.orgID)
+                try await api.addMember(vault: v.id, user: person.id, role: role, wrappedKey: wrapped,
+                                        grantSignature: try VSP.sign(privateKeys, message), keyEpoch: v.epoch)
+            }
         } catch let failure as APIClient.Failure where failure.code == "exists" {
             throw Failure.message("\(person.email) already has access.")
         }
@@ -208,10 +218,12 @@ extension PassStore {
     public func changeRole(_ vault: VaultInfo, member: MemberView, to role: String) async throws {
         guard let privateKeys, let me = account?.keys.user_id else { throw Failure.message("Unlock first.") }
         let person = if let p = member.person { p } else { try await keys(of: member.userID) }
-        let message = try Sharing.grantMessage(vault: vault.id, epoch: vault.epoch, recipient: person.id,
-                                               recipientEpoch: person.keyVersion, role: role, vaultKey: vault.key, signer: me,
-                                               org: vault.orgID)
-        try await api.updateMember(vault: vault.id, user: member.userID, role: role, grantSignature: try VSP.sign(privateKeys, message))
+        try await withKey(vault.id) { v in
+            let message = try Sharing.grantMessage(vault: v.id, epoch: v.epoch, recipient: person.id, recipientEpoch: person.keyVersion,
+                                                   role: role, vaultKey: v.key, signer: me, org: v.orgID)
+            try await api.updateMember(vault: v.id, user: member.userID, role: role, grantSignature: try VSP.sign(privateKeys, message),
+                                       keyEpoch: v.epoch)
+        }
         await sync()
     }
 
@@ -252,9 +264,11 @@ extension PassStore {
     public func myGrant(_ vault: VaultInfo) async -> (by: Person?, status: GrantStatus) {
         guard !vault.isOwner, let addedBy = vault.addedBy, let me = account?.keys.user_id,
               let by = try? await keys(of: addedBy) else { return (nil, vault.isOwner ? .owner : .unverified) }
-        let signature = cache.vaults[vault.id]?.grant_signature
+        let remote = cache.vaults[vault.id]
+        if remote?.wrapped_key == nil, let route = remote?.teams?.first { return (by, teamGrant(vault, route, signer: by.keys)) }
+        let signature = remote?.grant_signature
         return (by, Sharing.checkGrant(signature, signer: by.keys, vaultKey: vault.key, vault: vault.id, epoch: vault.epoch,
-                                       recipient: me, role: vault.role, signerID: addedBy,
+                                       recipient: me, role: remote?.role ?? vault.role, signerID: addedBy,
                                        recipientKeyVersion: account?.keys.key_version ?? 1, org: vault.orgID))
     }
 }
