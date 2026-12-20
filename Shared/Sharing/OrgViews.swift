@@ -40,7 +40,7 @@ struct OrgNotices: View {
     let onView: (APIClient.OrgInvite) -> Void
 
     static func isEmpty(_ store: PassStore) -> Bool {
-        store.orgInvites.isEmpty && store.orgs.allSatisfy { $0.isActive && $0.problem == nil }
+        store.orgInvites.isEmpty && store.orgs.allSatisfy { $0.isActive && $0.problem == nil && $0.withheld.isEmpty }
     }
 
     var body: some View {
@@ -54,7 +54,7 @@ struct OrgNotices: View {
                     .accessibilityLabel("View \(invite.org_name)'s invitation")
             }
         }
-        ForEach(store.orgs.filter { !$0.isActive || $0.problem != nil }) { org in
+        ForEach(store.orgs.filter { !$0.isActive || $0.problem != nil || !$0.withheld.isEmpty }) { org in
             Label {
                 Text(text(org)).font(.callout).fixedSize(horizontal: false, vertical: true)
             } icon: {
@@ -66,6 +66,7 @@ struct OrgNotices: View {
 
     private func text(_ org: OrgInfo) -> String {
         if let problem = org.problem { return "\(org.name): \(problem)" }
+        if !org.withheld.isEmpty { return "To open \(org.name)'s vaults, \(OrgRules.fix(org.withheld))." }
         return org.remote.status == "waiting" ? "Waiting for \(org.name) to confirm you."
             : "\(org.name) suspended your access, so its vaults aren't shown."
     }

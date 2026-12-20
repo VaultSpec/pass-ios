@@ -228,6 +228,20 @@ public actor APIClient {
         public let frozen: Bool
         /// The teams you're in.
         public var teams: [MyTeam]? = nil
+        /// Missing from servers without policies.
+        public var policies: Policies? = nil
+        /// Why this device gets none of its vaults: "two_step", "second_password" or "app".
+        public var withheld: [String]? = nil
+    }
+
+    /// The policies apps follow themselves; the server enforces the rest (api.md "Policies").
+    public nonisolated struct Policies: Codable, Equatable, Sendable {
+        public var second_password: Bool? = nil
+        public var create_vaults: String? = nil
+        public var second_password_length: Int? = nil
+        public var auto_lock: Int? = nil
+        public var clear_clipboard: Int? = nil
+        public var export: Bool? = nil
     }
 
     /// An invitation to you.
@@ -503,6 +517,13 @@ public actor APIClient {
             account_key_password: r.account_key_password, account_key_recovery: r.account_key_recovery, private_keys: r.private_keys))
     }
 
+    /// Whether the account has two-step sign-in on now: it may have been turned on after this device signed in.
+    func checkTwoStep(cloudToken: String) async throws -> Bool {
+        struct Answer: Decodable { let two_step: Bool }
+        let answer: Answer = try await authorized("POST", "/auth/two-step", body: ["cloud_token": cloudToken])
+        return answer.two_step
+    }
+
     public func logout() async {
         _ = try? await (authorized("POST", "/auth/logout") as Empty)
         clearTokens()
@@ -534,8 +555,8 @@ public actor APIClient {
     // MARK: Vaults
 
     public func sync(since: Int) async throws -> SyncResult {
-        // A page at a time, so a large vault never has to fit in one answer. app=3: this app opens team vaults
-        let path = "/sync?since=\(since)&page=1000&app=3"
+        // A page at a time, so a large vault never has to fit in one answer. app=4: this app follows policies
+        let path = "/sync?since=\(since)&page=1000&app=4"
         var result: SyncResult = try await authorized("GET", path)
         var next = result.next
         while let cursor = next {

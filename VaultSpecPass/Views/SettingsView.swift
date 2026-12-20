@@ -96,10 +96,14 @@ struct SettingsView: View {
                                 settingsIcon("timer")
                                 Text("Lock after leaving the app").font(.body).foregroundStyle(p.text)
                             }
+                            let most = store.rules.autoLock.map { $0 * 60 }
                             SegmentedPills(
-                                choices: AutoLock.choices.map { ($0, AutoLock.shortLabel($0)) },
-                                selection: $autoLock
+                                choices: AutoLock.choices(within: most).map { ($0, AutoLock.shortLabel($0)) },
+                                selection: Binding(get: { OrgRules.within(autoLock, most) }, set: { autoLock = $0 })
                             )
+                            if let most {
+                                Text("Your organisation asks for \(AutoLock.label(most)) at most.").font(.footnote).foregroundStyle(p.muted)
+                            }
                         }
                         .padding(Space.lg)
                         Divider().overlay(p.outline)
@@ -349,6 +353,10 @@ enum AutoLock {
     static let key = "autoLockSeconds"
     static let `default` = 60
     static let choices = [0, 60, 300, 900, 3600]
+    static func choices(within most: Int?) -> [Int] {
+        guard let most else { return choices }
+        return choices.filter { $0 < most } + [most]
+    }
 
     static func label(_ seconds: Int) -> String {
         switch seconds {

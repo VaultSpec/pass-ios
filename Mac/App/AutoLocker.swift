@@ -56,7 +56,11 @@ enum MacPrefs {
     static var defaults: UserDefaults { Shared.defaults }
     static var autoLockMinutes: Int { defaults.object(forKey: autoLockKey) as? Int ?? 10 }
     static var lockOnSleep: Bool { defaults.object(forKey: lockOnSleepKey) as? Bool ?? true }
-    static var clearClipboardSeconds: Int { defaults.object(forKey: clipboardKey) as? Int ?? 90 }
+    /// What organisations ask for, kept by `AutoLocker` while the vault is open.
+    @MainActor static var rules = OrgRules()
+    @MainActor static var clearClipboardSeconds: Int {
+        OrgRules.within(defaults.object(forKey: clipboardKey) as? Int ?? 90, rules.clearClipboard, never: 0)
+    }
 }
 
 /// Locks the vault after a period without keyboard or mouse input, when the Mac sleeps, the screen locks
@@ -70,6 +74,7 @@ final class AutoLocker {
     func attach(_ store: PassStore) {
         guard self.store == nil else { return }
         self.store = store
+        followRules()
         let workspace = NSWorkspace.shared.notificationCenter
         let distributed = DistributedNotificationCenter.default()
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
@@ -93,6 +98,12 @@ final class AutoLocker {
         }
     }
 
+    private func followRules() {
+        withObservationTracking { MacPrefs.rules = store?.rules ?? OrgRules() } onChange: { [weak self] in
+            Task { @MainActor in self?.followRules() }
+        }
+    }
+
     private func systemEvent() {
         if MacPrefs.lockOnSleep { store?.lock() }
     }
@@ -104,8 +115,9 @@ final class AutoLocker {
     }
 
     private func checkIdle() {
-        let minutes = MacPrefs.autoLockMinutes
-        guard minutes > 0, let store, store.phase == .unlocked else { return }
+        guard let store, store.phase == .unlocked else { return }
+        let minutes = OrgRules.within(MacPrefs.autoLockMinutes, store.rules.autoLock, never: 0)
+        guard minutes > 0 else { return }
         if idleSeconds >= Double(minutes * 60) { store.lock() }
     }
 }

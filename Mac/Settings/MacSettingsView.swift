@@ -162,6 +162,11 @@ private struct SecurityPane: View {
     @Environment(ExpiryReminder.self) private var reminder
     @State private var error: String?
 
+    private func choices(_ most: Int?) -> [Int] {
+        guard let most else { return MacPrefs.autoLockChoices }
+        return Array(Set(MacPrefs.autoLockChoices.filter { $0 > 0 && $0 < most } + [most])).sorted()
+    }
+
     var body: some View {
         Form {
             AutoFillSection()
@@ -178,12 +183,14 @@ private struct SecurityPane: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section {
-                Picker("Lock after the Mac is idle for", selection: $autoLock) {
-                    ForEach(MacPrefs.autoLockChoices, id: \.self) { Text(MacPrefs.autoLockLabel($0)).tag($0) }
+                let most = store.rules.autoLock
+                Picker("Lock after the Mac is idle for", selection: Binding(get: { OrgRules.within(autoLock, most, never: 0) }, set: { autoLock = $0 })) {
+                    ForEach(choices(most), id: \.self) { Text(MacPrefs.autoLockLabel($0)).tag($0) }
                 }
                 Toggle("Lock when the Mac sleeps, the screen locks or the screen saver starts", isOn: $lockOnSleep)
             } footer: {
-                Text("Pass also locks when you quit it.").font(.callout).foregroundStyle(.secondary)
+                Text(store.rules.autoLock.map { "Your organisation asks for \(MacPrefs.autoLockLabel($0)) at most. " } ?? "")
+                    + Text("Pass also locks when you quit it.").font(.callout).foregroundStyle(.secondary)
             }
             if let name = store.biometryName {
                 Section {

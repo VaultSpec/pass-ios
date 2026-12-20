@@ -342,7 +342,7 @@ public final class PassStore {
     }
 
     /// A Cloud access token: `candidate` if given, else one from the saved Cloud refresh token.
-    private func freshCloudAccess(_ candidate: String? = nil) async throws -> String {
+    func freshCloudAccess(_ candidate: String? = nil) async throws -> String {
         guard let saved = Keychain.read(.cloudRefreshToken).flatMap({ String(data: $0, encoding: .utf8) }) else {
             if let candidate { return candidate }
             throw APIClient.Failure.signedOut
@@ -399,6 +399,7 @@ public final class PassStore {
         fetchedKeys = [:]
         orgPins = nil
         orgProblems = [:]
+        askedTwoStep = false
         forgetKeys()
         orgs = []
         orgInvites = []
@@ -495,6 +496,9 @@ public final class PassStore {
         }
     }
 
+    /// Asked Cloud about two-step sign-in since unlocking.
+    @ObservationIgnored var askedTwoStep = false
+
     public func sync() async {
         guard phase == .unlocked, !isSyncing, !isDemo else { return }
         isSyncing = true
@@ -503,6 +507,7 @@ public final class PassStore {
             try await fetchChanges()
             lastSyncError = nil
             guard isApp else { return }
+            if await twoStepIsOn() { try await fetchChanges() }
             // Neither may hold up or fail the vault itself
             await checkOrgs()
             rebuild()
@@ -831,6 +836,12 @@ public final class PassStore {
         guard new == confirmation else { throw Failure.passwordsDiffer }
     }
 
+    private func checkNewSecond(_ new: String, _ confirmation: String) throws {
+        let least = rules.secondPasswordLength
+        guard new.count >= least else { throw Failure.message("Use at least \(least) characters.") }
+        try checkNew(new, confirmation)
+    }
+
     /// The master key of `password` if it opens the account key; else `error`.
     private func verifyUnlockPassword(_ password: String, error: Failure = .wrongPassword) async throws -> Data {
         guard let account else { throw error }
@@ -894,7 +905,10 @@ public final class PassStore {
 
     public func totpEnable(code: String? = nil) async throws -> APIClient.TwoFactorState {
         let digits = code?.filter { !$0.isWhitespace }
-        return try await api.cloudTotpEnable(accessToken: try await twoFactorAccess(), code: digits?.isEmpty == false ? digits : nil)
+        let state = try await api.cloudTotpEnable(accessToken: try await twoFactorAccess(), code: digits?.isEmpty == false ? digits : nil)
+        askedTwoStep = false            // an organisation may have been waiting for this
+        Task { await syncAfterChange() }
+        return state
     }
 
     public func totpDisable(password: String, code: String) async throws -> APIClient.TwoFactorState {
@@ -910,14 +924,15 @@ public final class PassStore {
     /// Extra security: from now on a second password, not the account password, unlocks the vault.
     public func addSecondPassword(accountPassword: String, new: String, confirmation: String) async throws {
         guard !usesSecondPassword else { return }
-        try checkNew(new, confirmation)
+        try checkNewSecond(new, confirmation)
         let master = try await verifyUnlockPassword(accountPassword, error: .message("Incorrect account password."))
         guard new != accountPassword else { throw Failure.message("Use a different password from your account password.") }
         try await reseal(currentMaster: master, password: new, mode: "second_password")
+        Task { await syncAfterChange() }            // an organisation may have been waiting for this
     }
 
     public func changeSecondPassword(current: String, new: String, confirmation: String) async throws {
-        try checkNew(new, confirmation)
+        try checkNewSecond(new, confirmation)
         let master = try await verifyUnlockPassword(current, error: .message("Incorrect second password."))
         try await reseal(currentMaster: master, password: new, mode: "second_password")
     }
@@ -928,7 +943,7 @@ public final class PassStore {
         guard usesSecondPassword, var updated = account, let accountKey, let privateKeys else {
             throw Failure.message("Unlock your vault first.")
         }
-        try checkNew(new, confirmation)
+        try checkNewSecond(new, confirmation)
         guard new != accountPassword else { throw Failure.message("Use a different password from your account password.") }
         let credentials = try await Task.detached(priority: .userInitiated) {
             try VSP.credentials(password: new, accountKey: accountKey)
@@ -953,8 +968,8 @@ public final class PassStore {
     /// What to do about a forgotten unlock password. It never reaches VaultSpec, so it can't be reset by email.
     public static func forgotUnlockHelp(previous: Bool) -> String {
         previous
-            ? "Use your recovery key at pass.vaultspec.me. Without it, your vault can't be opened with your new password, and no one at VaultSpec can open it for you."
-            : "We can't reset a second password: it never reaches VaultSpec. If your vault is open on another device, or opens there with Face ID, Touch ID or your fingerprint, set a new one there in Settings ▸ Extra Security ▸ Forgot It (you'll need your account password). Otherwise use your recovery key at pass.vaultspec.me. Without either, your vault can't be opened, and no one at VaultSpec can open it for you."
+            ? "Use your recovery key at pass.vaultspec.me. Without it, your vault can't be opened with your new password, and no one at VaultSpec can open it for you. You can start again there with new keys: personal vaults are erased, and vaults at work come back once an admin confirms you."
+            : "We can't reset a second password: it never reaches VaultSpec. If your vault is open on another device, or opens there with Face ID, Touch ID or your fingerprint, set a new one there in Settings ▸ Extra Security ▸ Forgot It (you'll need your account password). Otherwise use your recovery key at pass.vaultspec.me. Without either, your vault can't be opened, and no one at VaultSpec can open it for you. You can start again there with new keys: personal vaults are erased, and vaults at work come back once an admin confirms you."
     }
 
     /// Back to unlocking with the account password, which VaultSpec confirms first.

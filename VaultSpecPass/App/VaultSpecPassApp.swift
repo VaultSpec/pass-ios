@@ -35,6 +35,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AutoLock.key) private var autoLock = AutoLock.default
     @State private var backgroundedAt: Date?
+    /// Their choice, or sooner if an organisation asks.
+    private var lockSeconds: Int { OrgRules.within(autoLock, store.rules.autoLock.map { $0 * 60 }) }
 
     var body: some View {
         ZStack {
@@ -59,13 +61,14 @@ struct RootView: View {
             if url.scheme?.lowercased() == "otpauth" { store.pendingCodeSetup = url.absoluteString }
         }
         .animation(.easeInOut(duration: 0.2), value: scenePhase)
+        .onChange(of: store.rules, initial: true) { _, rules in Clipboard.limit = rules.clearClipboard }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background:
                 backgroundedAt = .now
-                if autoLock == 0 { store.lock() }
+                if lockSeconds == 0 { store.lock() }
             case .active:
-                if let since = backgroundedAt, Date.now.timeIntervalSince(since) >= Double(autoLock) { store.lock() }
+                if let since = backgroundedAt, Date.now.timeIntervalSince(since) >= Double(lockSeconds) { store.lock() }
                 backgroundedAt = nil
                 Task { await store.sync() }
             default:

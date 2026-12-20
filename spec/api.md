@@ -107,6 +107,14 @@ signed out. Vault data is untouched.
   3. `POST /auth/recover/finish {email, recovery_auth_key, code, new: {…}, device_name}` →
      **session**. Every other device is signed out.
 - Recovery (below) is for the web app's "Recover account", later. The apps don't call it yet.
+- **Start again**, when both the password and the recovery key are lost. The web app does it; others link to it.
+  1. `POST /auth/start-again {cloud_token}` → `{personal_vaults, shared_with_me, orgs, last_owner_of}` and an emailed
+     code (none if `last_owner_of` isn't empty). **Show what will be lost before going on.** Nothing has happened yet.
+  2. Check the account password with Cloud, make new keys (§2–5) and show the new recovery kit.
+  3. `POST /auth/start-again/finish` with the fields of `/auth/setup` and `code` → **session**. 409 `last_owner`.
+  - Personal vaults they own are erased, also for people they're shared with. Every device is signed out. `key_version`
+    goes up by one and `unlock_mode` is `account`.
+  - In each organisation they're `waiting` (or stay `suspended`) until someone confirms the new keys: see *Recovery*.
 - **Delete account:** `DELETE /auth/account {auth_key}` (from the current unlock password). Deletes
   the Pass account only; the VaultSpec account stays.
   - Erases the account and the items of every vault it owns.
@@ -299,6 +307,82 @@ stop and warn. Check that the log names your own current keys.
   single vault are refused.
 - Show them apart from personal vaults, and say who can open them: the organisation's owners can, with the recovery key.
 
+## Policies
+
+`GET /orgs/{id}` and `/sync` give each organisation's `policies`. `PUT /orgs/{id}/policies` (admin, with all the fields)
+sets them; only owners change `two_owners`. An admin can't turn on a rule their own device doesn't meet.
+
+| Policy | Values | Who holds to it |
+|---|---|---|
+| `two_step` | true, false | Server. From Cloud, when the device signed in; `POST /auth/two-step {cloud_token}` checks again → `{two_step}` |
+| `second_password` | true, false | Server, from `unlock_mode`, which the app reports |
+| `min_app` | 0, 4 | Server, from the `app` level in `/sync`, which the app reports |
+| `create_vaults` | `admins`, `everyone` | Server. Who makes `shared` vaults |
+| `move_out` | `admins`, `everyone` | Server. Who moves items out of the organisation's vaults. It stops a move, not a copy |
+| `two_owners` | true, false | Server: see *Recovery* |
+| `second_password_length` | 8–64 | Apps, when a second password is set and `second_password` is on |
+| `auto_lock` | minutes, or null | Apps. At most this long without use; people can choose less, and "never" isn't offered |
+| `clear_clipboard` | 10–600 seconds, or null | Apps |
+| `export` | true, false | Apps leave the organisation's vaults out of exports when false |
+
+In several organisations, the strictest of each applies to the app. Say in the admin panel which are enforced by the
+server and which are followed by apps.
+
+**Held back.** A device that doesn't meet `two_step`, `second_password` or `min_app` gets none of the organisation's
+vaults: `/sync` sends them as deleted and lists why in `orgs[].withheld` (`two_step`, `second_password`, `app`). Vault
+routes give 403 `policy`. Once the device meets them, the vaults arrive in full. Tell people what to do, and when
+`two_step` is listed call `/auth/two-step` once per unlock.
+
+**The password again.** Changing a role, confirming someone as an owner or admin, policies, recovery and offboarding
+answer 403 `confirm_password` until `POST /auth/confirm {auth_key}`, which counts for 10 minutes in that session.
+
+## Recovery
+
+**Someone started again.** `GET /orgs/{id}/people` marks them `new_keys`. Compare fingerprints before confirming: whoever
+controls their email and VaultSpec account could do the same. Then give back what they had:
+
+| Call | Needs | Notes |
+|---|---|---|
+| `GET /orgs/{id}/lost-access` | active | `[{user_id, target_id, kind: "vault" or "team", role, private}]`: yours to give, or all of it for owners, admins and auditors |
+| `POST /orgs/{id}/members/{uid}/restore {vaults, teams}` | vault admin, team manager, owner | `vaults: {id: {wrapped_key, key_version, key_epoch, grant_signature}}` with the role they had; `teams: {id: {epoch: wrapped}}` |
+
+Vaults nobody else can open, like their private work vault, need the recovery key. The vaults they could open also get new
+keys, because their old signature can't be checked any more.
+
+**Using the recovery key** (owners only):
+
+| Call | Notes |
+|---|---|
+| `GET /orgs/{id}/vaults` | admin. `[{vault_id, kind, items, people, admins, stale, holder_id, holder_email, holder_status}]`. `admins: 0` means nobody can manage it |
+| `POST /orgs/{id}/recoveries {purpose, for_user, vaults}` | `reopen`: make `for_user` an admin of these vaults. `restore`: give back what `for_user` lost. `new_key`: replace the recovery key |
+| `GET /orgs/{id}/recoveries` | Open requests. `ready` when it can be used |
+| `POST …/recoveries/{rid}/approve`, `DELETE …/recoveries/{rid}` | Another owner approves; any owner stops it |
+| `POST …/recoveries/{rid}/open` | The owner who asked. Gives each vault's `metadata` and `recovery_key {wrapped, epoch, grant_signature}` |
+| `POST …/recoveries/{rid}/finish {vaults}` | The vault keys, wrapped for `for_user` |
+| `POST …/recoveries/{rid}/new-key {entry, public, kit, owners, vaults, teams}` | A `recovery` entry at the next epoch, with the new seed for every owner, and every vault's and team's key wrapped for it |
+
+- With `two_owners`, a request waits for another owner, or 3 days, so an owner who can't be reached doesn't lock everyone
+  out. It can then be used for 1 day. Turning `two_owners` off goes through the same wait (`purpose: one_owner`). The
+  server enforces this; the key itself would work for any one owner.
+- Every request and use is in the events and emailed to every owner.
+- **Check `grant_signature` before passing a vault's key on.** Someone the log has named must have signed it, perhaps
+  someone who has left. Otherwise the server could hand over a key it made up. Leave out vaults that fail.
+- The private vault of someone active or waiting can't be reopened: 409 `in_use`. Handed over, it becomes `shared`: give
+  it a name that says whose it was.
+- `new-key` needs suspended owners removed first: 409 `suspended_owner`.
+
+## Offboarding
+
+| Call | Needs | Notes |
+|---|---|---|
+| `POST /orgs/{id}/members/{uid}/offboard` | admin | Suspends them, ends their sessions and keeps a list of every item they could open |
+| `GET /orgs/{id}/departures` | auditor | `[{id, user_id, email, started_at, removed_at, items, done}]` |
+| `GET /orgs/{id}/departures/{did}/items` | auditor | `[{item_id, vault_id, done, changed}]`. `changed`: edited since they left |
+| `POST /orgs/{id}/departures/{did}/items {items, done}` | admin | Ticks items off |
+
+The app then hands over the vaults only they could manage (`reopen`), removes them with a signed entry, and changes the
+keys of everything they could open. Titles come from the app's own copy: say how many items it can't name.
+
 ## Teams
 
 A team has its own key pair. A vault's key is wrapped once for the team, and the team's key (an X-Wing seed) once for
@@ -332,12 +416,13 @@ shows who has one.
 
 ## Sync
 
-`GET /sync?since=<revision>&app=3&page=1000` →
+`GET /sync?since=<revision>&app=4&page=1000` →
 `{revision, full, vaults: [...], items: [...], orgs: [...], personal_key_changes, next}`
 
 - **Pages:** with `page`, at most that many items come at once. While `next` is set, ask again with the same `since`
   and `cursor=<next>`. Later pages hold only items. Apply everything together, after the last page.
-- **`app`:** what the app can do. `3` means it opens vaults through teams.
+- **`app`:** what the app can do. `3` means it opens vaults through teams; `4`, that it also
+  follows *Policies*.
 
 - **First run:** `since=0` returns the full state (live vaults and their live items).
 - **After that:** pass the last `revision` you stored. You get only what changed, including
@@ -347,7 +432,8 @@ shows who has one.
   - `items[].deleted: true` with `data: null`: drop the item
 - A vault you were just added to arrives with all its items.
 - `orgs` always lists every organisation you're in, with your `role` and `status`. Organisation vaults carry `org_id` and
-  `kind`. While you're suspended they arrive as deleted; when that's lifted they arrive in full.
+  `kind`. While you're suspended, or your device
+  doesn't meet a policy, they arrive as deleted; when that's over they arrive in full.
 - `vaults[].wrapped_key` is the vault key for you. Unwrap it with your X-Wing key; the AAD uses your
   own user id.
 - Store the new `revision` only after you have applied the whole response.

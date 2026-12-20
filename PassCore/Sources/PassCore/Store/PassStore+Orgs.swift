@@ -11,14 +11,20 @@ public nonisolated struct OrgInfo: Identifiable, Hashable, Sendable {
     public var id: String { remote.id }
     public var name: String { remote.name }
     public var isActive: Bool { remote.status == "active" }
-    /// Owners and admins make shared work vaults.
-    public var canCreateVaults: Bool { isActive && !remote.frozen && problem == nil && ["owner", "admin"].contains(remote.role) }
+    /// Why its vaults are held back from this device; empty when they aren't.
+    public var withheld: [String] { isActive ? remote.withheld ?? [] : [] }
+    /// Owners and admins make shared work vaults, and everyone if its policies say so.
+    public var canCreateVaults: Bool {
+        isActive && !remote.frozen && problem == nil && withheld.isEmpty
+            && (["owner", "admin"].contains(remote.role) || remote.policies?.create_vaults == "everyone")
+    }
     /// Said wherever its vaults are listed.
     public var access: String { "\(name)'s owners can open these vaults" }
 
     public static func == (a: OrgInfo, b: OrgInfo) -> Bool {
         a.id == b.id && a.name == b.name && a.remote.status == b.remote.status && a.remote.role == b.remote.role
             && a.remote.frozen == b.remote.frozen && a.remote.domains == b.remote.domains && a.problem == b.problem
+            && a.remote.policies == b.remote.policies && a.remote.withheld == b.remote.withheld
     }
     public func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
@@ -173,6 +179,18 @@ extension PassStore {
            let data = try? JSONEncoder().encode(sealed) {
             Shared.defaults.set(data, forKey: orgsDefaultsKey(userID))
         }
+    }
+
+    /// What they ask this app to do.
+    public var rules: OrgRules { OrgRules(orgs.map(\.remote)) }
+
+    /// An organisation holds its vaults back because this device signed in before two-step sign-in was on. Asks once per
+    /// unlock whether it is now; true means sync again, to get the vaults.
+    func twoStepIsOn() async -> Bool {
+        guard !askedTwoStep, orgs.contains(where: { $0.withheld.contains("two_step") }) else { return false }
+        askedTwoStep = true
+        guard let access = try? await freshCloudAccess() else { return false }
+        return (try? await api.checkTwoStep(cloudToken: access)) ?? false
     }
 
     /// Checks each organisation's record up to where the server says it ends. Never throws: problems are shown.
