@@ -12,12 +12,12 @@ and may show `message`.
 | HTTP | `error` codes |
 |---|---|
 | 400 | `invalid_signature`; on the payment page `missing_fields`, `bad_signature` |
-| 401 | `unauthorized` (sign in again; on `/auth/cloud`, the Cloud token was refused), `invalid_credentials`, `invalid_code`, `code_expired` |
+| 401 | `unauthorized` (sign in again; on `/auth/cloud`, the Cloud token was refused), `invalid_credentials`, `invalid_code`, `code_required`, `code_expired` |
 | 402 | `no_seats` (the organisation's plan has no free seat) |
 | 403 | `email_not_verified`, `forbidden`, `invalid_signature`; for organisations also `not_available`, `not_in_org`, `last_owner`, `log_forbidden` |
 | 502 | `payments_failed` (Razorpay refused the request) |
 | 503 | `cloud_unavailable` (couldn't reach VaultSpec Cloud; try again), `attachments_unavailable`, `payments_unavailable` (couldn't reach Razorpay) |
-| 404 | `not_found` (also for vaults you can't access) |
+| 404 | `not_found` (also for vaults you can't access), `link_ended` |
 | 409 | `version_conflict` (header `X-Current-Version`), `key_changed` (header `X-Key-Epoch`), `exists`, `vault_keys_mismatch`, `too_many`, `upload_missing`; for organisations also `last_owner` (deleting your account), `last_admin`, `log_chain`, `log_rollback`, `keys_changed`, `recovery_changed`, `org_log_mismatch`, `not_confirmed`, `invalid_state`; for billing `details_needed`, `too_few_seats`, `no_plan` |
 | 413 | `too_large` (file over 25 MB), `quota_exceeded` (the vault owner's 1 GB of files is used up) |
 | 422 | `invalid_request`, `size_mismatch`; for organisations also `log_invalid`, `log_signature`, `log_unsupported`, `recovery_required` |
@@ -202,6 +202,26 @@ the target vault's key and `aad_item(to_vault_id, to_item_id)`. The old item bec
 the old vault drop it; the new item appears in the target vault at version 1. Its files move with it unchanged:
 each has its own key, kept in the item. If the vaults have different owners, the files count against the new
 owner's quota.
+
+## Links to one item
+
+The sharer's calls need a session. The last three don't: whoever has the link makes them, from `/s/<id>` in the web app.
+
+| Call | Does |
+|---|---|
+| `GET /shared` | `{links, vaults}`: your links, with those that ended in the last 30 days, and the vaults you can open that others can too (`people`, `invites`) |
+| `POST /item-links {id, vault_id, item_id, access_hash, data, owner, once, expires_at, emails}` | Makes a link. Needs editor access to the item, and in a work vault the right to move items out (403 `policy`). At most 200 active (409 `too_many`). |
+| `PATCH /item-links/{id} {expires_at, once}` | A new end, at most 90 days away. 409 `link_ended` once it has ended, `already_viewed` for view once after it was opened. |
+| `DELETE /item-links/{id}` | Revokes it, or clears an ended one from the list |
+| `POST /item-links/{id}/look {access}` | `{sharer, needs_email, once, expires_at}`. Doesn't count as opening. |
+| `POST /item-links/{id}/code {access, email}` | Emails a code if the link names that address. Always 204, so the list can't be guessed. |
+| `POST /item-links/{id}/open {access, email?, code?}` | `{data, once, expires_at}`, and counts it. 401 `code_required` or `invalid_code` for links with named people. |
+
+- The last three answer 404 `link_ended` for a wrong id, a wrong `access` and an ended link alike.
+- The page asks before it calls `open`, so link previews can't use up a link that opens once.
+- A link stops opening when its sharer can no longer edit the vault, leaves the organisation, or its policy starts keeping
+  items in. In work vaults, making, opening and revoking a link are in the activity log (`item.link_created`,
+  `item.link_opened`, `item.link_revoked`).
 
 ## Changing a vault's key
 

@@ -47,10 +47,30 @@ public nonisolated enum Strength: Int, Comparable, Sendable {
         var pool = 0
         if password.contains(where: \.isLowercase) { pool += 26 }
         if password.contains(where: \.isUppercase) { pool += 26 }
-        if password.contains(where: \.isNumber) { pool += 10 }
+        if password.contains(where: \.isWholeNumber) { pool += 10 }
         if password.contains(where: { !$0.isLetter && !$0.isNumber }) { pool += 32 }
-        let bits = Double(password.count) * log2(Double(max(pool, 1)))
+        let bits = Double(Self.guessLength(password)) * log2(Double(max(pool, 1)))
         self = bits < 45 ? .weak : bits < 60 ? .fair : bits < 80 ? .good : .strong
+    }
+
+    private static let common = ["password", "passw0rd", "p@ssword", "p@ssw0rd", "iloveyou", "football", "sunshine", "princess", "letmein", "welcome",
+                                 "qwerty", "asdfgh", "zxcvbn", "monkey", "dragon", "master", "secret", "admin", "login"]
+
+    /// Length for guessing: a common word, or a run like "aaa", "abc" or "321", counts as one character (protocol §10).
+    static func guessLength(_ password: String) -> Int {
+        let text = common.reduce(password.lowercased()) { $0.replacingOccurrences(of: $1, with: "\0") }
+        let c = text.unicodeScalars.map { Int($0.value) }
+        var i = 0, length = 0
+        while i < c.count {
+            var j = i + 1
+            if j < c.count, abs(c[j] - c[i]) <= 1 {
+                let step = c[j] - c[i]
+                while j < c.count, c[j] - c[j - 1] == step { j += 1 }
+            }
+            i = j - i >= 3 ? j : i + 1
+            length += 1
+        }
+        return length
     }
 
     public var label: String { ["Weak", "Fair", "Good", "Strong"][rawValue] }

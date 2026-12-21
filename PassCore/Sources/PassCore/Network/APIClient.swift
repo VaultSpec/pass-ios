@@ -251,6 +251,35 @@ public actor APIClient {
         public var auto_lock: Int? = nil
         public var clear_clipboard: Int? = nil
         public var export: Bool? = nil
+        /// Who may take items out of work vaults: "everyone" or "admins".
+        public var move_out: String? = nil
+    }
+
+    /// A link to one item, as its sharer sees it (api.md "Links to one item").
+    nonisolated struct RemoteLink: Decodable, Sendable {
+        let id, item_id: String
+        let owner: VSP.Envelope
+        let emails: [String]
+        let once: Bool
+        let views: Int
+        let expires_at, status: String
+    }
+
+    /// A vault you can open that other people can too, or are invited to.
+    public nonisolated struct SharedVault: Decodable, Identifiable, Equatable, Sendable {
+        public let id: String
+        public let people: Int
+        public let invites: Int
+    }
+
+    nonisolated struct SharedList: Decodable, Sendable { let links: [RemoteLink]; let vaults: [SharedVault] }
+
+    nonisolated struct NewLink: Encodable, Sendable {
+        let id, vault_id, item_id, access_hash: String
+        let data, owner: VSP.Envelope
+        let once: Bool
+        let expires_at: String
+        let emails: [String]
     }
 
     /// An invitation to you.
@@ -665,6 +694,19 @@ public actor APIClient {
     public func cancelInvite(vault: String, id: String) async throws {
         let _: Empty = try await authorized("DELETE", "/vaults/\(vault)/invites/\(id)")
     }
+
+    // MARK: Links to one item
+
+    func shared() async throws -> SharedList { try await authorized("GET", "/shared") }
+
+    func createLink(_ link: NewLink) async throws -> RemoteLink { try await authorized("POST", "/item-links", body: link) }
+
+    func updateLink(_ id: String, once: Bool, expiresAt: String) async throws -> RemoteLink {
+        struct Body: Encodable { let once: Bool; let expires_at: String }
+        return try await authorized("PATCH", "/item-links/\(id)", body: Body(once: once, expires_at: expiresAt))
+    }
+
+    func revokeLink(_ id: String) async throws { let _: Empty = try await authorized("DELETE", "/item-links/\(id)") }
 
     // MARK: Organisations (api.md "Organisations")
 

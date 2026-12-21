@@ -176,7 +176,7 @@ private struct SecurityPane: View {
                 }))
                 if let error = reminder.error { Text(error).foregroundStyle(.red).font(.callout) }
                 LabeledContent("Weak, reused and breached passwords") {
-                    Button("Security Check…") { AppServices.shared.showSecurityCheck() }.disabled(store.phase != .unlocked)
+                    Button("Password Health…") { AppServices.shared.showPasswordHealth() }.disabled(store.phase != .unlocked)
                 }
             } footer: {
                 Text("Reminders come once a day while Pass is unlocked, and say how many, never which.")

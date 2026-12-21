@@ -11,6 +11,7 @@ before launch.
 | Which vaults exist, who can open them, how many items they have | Vault, team, recovery or item keys |
 | When things change, and from which session | Passwords, and the printed recovery kit |
 | That a work item was opened, copied, used or exported, by whom and on which device: ids only, as reported by the apps | Anything about personal vaults' use |
+| That a link to one item exists, who made it, when it ends, how often it was opened, and any addresses it's limited to | The link's secret, or the item's title or contents |
 
 ## Threats
 
@@ -27,6 +28,7 @@ before launch.
 | **A stolen admin session** | Change people or teams | Changes need the admin's private keys, which a session token doesn't give | An *unlocked* device can. The server asks for the password again before roles, policies, recovery and offboarding. |
 | **Someone who finds the printed kit** | Open the company's vaults | The kit only opens an envelope that the server gives to signed-in owners | An owner's account and the kit together open everything |
 
+| **Someone who gets hold of an item link** | Open what was shared | The link ends when its time is up, after one opening, or when it's stopped. It can also be limited to named people, who confirm a code sent to their email. | Without named people, whoever has the link can open it. A copy that was opened can't be taken back, so the password must be changed. |
 | **Someone with a member's email and VaultSpec account** | Start the account again with their own keys and be given the work vaults | An admin must confirm the new keys, and the panel asks them to compare fingerprints first. The member is emailed. | An admin who confirms without comparing |
 
 ## Policies: how firmly each holds
@@ -34,8 +36,8 @@ before launch.
 - **The server withholds the vaults:** two-step sign-in, second password, app version. Two-step comes from VaultSpec
   Cloud when a device signs in, so turning it off later is noticed at the next sign-in. The other two are reported by the
   app, and a modified app could lie.
-- **The server refuses the request:** who makes vaults, who moves items out, a second owner's approval. Moving is not
-  copying: whoever can read an item can copy it.
+- **The server refuses the request:** who makes vaults, who moves items out or shares them with a link, a second owner's
+  approval. Moving is not copying: whoever can read an item can copy it.
 - **Our apps follow them:** auto-lock, clipboard, export, second password length. They prevent accidents, not intent.
 - **The activity log** has the same two kinds of entry: what the server did itself, and what apps report. A modified or
   offline app can leave reports out, so a missing entry proves nothing. The log says so where it's shown.

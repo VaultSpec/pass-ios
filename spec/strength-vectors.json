@@ -1,0 +1,87 @@
+[
+  {
+    "password": "a",
+    "length": 1,
+    "strength": "weak"
+  },
+  {
+    "password": "hunter2",
+    "length": 7,
+    "strength": "weak"
+  },
+  {
+    "password": "password",
+    "length": 1,
+    "strength": "weak"
+  },
+  {
+    "password": "Password123!",
+    "length": 3,
+    "strength": "weak"
+  },
+  {
+    "password": "P@ssw0rd2024",
+    "length": 5,
+    "strength": "weak"
+  },
+  {
+    "password": "qwertyuiop",
+    "length": 5,
+    "strength": "weak"
+  },
+  {
+    "password": "aaaaaaaaaaaaaaaaaaaa",
+    "length": 1,
+    "strength": "weak"
+  },
+  {
+    "password": "abcdefghijklmnop",
+    "length": 1,
+    "strength": "weak"
+  },
+  {
+    "password": "9876543210",
+    "length": 1,
+    "strength": "weak"
+  },
+  {
+    "password": "Tr0ub4dor&3",
+    "length": 11,
+    "strength": "good"
+  },
+  {
+    "password": "correct horse battery staple",
+    "length": 28,
+    "strength": "strong"
+  },
+  {
+    "password": "kX9$mQ2vLp",
+    "length": 10,
+    "strength": "good"
+  },
+  {
+    "password": "g7Rw2NpQ4sZt",
+    "length": 12,
+    "strength": "good"
+  },
+  {
+    "password": "vN8!rQe4#Lw2Yp6T",
+    "length": 16,
+    "strength": "strong"
+  },
+  {
+    "password": "admin-admin-admin",
+    "length": 5,
+    "strength": "weak"
+  },
+  {
+    "password": "Summer2024!",
+    "length": 11,
+    "strength": "good"
+  },
+  {
+    "password": "zq7mfwk2xj",
+    "length": 10,
+    "strength": "fair"
+  }
+]

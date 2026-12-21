@@ -23,6 +23,7 @@ struct ItemWindow: View {
                 MacItemDetail(item: item, browser: browser)
                     .navigationTitle(item.payload.displayTitle)
                     .sheet(item: $browser.editing) { MacItemEditor(request: $0) { _ in } }
+                    .sheet(item: $browser.sharingItem) { ShareItemView(item: $0) }
                     .overlay(alignment: .bottom) {
                         if let toast = browser.toast {
                             Label(toast, systemImage: "checkmark.circle.fill")

@@ -4861,6 +4861,332 @@
           }
         }
       }
+    },
+    "/shared": {
+      "get": {
+        "tags": [
+          "item-links"
+        ],
+        "summary": "Shared",
+        "description": "What the Shared tab shows: the caller's own links, newest first, with those that ended in the last 30 days, and the\nvaults they can open that others can open or are invited to. Who those people are comes from the vault's members.",
+        "operationId": "shared_shared_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedOut"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/item-links": {
+      "post": {
+        "tags": [
+          "item-links"
+        ],
+        "summary": "Create Link",
+        "operationId": "create_link_item_links_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateItemLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemLinkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/item-links/{link_id}": {
+      "patch": {
+        "tags": [
+          "item-links"
+        ],
+        "summary": "Update Link",
+        "description": "A new end for a link that is still active. One that ended has nothing left to open.",
+        "operationId": "update_link_item_links__link_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateItemLinkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemLinkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "item-links"
+        ],
+        "summary": "Revoke Link",
+        "operationId": "revoke_link_item_links__link_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/item-links/{link_id}/look": {
+      "post": {
+        "tags": [
+          "item-links"
+        ],
+        "summary": "Look",
+        "description": "What the page needs before anyone presses Open. It doesn't count as opening.",
+        "operationId": "look_item_links__link_id__look_post",
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemLinkAccess"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemLinkLook"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/item-links/{link_id}/code": {
+      "post": {
+        "tags": [
+          "item-links"
+        ],
+        "summary": "Send Link Code",
+        "description": "The same answer whether or not the address is on the list, so the list can't be guessed.",
+        "operationId": "send_link_code_item_links__link_id__code_post",
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemLinkCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/item-links/{link_id}/open": {
+      "post": {
+        "tags": [
+          "item-links"
+        ],
+        "summary": "Open Link",
+        "description": "Hands over the ciphertext. The row is locked, so a link that opens once can't be opened by two people at once.",
+        "operationId": "open_link_item_links__link_id__open_post",
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenItemLinkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenedItemLink"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5477,6 +5803,69 @@
         ],
         "title": "ConfirmPasswordRequest"
       },
+      "CreateItemLinkRequest": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "vault_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Vault Id"
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Item Id"
+          },
+          "access_hash": {
+            "type": "string",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Access Hash"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Envelope"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/Envelope"
+          },
+          "once": {
+            "type": "boolean",
+            "title": "Once",
+            "default": false
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "emails": {
+            "items": {
+              "type": "string",
+              "format": "email"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Emails"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "vault_id",
+          "item_id",
+          "access_hash",
+          "data",
+          "owner",
+          "expires_at"
+        ],
+        "title": "CreateItemLinkRequest",
+        "description": "`access` is the proof's hash; `owner` is sealed for the sharer's own devices (protocol \u00a79)."
+      },
       "CreateOrgRequest": {
         "properties": {
           "id": {
@@ -6025,6 +6414,153 @@
           "c"
         ],
         "title": "ItemKeyEnvelope"
+      },
+      "ItemLinkAccess": {
+        "properties": {
+          "access": {
+            "type": "string",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Access"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "access"
+        ],
+        "title": "ItemLinkAccess"
+      },
+      "ItemLinkCodeRequest": {
+        "properties": {
+          "access": {
+            "type": "string",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Access"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "title": "Email"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "access",
+          "email"
+        ],
+        "title": "ItemLinkCodeRequest"
+      },
+      "ItemLinkLook": {
+        "properties": {
+          "sharer": {
+            "type": "string",
+            "title": "Sharer"
+          },
+          "needs_email": {
+            "type": "boolean",
+            "title": "Needs Email"
+          },
+          "once": {
+            "type": "boolean",
+            "title": "Once"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sharer",
+          "needs_email",
+          "once",
+          "expires_at"
+        ],
+        "title": "ItemLinkLook",
+        "description": "What the page shows before anything is opened."
+      },
+      "ItemLinkOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "vault_id": {
+            "type": "string",
+            "title": "Vault Id"
+          },
+          "item_id": {
+            "type": "string",
+            "title": "Item Id"
+          },
+          "owner": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Owner"
+          },
+          "emails": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Emails"
+          },
+          "once": {
+            "type": "boolean",
+            "title": "Once"
+          },
+          "views": {
+            "type": "integer",
+            "title": "Views"
+          },
+          "viewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewed At"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "opened",
+              "expired"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "vault_id",
+          "item_id",
+          "owner",
+          "emails",
+          "once",
+          "views",
+          "viewed_at",
+          "created_at",
+          "expires_at",
+          "status"
+        ],
+        "title": "ItemLinkOut",
+        "description": "`status`: \"active\", \"opened\" (opened once, as asked) or \"expired\"."
       },
       "ItemOut": {
         "properties": {
@@ -6660,6 +7196,70 @@
           "grant_signature"
         ],
         "title": "NewRecoveryVault"
+      },
+      "OpenItemLinkRequest": {
+        "properties": {
+          "access": {
+            "type": "string",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Access"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "email"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "access"
+        ],
+        "title": "OpenItemLinkRequest"
+      },
+      "OpenedItemLink": {
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          },
+          "once": {
+            "type": "boolean",
+            "title": "Once"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "once",
+          "expires_at"
+        ],
+        "title": "OpenedItemLink"
       },
       "OrgDashboardOut": {
         "properties": {
@@ -8382,6 +8982,54 @@
         "title": "ShareWithTeamRequest",
         "description": "Shares an organisation vault with a team, or changes the team's role."
       },
+      "SharedOut": {
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/ItemLinkOut"
+            },
+            "type": "array",
+            "title": "Links"
+          },
+          "vaults": {
+            "items": {
+              "$ref": "#/components/schemas/SharedVaultOut"
+            },
+            "type": "array",
+            "title": "Vaults"
+          }
+        },
+        "type": "object",
+        "required": [
+          "links",
+          "vaults"
+        ],
+        "title": "SharedOut"
+      },
+      "SharedVaultOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "people": {
+            "type": "integer",
+            "title": "People"
+          },
+          "invites": {
+            "type": "integer",
+            "title": "Invites"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "people",
+          "invites"
+        ],
+        "title": "SharedVaultOut",
+        "description": "A vault the caller can open and others can too: how many other people, and invitations nobody has used yet."
+      },
       "Signature": {
         "properties": {
           "v": {
@@ -8841,6 +9489,26 @@
           "two_step"
         ],
         "title": "TwoStepOut"
+      },
+      "UpdateItemLinkRequest": {
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "once": {
+            "type": "boolean",
+            "title": "Once",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expires_at"
+        ],
+        "title": "UpdateItemLinkRequest"
       },
       "UpdateMemberRequest": {
         "properties": {

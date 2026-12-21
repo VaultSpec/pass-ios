@@ -25,7 +25,7 @@ Chrome-family browsers and Firefox, pointing at the bundled `vsp`, which then ru
 it off removes them. Safari's extension handler talks to a socket in the App Group container instead. Each browser is
 paired once (the app and the extension show the same code), and each unlock asks for Touch ID or the Mac password.
 
-## Security Check
+## Password Health
 Weak and reused passwords and expiring credentials are found on the Mac. The breach check runs only when you ask, and
 sends the first 5 characters of each password's SHA-1 hash to Have I Been Pwned.
 
