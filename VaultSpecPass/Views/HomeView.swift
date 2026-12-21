@@ -218,6 +218,7 @@ private struct ItemListPane: View {
     @Binding var showingFilter: Bool
     var onSelect: (Item) -> Void
     var onPickVault: () -> Void
+    @State private var joining: APIClient.OrgInvite?
     @State private var toast: String?
 
     private var visible: [Item] {
@@ -271,6 +272,14 @@ private struct ItemListPane: View {
                             .buttonStyle(.plain)
                             Spacer()
                         }
+                    }
+
+                    if !OrgNotices.isEmpty(store) {
+                        VStack(alignment: .leading, spacing: Space.md) { OrgNotices { joining = $0 } }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, Space.lg)
+                            .padding(.vertical, Space.md)
+                            .passCard(radius: Radius.medium)
                     }
 
                     if let error = store.lastSyncError {
@@ -330,6 +339,8 @@ private struct ItemListPane: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        // Not on the notice: that goes away once the invitation is answered, and would take the sheet with it
+        .sheet(item: $joining) { JoinOrgView(invite: $0) }
     }
 
     private func copy(_ label: String, _ value: String) {

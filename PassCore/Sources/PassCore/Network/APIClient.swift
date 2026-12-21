@@ -74,6 +74,9 @@ public actor APIClient {
         public var grant_signature: VSP.Signature? = nil
         /// Admins only: invited people who now have Pass and are waiting for the vault key.
         public var invites_ready: Int? = nil
+        /// Set for an organisation's vault; `kind` is then "shared" or "private".
+        public var org_id: String? = nil
+        public var kind: String? = nil
     }
 
     public nonisolated struct RemoteMember: Decodable, Sendable {
@@ -134,6 +137,61 @@ public actor APIClient {
         public let full: Bool
         public let vaults: [RemoteVault]
         public let items: [RemoteItem]
+        /// Every organisation you're in, each time (api.md "Organisations"); missing from older servers.
+        public var orgs: [RemoteOrg]? = nil
+    }
+
+    // MARK: Organisation types
+
+    public nonisolated struct RemoteOrg: Codable, Sendable {
+        public let id: String
+        public let name: String
+        public let logo: String?
+        public let domains: [String]
+        /// owner, admin, billing, auditor or member.
+        public let role: String
+        /// waiting, active, suspended or removed.
+        public let status: String
+        public let log_seq: Int
+        public let log_head: String
+        public let recovery_epoch: Int
+        public let recovery_public: String?
+        public let frozen: Bool
+    }
+
+    /// An invitation to you.
+    public nonisolated struct OrgInvite: Decodable, Identifiable, Hashable, Sendable {
+        public let id: String
+        public let org_id: String
+        public let org_name: String
+        public let logo: String?
+        public let role: String
+        public let invited_by: String
+        public let expires_at: String
+        /// The hash of the organisation's first log entry.
+        public let log_hash: String
+    }
+
+    public nonisolated struct OrgPerson: Decodable, Identifiable, Hashable, Sendable {
+        public var id: String { user_id }
+        public let user_id: String
+        public let email: String
+        public let role: String
+        public let status: String
+    }
+
+    public nonisolated struct OrgLog: Decodable, Sendable {
+        public let entries: [VSPOrg.Entry]
+        public let keys: [String: VSP.PublicKeys]
+    }
+
+    /// What an organisation's vault needs besides a personal one's fields.
+    public nonisolated struct OrgVaultFields: Encodable, Sendable {
+        struct Recovery: Encodable, Sendable { let wrapped: VSP.WrappedKey; let epoch: Int; let grant_signature: VSP.Signature }
+        let org_id: String
+        let kind: String
+        let grant_signature: VSP.Signature
+        let recovery_key: Recovery
     }
 
     // MARK: State
@@ -408,9 +466,14 @@ public actor APIClient {
         try await authorized("GET", "/sync?since=\(since)")
     }
 
-    public func createVault(id: String, metadata: VSP.Envelope, wrappedKey: VSP.WrappedKey) async throws {
-        struct Body: Encodable { let id: String; let metadata: VSP.Envelope; let wrapped_key: VSP.WrappedKey }
-        let _: Empty = try await authorized("POST", "/vaults", body: Body(id: id, metadata: metadata, wrapped_key: wrappedKey))
+    public func createVault(id: String, metadata: VSP.Envelope, wrappedKey: VSP.WrappedKey, org: OrgVaultFields? = nil) async throws {
+        struct Body: Encodable {
+            let id: String; let metadata: VSP.Envelope; let wrapped_key: VSP.WrappedKey
+            let org_id: String?; let kind: String?; let grant_signature: VSP.Signature?; let recovery_key: OrgVaultFields.Recovery?
+        }
+        let _: Empty = try await authorized("POST", "/vaults", body: Body(
+            id: id, metadata: metadata, wrapped_key: wrappedKey,
+            org_id: org?.org_id, kind: org?.kind, grant_signature: org?.grant_signature, recovery_key: org?.recovery_key))
     }
 
     public func putItem(vault: String, item: String, data: VSP.Envelope, expectedVersion: Int, keyEpoch: Int = 1) async throws -> RemoteItem {
@@ -479,6 +542,18 @@ public actor APIClient {
     public func cancelInvite(vault: String, id: String) async throws {
         let _: Empty = try await authorized("DELETE", "/vaults/\(vault)/invites/\(id)")
     }
+
+    // MARK: Organisations (api.md "Organisations")
+
+    public func orgInvites() async throws -> [OrgInvite] { try await authorized("GET", "/org-invites") }
+
+    public func answerOrgInvite(_ id: String, accept: Bool) async throws {
+        let _: Empty = try await authorized("POST", "/org-invites/\(id)/\(accept ? "accept" : "decline")")
+    }
+
+    public func orgLog(_ org: String, after seq: Int) async throws -> OrgLog { try await authorized("GET", "/orgs/\(org)/log?after=\(seq)") }
+
+    public func orgPeople(_ org: String) async throws -> [OrgPerson] { try await authorized("GET", "/orgs/\(org)/people") }
 
     // MARK: Attachments
 

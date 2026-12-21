@@ -294,11 +294,13 @@ struct ItemEditView: View {
 
                     if item == nil, editableVaults.count > 1 {
                         formSection("Vault") {
-                            Picker("Save in", selection: $vaultID) {
-                                ForEach(editableVaults) { Text($0.name).tag($0.id) }
+                            VStack(alignment: .leading, spacing: Space.sm) {
+                                Picker("Save in", selection: $vaultID) { VaultOptions() }
+                                    .pickerStyle(.menu)
+                                    .tint(p.accentText)
+                                WorkVaultHint(vaultID: $vaultID, isNewLogin: editType == .login, urls: urls, username: values["username"] ?? "")
                             }
-                            .pickerStyle(.menu)
-                            .tint(p.accentText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(Space.lg)
                         }
                     }

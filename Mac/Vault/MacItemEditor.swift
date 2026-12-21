@@ -99,11 +99,8 @@ struct MacItemEditor: View {
                             .foregroundStyle(.secondary)
                     }
                     if isNew && editableVaults.count > 1 {
-                        Picker("Vault", selection: $vaultID) {
-                            ForEach(editableVaults) { vault in
-                                Label(vault.name, glyph: VaultIcon.glyph(vault.icon)).tag(vault.id)
-                            }
-                        }
+                        Picker("Vault", selection: $vaultID) { VaultOptions() }
+                        WorkVaultHint(vaultID: $vaultID, isNewLogin: editType == .login, urls: urls, username: values["username"] ?? "")
                     }
                 }
 
