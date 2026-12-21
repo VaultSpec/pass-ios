@@ -77,6 +77,70 @@ public actor APIClient {
         /// Set for an organisation's vault; `kind` is then "shared" or "private".
         public var org_id: String? = nil
         public var kind: String? = nil
+        /// Someone lost access and you can change its key (api.md "Changing a vault's key").
+        public var needs_new_key: Bool? = nil
+        /// Your teams that can open it. With no `wrapped_key` of your own, that's the only way in.
+        public var teams: [TeamRoute]? = nil
+    }
+
+    public nonisolated struct TeamRoute: Codable, Sendable {
+        public let team_id: String
+        public let team_epoch: Int
+        public let role: String
+        public let wrapped_key: VSP.WrappedKey
+        public let added_by: String
+        public let grant_signature: VSP.Signature?
+    }
+
+    /// A team you're in. `keys`: each version of its key still in use, wrapped for you.
+    public nonisolated struct MyTeam: Codable, Sendable {
+        public let id: String
+        public let name: String
+        public let role: String
+        public let epoch: Int
+        public let keys: [String: VSP.WrappedKey]
+    }
+
+    public nonisolated struct RemoteTeam: Decodable, Identifiable, Sendable {
+        public nonisolated struct Member: Decodable, Sendable { public let user_id: String; public let email: String; public let role: String }
+        public let id: String
+        public let name: String
+        public let epoch: Int
+        public let `public`: [String: String]
+        public let members: [Member]
+    }
+
+    /// A team a vault is shared with.
+    public nonisolated struct RemoteVaultTeam: Decodable, Sendable {
+        public let team_id: String
+        public let name: String
+        public let role: String
+        public let team_epoch: Int
+        public let added_by: String
+        public let grant_signature: VSP.Signature?
+    }
+
+    nonisolated struct TeamVaultKey: Encodable, Sendable { let wrapped_key: VSP.WrappedKey; let team_epoch: Int; let grant_signature: VSP.Signature }
+
+    /// Everything that used a vault's key, under a new one.
+    nonisolated struct VaultKeyChange: Encodable, Sendable {
+        struct Member: Encodable, Sendable { let wrapped_key: VSP.WrappedKey; let key_version: Int; let grant_signature: VSP.Signature }
+        struct Item: Encodable, Sendable { let version: Int; let k: VSPOrg.SealedItem.Key?; let data: VSPOrg.SealedItem? }
+        let from_epoch: Int
+        let metadata: VSP.Envelope
+        var members: [String: Member] = [:]
+        var teams: [String: TeamVaultKey] = [:]
+        var recovery_key: OrgVaultFields.Recovery?
+        var items: [String: Item] = [:]
+    }
+
+    nonisolated struct TeamKeyChange: Encodable, Sendable {
+        struct Member: Encodable, Sendable { let wrapped: VSP.WrappedKey; let key_version: Int }
+        struct Recovery: Encodable, Sendable { let wrapped: VSP.WrappedKey; let epoch: Int }
+        let entry: VSPOrg.Entry
+        let `public`: String
+        let recovery: Recovery
+        let members: [String: Member]
     }
 
     public nonisolated struct RemoteMember: Decodable, Sendable {
@@ -100,6 +164,7 @@ public actor APIClient {
     public nonisolated struct Members: Decodable, Sendable {
         public let members: [RemoteMember]
         public let invites: [RemoteInvite]
+        public let teams: [RemoteVaultTeam]?
     }
 
     public nonisolated struct RemoteItem: Codable, Sendable {
@@ -136,9 +201,13 @@ public actor APIClient {
         public let revision: Int
         public let full: Bool
         public let vaults: [RemoteVault]
-        public let items: [RemoteItem]
+        public var items: [RemoteItem]
         /// Every organisation you're in, each time (api.md "Organisations"); missing from older servers.
         public var orgs: [RemoteOrg]? = nil
+        /// Everyone's apps can read version 2 items, so personal vaults use them too.
+        public var personal_key_changes: Bool? = nil
+        /// Where the next page of items starts; nil on the last.
+        public var next: String? = nil
     }
 
     // MARK: Organisation types
@@ -157,6 +226,8 @@ public actor APIClient {
         public let recovery_epoch: Int
         public let recovery_public: String?
         public let frozen: Bool
+        /// The teams you're in.
+        public var teams: [MyTeam]? = nil
     }
 
     /// An invitation to you.
@@ -463,7 +534,17 @@ public actor APIClient {
     // MARK: Vaults
 
     public func sync(since: Int) async throws -> SyncResult {
-        try await authorized("GET", "/sync?since=\(since)")
+        // A page at a time, so a large vault never has to fit in one answer. app=3: this app opens team vaults
+        let path = "/sync?since=\(since)&page=1000&app=3"
+        var result: SyncResult = try await authorized("GET", path)
+        var next = result.next
+        while let cursor = next {
+            let more: SyncResult = try await authorized(
+                "GET", path + "&cursor=" + (cursor.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? cursor))
+            result.items += more.items
+            next = more.next
+        }
+        return result
     }
 
     public func createVault(id: String, metadata: VSP.Envelope, wrappedKey: VSP.WrappedKey, org: OrgVaultFields? = nil) async throws {
@@ -476,8 +557,8 @@ public actor APIClient {
             org_id: org?.org_id, kind: org?.kind, grant_signature: org?.grant_signature, recovery_key: org?.recovery_key))
     }
 
-    public func putItem(vault: String, item: String, data: VSP.Envelope, expectedVersion: Int, keyEpoch: Int = 1) async throws -> RemoteItem {
-        struct Body: Encodable { let data: VSP.Envelope; let expected_version: Int; let key_epoch: Int }
+    public func putItem(vault: String, item: String, data: VSPOrg.SealedItem, expectedVersion: Int, keyEpoch: Int = 1) async throws -> RemoteItem {
+        struct Body: Encodable { let data: VSPOrg.SealedItem; let expected_version: Int; let key_epoch: Int }
         return try await authorized("PUT", "/vaults/\(vault)/items/\(item)",
                                     body: Body(data: data, expected_version: expectedVersion, key_epoch: keyEpoch))
     }
@@ -486,9 +567,16 @@ public actor APIClient {
         let _: Empty = try await authorized("DELETE", "/vaults/\(vault)/items/\(item)?expected_version=\(expectedVersion)")
     }
 
-    public func updateVault(id: String, metadata: VSP.Envelope) async throws {
-        struct Body: Encodable { let metadata: VSP.Envelope }
-        let _: Empty = try await authorized("PATCH", "/vaults/\(id)", body: Body(metadata: metadata))
+    /// Servers from before key changes don't know `key_epoch`, so it's sent only once a key has changed.
+    private func sent(_ epoch: Int) -> Int? { epoch > 1 ? epoch : nil }
+
+    public func updateVault(id: String, metadata: VSP.Envelope, keyEpoch: Int = 1) async throws {
+        struct Body: Encodable { let metadata: VSP.Envelope; let key_epoch: Int? }
+        let _: Empty = try await authorized("PATCH", "/vaults/\(id)", body: Body(metadata: metadata, key_epoch: sent(keyEpoch)))
+    }
+
+    func changeVaultKey(_ vault: String, _ body: VaultKeyChange) async throws {
+        let _: Empty = try await authorized("POST", "/vaults/\(vault)/rotate-key", body: body)
     }
 
     public func deleteVault(id: String) async throws {
@@ -497,9 +585,9 @@ public actor APIClient {
 
     /// Moves an item to another vault: deleted here, created there as `toItem` (sealed for that vault).
     public func moveItem(vault: String, item: String, expectedVersion: Int, toVault: String, toItem: String,
-                  data: VSP.Envelope, toKeyEpoch: Int = 1) async throws -> RemoteItem {
+                  data: VSPOrg.SealedItem, toKeyEpoch: Int = 1) async throws -> RemoteItem {
         struct Body: Encodable {
-            let expected_version: Int; let to_vault_id: String; let to_item_id: String; let data: VSP.Envelope; let to_key_epoch: Int
+            let expected_version: Int; let to_vault_id: String; let to_item_id: String; let data: VSPOrg.SealedItem; let to_key_epoch: Int
         }
         return try await authorized("POST", "/vaults/\(vault)/items/\(item)/move",
                                     body: Body(expected_version: expectedVersion, to_vault_id: toVault, to_item_id: toItem, data: data,
@@ -520,15 +608,20 @@ public actor APIClient {
         try await authorized("GET", "/vaults/\(vault)/members")
     }
 
-    public func addMember(vault: String, user: String, role: String, wrappedKey: VSP.WrappedKey, grantSignature: VSP.Signature) async throws {
-        struct Body: Encodable { let user_id: String; let role: String; let wrapped_key: VSP.WrappedKey; let grant_signature: VSP.Signature }
+    public func addMember(vault: String, user: String, role: String, wrappedKey: VSP.WrappedKey, grantSignature: VSP.Signature,
+                          keyEpoch: Int = 1) async throws {
+        struct Body: Encodable {
+            let user_id: String; let role: String; let wrapped_key: VSP.WrappedKey; let grant_signature: VSP.Signature; let key_epoch: Int?
+        }
         let _: Empty = try await authorized("POST", "/vaults/\(vault)/members",
-                                            body: Body(user_id: user, role: role, wrapped_key: wrappedKey, grant_signature: grantSignature))
+                                            body: Body(user_id: user, role: role, wrapped_key: wrappedKey, grant_signature: grantSignature,
+                                                       key_epoch: sent(keyEpoch)))
     }
 
-    public func updateMember(vault: String, user: String, role: String, grantSignature: VSP.Signature) async throws {
-        struct Body: Encodable { let role: String; let grant_signature: VSP.Signature }
-        let _: Empty = try await authorized("PATCH", "/vaults/\(vault)/members/\(user)", body: Body(role: role, grant_signature: grantSignature))
+    public func updateMember(vault: String, user: String, role: String, grantSignature: VSP.Signature, keyEpoch: Int = 1) async throws {
+        struct Body: Encodable { let role: String; let grant_signature: VSP.Signature; let key_epoch: Int? }
+        let _: Empty = try await authorized("PATCH", "/vaults/\(vault)/members/\(user)",
+                                            body: Body(role: role, grant_signature: grantSignature, key_epoch: sent(keyEpoch)))
     }
 
     public func removeMember(vault: String, user: String) async throws {
@@ -554,6 +647,26 @@ public actor APIClient {
     public func orgLog(_ org: String, after seq: Int) async throws -> OrgLog { try await authorized("GET", "/orgs/\(org)/log?after=\(seq)") }
 
     public func orgPeople(_ org: String) async throws -> [OrgPerson] { try await authorized("GET", "/orgs/\(org)/people") }
+
+    // MARK: Teams (api.md "Teams")
+
+    public func orgTeams(_ org: String) async throws -> [RemoteTeam] { try await authorized("GET", "/orgs/\(org)/teams") }
+
+    func changeTeamKey(_ org: String, team: String, _ body: TeamKeyChange) async throws {
+        let _: Empty = try await authorized("POST", "/orgs/\(org)/teams/\(team)/rotate-key", body: body)
+    }
+
+    func shareWithTeam(vault: String, team: String, role: String, key: TeamVaultKey, keyEpoch: Int) async throws {
+        struct Body: Encodable {
+            let role: String; let wrapped_key: VSP.WrappedKey; let team_epoch: Int; let grant_signature: VSP.Signature; let key_epoch: Int
+        }
+        let _: Empty = try await authorized("PUT", "/vaults/\(vault)/teams/\(team)", body: Body(
+            role: role, wrapped_key: key.wrapped_key, team_epoch: key.team_epoch, grant_signature: key.grant_signature, key_epoch: keyEpoch))
+    }
+
+    func unshareWithTeam(vault: String, team: String) async throws {
+        let _: Empty = try await authorized("DELETE", "/vaults/\(vault)/teams/\(team)")
+    }
 
     // MARK: Attachments
 

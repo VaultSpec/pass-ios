@@ -607,13 +607,20 @@ public nonisolated struct VaultInfo: Identifiable, Hashable, Sendable {
     public var isPrivateWork: Bool = false
     /// Personal vaults: the owner. Work vaults: its admins who are also the organisation's owners or admins.
     public var canDelete: Bool = false
+    /// Names of the teams you can open it through.
+    public var through: [String] = []
+    /// Shared with you yourself, not only through a team.
+    public var isDirect: Bool = true
+    /// Someone lost access, so this app changes its key after the next sync; `keyProblem` says why it couldn't.
+    public var needsNewKey: Bool = false
+    public var keyProblem: String? = nil
 
     public var canEdit: Bool { ["editor", "admin", "owner"].contains(role) }
     public var canRename: Bool { ["admin", "owner"].contains(role) }
     /// Admins and the owner add, change and remove members.
     public var canShare: Bool { canRename && !isPrivateWork }
     public var isOwner: Bool { role == "owner" }
-    public var canLeave: Bool { !isOwner && !isPrivateWork }
+    public var canLeave: Bool { !isOwner && !isPrivateWork && isDirect && through.isEmpty }
     /// Your role, as the vault lists say it.
     public var roleLabel: String {
         if isPrivateWork { return "Private to you at work" }

@@ -100,6 +100,11 @@ public nonisolated enum VSPOrg {
         return key
     }
 
+    /// The public key of a team's or the recovery key's seed.
+    static func xwingPublicKey(_ seed: Data) throws -> Data {
+        try XWingMLKEM768X25519.PrivateKey(seedRepresentation: seed, publicKey: nil).publicKey.rawRepresentation
+    }
+
     private static func kitAAD(org: String, epoch: Int) throws -> String {
         "vsp:v1:org-recovery-kit:\(try uuid(org)):\(try number(epoch))"
     }
