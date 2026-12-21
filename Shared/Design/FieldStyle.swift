@@ -1,7 +1,7 @@
 import SwiftUI
 import PassCore
 
-/// The field's icon on a soft tile of its colour, or the card network's or bank's logo.
+/// Card network or bank logo only — plain fields have no leading icon (matches Android).
 struct FieldGlyph: View {
     let style: FieldStyle
     var size: CGFloat = 26
@@ -13,42 +13,38 @@ struct FieldGlyph: View {
         case .bank(let bank):
             BankLogo(bank: bank, size: size)
         case nil:
-            style.icon.image
-                .resizable()
-                .scaledToFit()
-                .foregroundStyle(style.tint)
-                .frame(width: size * 0.62, height: size * 0.62)
-                .frame(width: size, height: size)
-                .background(style.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
-                .accessibilityHidden(true)
+            EmptyView()
         }
     }
 }
 
-/// A field label: glyph plus the label in the field's colour.
+/// A plain field label (no coloured icon tile). Card/bank logos still show when present.
 struct FieldLabel: View {
     let text: String
     let style: FieldStyle
     var glyph: CGFloat = 22
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let p = PassColors.current(scheme)
         HStack(spacing: 8) {
-            FieldGlyph(style: style, size: glyph)
-            Text(text).foregroundStyle(style.tint)
+            if style.logo != nil { FieldGlyph(style: style, size: glyph) }
+            Text(text).foregroundStyle(p.muted)
         }
     }
 }
 
 extension EnvironmentValues {
-    /// The colour and symbol for the field rows inside (iPhone and iPad editor rows read it).
+    /// Optional field style (card/bank logos on edit rows). Icons are not drawn.
     @Entry var fieldStyle: FieldStyle? = nil
 }
 
-/// A field laid out as a coloured label over its value, both left-aligned, with any buttons on the right.
+/// A field laid out as a muted label over its value, with any buttons on the right.
 struct StackedField<Value: View, Trailing: View>: View {
     let label: String
     let style: FieldStyle
     var glyph: CGFloat = 28
+    @Environment(\.colorScheme) private var scheme
     @ViewBuilder var value: () -> Value
     @ViewBuilder var trailing: () -> Trailing
 
@@ -58,12 +54,13 @@ struct StackedField<Value: View, Trailing: View>: View {
     }
 
     var body: some View {
+        let p = PassColors.current(scheme)
         HStack(spacing: 10) {
-            FieldGlyph(style: style, size: glyph)
+            if style.logo != nil { FieldGlyph(style: style, size: glyph) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(label)
                     .font(.pass(.caption, weight: .semibold))
-                    .foregroundStyle(style.tint)
+                    .foregroundStyle(p.muted)
                 value()
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

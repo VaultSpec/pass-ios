@@ -570,11 +570,11 @@ struct FormRow<Trailing: View>: View {
     var body: some View {
         let p = PassColors.current(scheme)
         HStack(alignment: .center, spacing: Space.sm) {
-            if let style { FieldGlyph(style: style, size: 30) }
+            if let style, style.logo != nil { FieldGlyph(style: style, size: 30) }
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(label)
                     .font(.pass(.caption, weight: .semibold))
-                    .foregroundStyle(style?.tint ?? (focused ? p.text : p.muted))
+                    .foregroundStyle(focused ? p.text : p.muted)
                 Group {
                     if secret && !reveal {
                         SecureField("", text: $text, prompt: Text("").foregroundStyle(p.faint))

@@ -895,9 +895,9 @@ struct ItemDetailView: View {
                        @ViewBuilder accessory: () -> some View = { EmptyView() }) -> some View {
         let colors = PassColors.current(scheme)
         return HStack(spacing: 14) {
-            FieldGlyph(style: style, size: 32)
+            if style.logo != nil { FieldGlyph(style: style, size: 34) }
             VStack(alignment: .leading, spacing: 3) {
-                Text(label).font(.pass(.caption, weight: .semibold)).foregroundStyle(style.tint)
+                Text(label).font(.pass(.caption, weight: .semibold)).foregroundStyle(colors.muted)
                 Text(value)
                     .font(monospaced ? .body.monospaced() : .pass(.body))
                     .foregroundStyle(colors.text)
