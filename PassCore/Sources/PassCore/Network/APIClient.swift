@@ -56,6 +56,8 @@ public actor APIClient {
         public let email: String
         public let public_keys: VSP.PublicKeys
         public let public_keys_signature: VSP.Signature
+        /// Goes up each time they replace their keys. Missing from older servers: 1.
+        public let key_version: Int?
     }
 
     public nonisolated struct RemoteVault: Codable, Sendable {
@@ -65,12 +67,43 @@ public actor APIClient {
         public let wrapped_key: VSP.WrappedKey?
         public let revision: Int
         public let deleted: Bool
+        /// The vault key's version (protocol §8.1); missing (older servers and caches) means 1.
+        public var key_epoch: Int? = nil
+        /// Who gave you access, and their signature over the grant (§8.3).
+        public var added_by: String? = nil
+        public var grant_signature: VSP.Signature? = nil
+        /// Admins only: invited people who now have Pass and are waiting for the vault key.
+        public var invites_ready: Int? = nil
+    }
+
+    public nonisolated struct RemoteMember: Decodable, Sendable {
+        public let user_id: String
+        public let email: String
+        public let role: String
+        public let added_by: String
+        public let grant_signature: VSP.Signature?
+    }
+
+    public nonisolated struct RemoteInvite: Decodable, Sendable, Identifiable, Hashable {
+        public let id: String
+        public let email: String
+        public let role: String
+        public let invited_by: String
+        public let expires_at: String
+        /// Set once they've set up Pass.
+        public let user_id: String?
+    }
+
+    public nonisolated struct Members: Decodable, Sendable {
+        public let members: [RemoteMember]
+        public let invites: [RemoteInvite]
     }
 
     public nonisolated struct RemoteItem: Codable, Sendable {
         public let id: String
         public let vault_id: String
-        public let data: VSP.Envelope?
+        /// Version 1 (sealed with the vault key) or version 2 (its own key; protocol §8.2).
+        public let data: VSPOrg.SealedItem?
         public let version: Int
         public let revision: Int
         public let deleted: Bool
@@ -380,9 +413,10 @@ public actor APIClient {
         let _: Empty = try await authorized("POST", "/vaults", body: Body(id: id, metadata: metadata, wrapped_key: wrappedKey))
     }
 
-    public func putItem(vault: String, item: String, data: VSP.Envelope, expectedVersion: Int) async throws -> RemoteItem {
-        struct Body: Encodable { let data: VSP.Envelope; let expected_version: Int }
-        return try await authorized("PUT", "/vaults/\(vault)/items/\(item)", body: Body(data: data, expected_version: expectedVersion))
+    public func putItem(vault: String, item: String, data: VSP.Envelope, expectedVersion: Int, keyEpoch: Int = 1) async throws -> RemoteItem {
+        struct Body: Encodable { let data: VSP.Envelope; let expected_version: Int; let key_epoch: Int }
+        return try await authorized("PUT", "/vaults/\(vault)/items/\(item)",
+                                    body: Body(data: data, expected_version: expectedVersion, key_epoch: keyEpoch))
     }
 
     public func deleteItem(vault: String, item: String, expectedVersion: Int) async throws {
@@ -400,10 +434,50 @@ public actor APIClient {
 
     /// Moves an item to another vault: deleted here, created there as `toItem` (sealed for that vault).
     public func moveItem(vault: String, item: String, expectedVersion: Int, toVault: String, toItem: String,
-                  data: VSP.Envelope) async throws -> RemoteItem {
-        struct Body: Encodable { let expected_version: Int; let to_vault_id: String; let to_item_id: String; let data: VSP.Envelope }
+                  data: VSP.Envelope, toKeyEpoch: Int = 1) async throws -> RemoteItem {
+        struct Body: Encodable {
+            let expected_version: Int; let to_vault_id: String; let to_item_id: String; let data: VSP.Envelope; let to_key_epoch: Int
+        }
         return try await authorized("POST", "/vaults/\(vault)/items/\(item)/move",
-                                    body: Body(expected_version: expectedVersion, to_vault_id: toVault, to_item_id: toItem, data: data))
+                                    body: Body(expected_version: expectedVersion, to_vault_id: toVault, to_item_id: toItem, data: data,
+                                               to_key_epoch: toKeyEpoch))
+    }
+
+    // MARK: Sharing (api.md "Sharing")
+
+    public func lookup(email: String) async throws -> UserKeys {
+        try await authorized("POST", "/users/lookup", body: ["email": email])
+    }
+
+    public func userKeys(_ userID: String) async throws -> UserKeys {
+        try await authorized("GET", "/auth/keys/\(userID)")
+    }
+
+    public func members(vault: String) async throws -> Members {
+        try await authorized("GET", "/vaults/\(vault)/members")
+    }
+
+    public func addMember(vault: String, user: String, role: String, wrappedKey: VSP.WrappedKey, grantSignature: VSP.Signature) async throws {
+        struct Body: Encodable { let user_id: String; let role: String; let wrapped_key: VSP.WrappedKey; let grant_signature: VSP.Signature }
+        let _: Empty = try await authorized("POST", "/vaults/\(vault)/members",
+                                            body: Body(user_id: user, role: role, wrapped_key: wrappedKey, grant_signature: grantSignature))
+    }
+
+    public func updateMember(vault: String, user: String, role: String, grantSignature: VSP.Signature) async throws {
+        struct Body: Encodable { let role: String; let grant_signature: VSP.Signature }
+        let _: Empty = try await authorized("PATCH", "/vaults/\(vault)/members/\(user)", body: Body(role: role, grant_signature: grantSignature))
+    }
+
+    public func removeMember(vault: String, user: String) async throws {
+        let _: Empty = try await authorized("DELETE", "/vaults/\(vault)/members/\(user)")
+    }
+
+    public func invite(vault: String, email: String, role: String) async throws -> RemoteInvite {
+        try await authorized("POST", "/vaults/\(vault)/invites", body: ["email": email, "role": role])
+    }
+
+    public func cancelInvite(vault: String, id: String) async throws {
+        let _: Empty = try await authorized("DELETE", "/vaults/\(vault)/invites/\(id)")
     }
 
     // MARK: Attachments

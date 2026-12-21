@@ -132,6 +132,7 @@ struct VaultsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @State private var editing: VaultInfo?
+    @State private var sharing: VaultInfo?
     @State private var creating = false
     @State private var usage: APIClient.StorageUsage?
 
@@ -161,11 +162,26 @@ struct VaultsView: View {
                                     Spacer()
                                     if v.canRename { Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(p.faint) }
                                 }
-                                .padding(.horizontal, Space.lg)
+                                .padding(.leading, Space.lg)
                                 .padding(.vertical, 12)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .overlay(alignment: .trailing) {
+                                Button { sharing = v } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "person.2.fill")
+                                        if v.invitesReady > 0 { Text("\(v.invitesReady)").font(.caption.weight(.bold)) }
+                                    }
+                                    .font(.subheadline)
+                                    .foregroundStyle(v.invitesReady > 0 ? p.accent : p.muted)
+                                    .padding(.horizontal, Space.md)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.trailing, v.canRename ? 28 : Space.sm)
+                                .accessibilityLabel(v.canShare ? "Share \(v.name)" : "People in \(v.name)")
+                            }
                         }
                         Divider()
                         FormAddRow(label: "New Vault") { creating = true }
@@ -201,6 +217,7 @@ struct VaultsView: View {
         }
         .sheet(isPresented: $creating) { VaultEditSheet(vault: nil) }
         .sheet(item: $editing) { VaultEditSheet(vault: $0) }
+        .sheet(item: $sharing) { SharingView(vault: $0) }
     }
 }
 

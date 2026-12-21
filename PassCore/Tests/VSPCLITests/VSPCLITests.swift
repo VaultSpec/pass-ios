@@ -370,6 +370,58 @@ struct SocketTests {
             #expect(error.code == ExitCode.denied)
         }
     }
+
+    /// The app can refuse and hang up before vsp has sent anything: the refusal is still what vsp reports.
+    @Test func refusedBeforeSending() throws {
+        let path = FileManager.default.temporaryDirectory.appending(path: "vsp-\(UUID().uuidString.prefix(6)).sock").path
+        let server = ControlServer(path: path, accept: { _ in false }) { request, _ in
+            Control.Response(id: request.id, result: Control.Result())
+        }
+        try server.start()
+        defer { server.stop() }
+        let fd = try #require(SocketBackend.connect(path))
+        defer { close(fd) }
+        // Until the app has hung up; the refusal arrives just before that.
+        var waiting = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        let deadline = ContinuousClock.now + .seconds(30)
+        while Int32(waiting.revents) & POLLHUP == 0, ContinuousClock.now < deadline { poll(&waiting, 1, 1_000) }
+        try #require(Int32(waiting.revents) & POLLHUP != 0)
+        let response = try SocketBackend.exchange(fd, Control.Request(id: 1, method: .status, params: Control.Params()))
+        #expect(response.error?.code == .notAllowed)
+    }
+
+    /// And after vsp has sent its request, which the app then never reads.
+    @Test func refusedAfterSending() throws {
+        let path = FileManager.default.temporaryDirectory.appending(path: "vsp-\(UUID().uuidString.prefix(6)).sock").path
+        let sent = DispatchSemaphore(value: 0)
+        let server = ControlServer(path: path, accept: { _ in sent.wait(); return false }) { request, _ in
+            Control.Response(id: request.id, result: Control.Result())
+        }
+        try server.start()
+        defer { server.stop() }
+        let fd = try #require(SocketBackend.connect(path))
+        defer { close(fd) }
+        let request = try Control.encode(Control.Request(id: 1, method: .status, params: Control.Params()))
+        let wrote = SocketBackend.write(fd, request)
+        sent.signal()
+        #expect(wrote)
+        let line = try #require(SocketBackend.readLine(fd))
+        #expect(try Control.decode(Control.Response.self, from: line).error?.code == .notAllowed)
+    }
+
+    /// Hanging up without an answer is a lost connection, not a refusal.
+    @Test func hangingUpWithoutAnAnswerIsALostConnection() throws {
+        var pair: [Int32] = [-1, -1]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+        defer { close(pair[0]) }
+        var nosigpipe: Int32 = 1
+        setsockopt(pair[0], SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, socklen_t(MemoryLayout<Int32>.size))
+        close(pair[1])
+        let error = #expect(throws: VSPError.self) {
+            try SocketBackend.exchange(pair[0], Control.Request(id: 1, method: .status, params: Control.Params()))
+        }
+        #expect(error?.code == ExitCode.unavailable)
+    }
 }
 
 // MARK: - Items, SSH, git signing, completions

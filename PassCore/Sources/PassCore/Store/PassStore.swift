@@ -28,7 +28,7 @@ public final class PassStore {
     }
 
     public nonisolated enum Failure: LocalizedError {
-        case wrongPassword, passwordTooShort, passwordsDiffer, conflict
+        case wrongPassword, passwordTooShort, passwordsDiffer, conflict, readOnly, keyChanged
         case message(String)
 
         public var errorDescription: String? {
@@ -38,6 +38,8 @@ public final class PassStore {
             case .passwordTooShort: "Use at least \(PassStore.minimumPasswordLength) characters."
             case .passwordsDiffer: "The passwords don't match."
             case .conflict: "This item was changed on another device. Your copy has been updated; make your edit again."
+            case .readOnly: "You can view this vault but not change it."
+            case .keyChanged: "This vault's key changed on another device. Update VaultSpec Pass, then try again."
             }
         }
     }
@@ -64,10 +66,14 @@ public final class PassStore {
     public private(set) var pendingRecoveryKey: String?
 
     public let api = APIClient()
-    private var account: LocalStore.Account?
-    private var cache = LocalStore.Cache.empty
-    private var accountKey: Data?
-    private var privateKeys: VSP.PrivateKeys?
+    // Internal, not private: PassStore+Sharing.swift uses them
+    var account: LocalStore.Account?
+    var cache = LocalStore.Cache.empty
+    var accountKey: Data?
+    var privateKeys: VSP.PrivateKeys?
+    /// Sharing: what this device remembers about people's keys, and keys fetched this session.
+    var keyPins: [String: KeyPin]?
+    var fetchedKeys: [String: Person] = [:]
     private var pendingSignUp: VSP.NewAccount?
     /// Email and account password between the password step and the emailed code.
     private var pendingCredentials: (email: String, password: String)?
@@ -375,6 +381,8 @@ public final class PassStore {
         guard phase == .unlocked, !isDemo else { return }
         accountKey = nil
         privateKeys = nil
+        keyPins = nil
+        fetchedKeys = [:]
         vaults = []
         items = []
         try? FileManager.default.removeItem(at: Self.openedFiles)
@@ -496,20 +504,33 @@ public final class PassStore {
             else { continue }
             struct Metadata: Decodable { let name: String?; let icon: String? }
             let meta = vault.metadata.flatMap { try? VSP.decryptJSON(Metadata.self, key, $0, aad: VSP.AAD.vault(vault.id)) }
-            opened.append(VaultInfo(id: vault.id, name: meta?.name ?? "Vault", role: vault.role, key: key, icon: meta?.icon ?? ""))
+            let manager = vault.role == "owner" || vault.role == "admin"
+            opened.append(VaultInfo(id: vault.id, name: meta?.name ?? "Vault", role: vault.role, key: key, icon: meta?.icon ?? "",
+                                    epoch: vault.key_epoch ?? 1, addedBy: vault.role == "owner" ? nil : vault.added_by,
+                                    invitesReady: manager ? vault.invites_ready ?? 0 : 0))
         }
         vaults = opened.sorted { ($0.role == "owner" ? 0 : 1, $0.name) < ($1.role == "owner" ? 0 : 1, $1.name) }
         if let selectedVaultID, !vaults.contains(where: { $0.id == selectedVaultID }) { selectVault(nil) }
-        let keys = Dictionary(uniqueKeysWithValues: vaults.map { ($0.id, $0.key) })
+        let byID = Dictionary(uniqueKeysWithValues: vaults.map { ($0.id, $0) })
         items = cache.items.values.compactMap { remote in
-            guard let key = keys[remote.vault_id], let data = remote.data,
-                  let payload = try? VSP.decryptJSON(ItemPayload.self, key, data,
-                                                     aad: VSP.AAD.item(vault: remote.vault_id, item: remote.id))
+            // Both item formats (protocol §8.2); version 1 only while the vault is at epoch 1
+            guard let vault = byID[remote.vault_id], let data = remote.data,
+                  let plaintext = try? VSPOrg.openItem(data, vaultKey: vault.key, epoch: vault.epoch, vault: vault.id, item: remote.id),
+                  let payload = try? JSONDecoder().decode(ItemPayload.self, from: plaintext)
             else { return nil }
             return Item(id: remote.id, vaultID: remote.vault_id, version: remote.version, payload: payload)
         }
         .sorted { $0.payload.displayTitle.localizedCaseInsensitiveCompare($1.payload.displayTitle) == .orderedAscending }
         CredentialIdentities.update(items)
+    }
+
+    /// Forgets a vault on this device at once (you left it); the next sync confirms.
+    func dropVault(_ id: String) {
+        cache.vaults[id] = nil
+        cache.items = cache.items.filter { $0.value.vault_id != id }
+        try? LocalStore.save(cache: cache)
+        if selectedVaultID == id { selectVault(nil) }
+        rebuild()
     }
 
     // MARK: Editing
@@ -563,11 +584,12 @@ public final class PassStore {
         guard let target = vaults.first(where: { $0.id == vaultID && $0.canEdit }) else {
             throw Failure.message("Choose a vault you can edit.")
         }
+        guard vaults.first(where: { $0.id == item.vaultID })?.canEdit == true else { throw Failure.readOnly }
         let newID = UUID().uuidString.lowercased()
-        let envelope = try VSP.encryptJSON(target.key, item.payload, aad: VSP.AAD.item(vault: vaultID, item: newID))
+        let envelope = try sealItem(item.payload, vault: target, id: newID)
         do {
             let remote = try await api.moveItem(vault: item.vaultID, item: item.id, expectedVersion: item.version,
-                                                toVault: vaultID, toItem: newID, data: envelope)
+                                                toVault: vaultID, toItem: newID, data: envelope, toKeyEpoch: target.epoch)
             cache.items[item.id] = nil
             cache.items[newID] = remote
             try? LocalStore.save(cache: cache)
@@ -576,7 +598,19 @@ public final class PassStore {
         } catch let failure as APIClient.Failure where failure.code == "version_conflict" {
             await sync()
             throw Failure.conflict
+        } catch let failure as APIClient.Failure where Self.lostAccess.contains(failure.code) {
+            await sync()
+            throw failure.code == "key_changed" ? Failure.keyChanged : Failure.readOnly
         }
+    }
+
+    /// Answers that mean this device's copy of a vault is out of date: its key changed, or you lost access.
+    static let lostAccess: Set<String> = ["key_changed", "forbidden", "not_found"]
+
+    /// Writing version 2 items starts in business plan B3; until then a vault whose key changed is read-only here.
+    private func sealItem(_ payload: ItemPayload, vault: VaultInfo, id: String) throws -> VSP.Envelope {
+        guard vault.epoch == 1 else { throw Failure.keyChanged }
+        return try VSP.encryptJSON(vault.key, payload, aad: VSP.AAD.item(vault: vault.id, item: id))
     }
 
     // MARK: Items
@@ -587,6 +621,8 @@ public final class PassStore {
     public func save(_ payload: ItemPayload, existing: Item?, vaultID: String, newFiles: [NewFile] = [],
               removed: [Attachment] = []) async throws -> Item {
         guard let vault = vaults.first(where: { $0.id == vaultID }) else { throw VSP.Failure.badKey }
+        // Every write comes through here (the app, AutoFill, vsp, MCP): viewers can't change anything
+        guard vault.canEdit else { throw Failure.readOnly }
         let id = existing?.id ?? UUID().uuidString.lowercased()
         #if DEBUG
         // The demo vault stays in memory: it must never reach the server with a real session's token.
@@ -608,8 +644,9 @@ public final class PassStore {
             final.attachments = payload.attachments.filter { kept in !removed.contains { $0.id == kept.id } } + uploaded
         }
         do {
-            let envelope = try VSP.encryptJSON(vault.key, final, aad: VSP.AAD.item(vault: vaultID, item: id))
-            let remote = try await api.putItem(vault: vaultID, item: id, data: envelope, expectedVersion: existing?.version ?? 0)
+            let envelope = try sealItem(final, vault: vault, id: id)
+            let remote = try await api.putItem(vault: vaultID, item: id, data: envelope, expectedVersion: existing?.version ?? 0,
+                                               keyEpoch: vault.epoch)
             cache.items[id] = remote
             try? LocalStore.save(cache: cache)
             rebuild()
@@ -619,6 +656,10 @@ public final class PassStore {
             await discard(uploaded, vault: vaultID)
             await sync()
             throw Failure.conflict
+        } catch let failure as APIClient.Failure where Self.lostAccess.contains(failure.code) {
+            await discard(uploaded, vault: vaultID)
+            await sync()
+            throw failure.code == "key_changed" ? Failure.keyChanged : Failure.readOnly
         } catch {
             await discard(uploaded, vault: vaultID)
             throw error
@@ -638,6 +679,7 @@ public final class PassStore {
             return 0
         }
         #endif
+        guard vault.epoch == 1 else { throw Failure.keyChanged }
         let api = api, key = vault.key
         var failed = 0, done = 0, next = 0
         await withTaskGroup(of: (String, APIClient.RemoteItem?).self) { group in
@@ -648,7 +690,7 @@ public final class PassStore {
                 group.addTask {
                     let id = UUID().uuidString.lowercased()
                     guard let envelope = try? VSP.encryptJSON(key, payload, aad: VSP.AAD.item(vault: vaultID, item: id)) else { return (id, nil) }
-                    return (id, try? await api.putItem(vault: vaultID, item: id, data: envelope, expectedVersion: 0))
+                    return (id, try? await api.putItem(vault: vaultID, item: id, data: envelope, expectedVersion: 0, keyEpoch: 1))
                 }
             }
             for _ in 0..<6 { start() }
@@ -712,6 +754,7 @@ public final class PassStore {
         #if DEBUG
         if isDemo { items.removeAll { $0.id == item.id }; return }
         #endif
+        guard vaults.first(where: { $0.id == item.vaultID })?.canEdit == true else { throw Failure.readOnly }
         do {
             try await api.deleteItem(vault: item.vaultID, item: item.id, expectedVersion: item.version)
             cache.items[item.id] = nil
