@@ -261,6 +261,7 @@ private struct AccountPane: View {
                 Link("Delete Account…", destination: AccountDeletion.url)
                     .foregroundStyle(.red)
                     .help("Deletes your VaultSpec account, Authenticator backups and Pass data, on vaultspec's website")
+                Link("Privacy Policy", destination: PrivacyPolicy.url)
             } footer: {
                 Text("Unlock Pass to change passwords or delete data.")
                     .font(.callout).foregroundStyle(.secondary)

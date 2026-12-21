@@ -5,3 +5,8 @@ import Foundation
 enum AccountDeletion {
     static let url = URL(string: "https://api.vaultspec.in/v1/account/delete")!
 }
+
+/// Pass's own policy. VaultSpec Authenticator has a separate one.
+enum PrivacyPolicy {
+    static let url = URL(string: "https://vaultspec.me/privacy/")!
+}

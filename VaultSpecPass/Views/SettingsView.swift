@@ -153,7 +153,7 @@ struct SettingsView: View {
 
                     settingsGroup("About") {
                         settingsLabeled("Version", value: version)
-                        Link(destination: URL(string: "https://www.vaultspec.in/privacy")!) {
+                        Link(destination: PrivacyPolicy.url) {
                             HStack {
                                 Text("Privacy Policy").foregroundStyle(p.text)
                                 Spacer()
