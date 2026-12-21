@@ -34,18 +34,18 @@ struct HomeView: View {
                 Backdrop()
                 switch layout {
                 case .compact:
-                    // safeAreaInset keeps list/settings/generator clear of the floating nav
+                    // safeAreaInset keeps every screen clear of the bar and its +
                     // so favourites and last rows are not clipped under the bar.
                     tabContent(layout: layout, showListHeader: true)
                         .environment(\.navClearance, 0)
                         .safeAreaInset(edge: .bottom, spacing: 0) {
                             if !detailOpen {
-                                FloatingNav(tab: $tab, onNew: openNew)
-                                    .padding(.top, Space.sm)
-                                    .padding(.bottom, Space.sm)
+                                BottomBar(tab: $tab, onNew: openNew)
                                     .transition(.move(edge: .bottom).combined(with: .opacity))
                             }
                         }
+                        // The bar stays put behind the keyboard while searching
+                        .ignoresSafeArea(.keyboard, edges: .bottom)
                 case .medium:
                     HStack(spacing: 0) {
                         VerticalNav(tab: $tab, onNew: openNew)
@@ -80,8 +80,15 @@ struct HomeView: View {
         .sheet(item: $editing) { req in
             ItemEditView(item: req.item, kind: req.kind, defaultVault: store.selectedVaultID, codeLink: req.codeLink,
                          prefill: req.prefill) { saved in
-                selectedId = saved.id
                 tab = .vault
+                // A new code shows up among the others, running
+                if req.item == nil, saved.payload.type == .oneTimeCode {
+                    filter = .codes
+                    search = ""
+                    selectedId = nil
+                } else {
+                    selectedId = saved.id
+                }
             }
         }
         .sheet(isPresented: $showingFilter) {
@@ -114,14 +121,6 @@ struct HomeView: View {
     @ViewBuilder
     private func tabContent(layout: VaultLayout, showListHeader: Bool) -> some View {
         switch tab {
-        case .codes:
-            CodesView { item in
-                selectedId = item.id
-                tab = .vault
-            } onAdd: {
-                tab = .vault
-                editing = EditRequest(item: nil, kind: .oneTimeCode)
-            }
         case .shared:
             SharedView { open($0) }
         case .health:
@@ -140,7 +139,8 @@ struct HomeView: View {
                 showListHeader: showListHeader,
                 showingFilter: $showingFilter,
                 onEdit: { item in editing = EditRequest(item: item, kind: item.payload.type) },
-                onPickVault: { pickingVault = true }
+                onPickVault: { pickingVault = true },
+                onAddCode: { editing = EditRequest(item: nil, kind: .oneTimeCode) }
             )
         }
     }
@@ -167,6 +167,7 @@ private struct VaultPane: View {
     @Binding var showingFilter: Bool
     var onEdit: (Item) -> Void
     var onPickVault: () -> Void
+    var onAddCode: () -> Void
 
     private func moved(_ item: Item) {
         if store.selectedVaultID != nil { store.selectVault(item.vaultID) }
@@ -187,7 +188,8 @@ private struct VaultPane: View {
                         showListHeader: showListHeader,
                         showingFilter: $showingFilter,
                         onSelect: { selectedId = $0.id },
-                        onPickVault: onPickVault
+                        onPickVault: onPickVault,
+                        onAddCode: onAddCode
                     )
                     .frame(width: roomy ? 420 : 360)
                     .frame(maxHeight: .infinity)
@@ -219,7 +221,8 @@ private struct VaultPane: View {
                     showListHeader: showListHeader,
                     showingFilter: $showingFilter,
                     onSelect: { selectedId = $0.id },
-                    onPickVault: onPickVault
+                    onPickVault: onPickVault,
+                    onAddCode: onAddCode
                 )
             }
         }
@@ -237,6 +240,7 @@ private struct ItemListPane: View {
     @Binding var showingFilter: Bool
     var onSelect: (Item) -> Void
     var onPickVault: () -> Void
+    var onAddCode: () -> Void
     @State private var joining: APIClient.OrgInvite?
     @State private var toast: String?
 
@@ -246,6 +250,7 @@ private struct ItemListPane: View {
             .filter { filter.matches($0) && $0.payload.matches(search) }
     }
 
+    private var isType: Bool { if case .type = filter { true } else { false } }
     private var home: Bool { filter == .all && search.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
@@ -269,29 +274,12 @@ private struct ItemListPane: View {
                         .frame(height: 72)
                     }
 
-                    SearchPill(text: $search, results: visible.count, filterActive: filter != .all) {
+                    SearchPill(text: $search, results: visible.count, filterActive: isType) {
                         showingFilter = true
                     }
 
-                    if filter != .all {
-                        HStack {
-                            Button {
-                                filter = .all
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Text(filter.heading).font(.caption.weight(.semibold))
-                                    Image(systemName: "xmark").font(.caption.weight(.bold))
-                                }
-                                .foregroundStyle(p.onAccent)
-                                .padding(.leading, 14)
-                                .padding(.trailing, 10)
-                                .frame(height: 36)
-                                .background(p.accent, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                            Spacer()
-                        }
-                    }
+                    FilterChips(filter: $filter)
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
                     if !OrgNotices.isEmpty(store) {
                         VStack(alignment: .leading, spacing: Space.md) { OrgNotices { joining = $0 } }
@@ -315,7 +303,22 @@ private struct ItemListPane: View {
                         .passCard(radius: Radius.medium)
                     }
 
-                    if visible.isEmpty {
+                    if filter == .codes {
+                        SectionTitle(title: filter.heading, action: "Add Code", onAction: onAddCode)
+                            .padding(.top, Space.sm)
+                        ForEach(CodeEntry.list(visible)) { entry in
+                            CodeCard(entry: entry, selected: entry.item.id == selectedId, onCopy: { copy(entry.item, "Code", $0) },
+                                     onOpen: { onSelect(entry.item) })
+                        }
+                        if visible.isEmpty {
+                            EmptyState(symbol: search.isEmpty ? "timer" : "magnifyingglass",
+                                       title: search.isEmpty ? "No one-time codes yet" : "No matches",
+                                       message: search.isEmpty
+                                           ? "Scan the QR code a site shows when you turn on two-factor sign-in, or add a setup key to a login."
+                                           : "Try a different search.")
+                                .padding(.top, Space.lg)
+                        }
+                    } else if visible.isEmpty {
                         EmptyState(
                             symbol: search.isEmpty ? "shield" : "magnifyingglass",
                             title: search.isEmpty ? "Nothing here yet" : "No matches",
@@ -440,7 +443,7 @@ struct FilterSheet: View {
     var onPick: (VaultFilter) -> Void
 
     private var types: [ItemType] {
-        ItemType.creatable.filter { t in store.visibleItems.contains { $0.payload.type == t } }
+        VaultFilter.types(in: store.visibleItems)
     }
 
     var body: some View {
@@ -450,6 +453,10 @@ struct FilterSheet: View {
                 VStack(spacing: Space.xs) {
                     sheetRow("All Items", "\(store.visibleItems.count)", selected: filter == .all, symbol: "square.grid.2x2") {
                         onPick(.all)
+                    }
+                    let codes = store.visibleItems.filter(VaultFilter.codes.matches).count
+                    if codes > 0 {
+                        sheetRow("Codes", "\(codes)", selected: filter == .codes, symbol: "timer") { onPick(.codes) }
                     }
                     let fav = store.visibleItems.filter(\.payload.favorite).count
                     if fav > 0 {

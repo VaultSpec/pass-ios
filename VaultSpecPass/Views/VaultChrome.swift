@@ -3,12 +3,11 @@ import PassCore
 
 /// Unlocked destinations, matching Android `Tab`.
 enum VaultTab: String, CaseIterable, Identifiable {
-    case vault, codes, shared, health, generator, settings
+    case vault, shared, health, generator, settings
     var id: String { rawValue }
     var label: String {
         switch self {
         case .vault: "Vault"
-        case .codes: "Codes"
         case .shared: "Shared"
         case .health: "Health"
         case .generator: "Generator"
@@ -18,7 +17,6 @@ enum VaultTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .vault: "house.fill"
-        case .codes: "timer"
         case .shared: "person.2.fill"
         case .health: "heart.fill"
         case .generator: "lock.fill"
@@ -26,23 +24,29 @@ enum VaultTab: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The bar and rail. Shared is there once something is; the generator opens from +.
-    static func bar(_ store: PassStore, current: VaultTab) -> [VaultTab] {
-        [.vault, .codes] + (store.hasShared || current == .shared ? [.shared] : []) + [.health, .settings]
+    /// Outlined, for the phone bar.
+    var line: String {
+        switch self {
+        case .vault: "house"
+        case .shared: "person.2"
+        case .health: "heart"
+        case .generator: "lock"
+        case .settings: "person"
+        }
     }
 
-    static func sidebar(_ store: PassStore, current: VaultTab) -> [VaultTab] {
-        allCases.filter { $0 != .shared || store.hasShared || current == .shared }
-    }
+    /// The bar and rail. The generator opens from +, and one-time codes from the list's chips.
+    static let bar: [VaultTab] = [.vault, .shared, .health, .settings]
 }
 
 /// Category filter for the item list.
 enum VaultFilter: Hashable {
-    case all, favorites, type(ItemType)
+    case all, codes, favorites, type(ItemType)
 
     var heading: String {
         switch self {
         case .all: "Results"
+        case .codes: "One-Time Codes"
         case .favorites: "Favorites"
         case .type(let t): t.plural
         }
@@ -51,9 +55,15 @@ enum VaultFilter: Hashable {
     func matches(_ item: Item) -> Bool {
         switch self {
         case .all: true
+        case .codes: !item.payload.oneTimeCodes.isEmpty
         case .favorites: item.payload.favorite
         case .type(let t): item.payload.type == t
         }
+    }
+
+    /// The kinds of item there are, apart from one-time codes, which `codes` shows together with those kept in logins.
+    static func types(in items: [Item]) -> [ItemType] {
+        ItemType.creatable.filter { t in t != .oneTimeCode && items.contains { $0.payload.type == t } }
     }
 }
 
@@ -78,9 +88,6 @@ extension EnvironmentValues {
         set { self[NavClearanceKey.self] = newValue }
     }
 }
-
-/// Space reserved under scroll content for the larger iOS floating nav + home indicator.
-let vaultNavClearance: CGFloat = 148
 
 /// App logo in a circle: white mark on the Ember→Magenta tile (same as Android `LogoCircle`).
 struct LogoCircle: View {
@@ -201,27 +208,141 @@ private struct NavDot: View {
     }
 }
 
-/// Phone: Liquid Glass pill of tabs + Ember Plus — Apple chrome over zinc content.
-struct FloatingNav: View {
-    @Environment(PassStore.self) private var store
+/// The phone bar's outline: rounded at the top, with a round notch under + whose edges curve into the top line.
+nonisolated struct NotchedBar: Shape {
+    static let plus: CGFloat = 58
+    /// What the notch takes from the middle of the bar, shoulders included.
+    static let centre: CGFloat = 88
+
+    func path(in rect: CGRect) -> Path {
+        let notch = Self.plus / 2 + 6, shoulder: CGFloat = 10, corner: CGFloat = 24
+        // The shoulder touches both the top line and the notch, so their centres are notch + shoulder apart
+        let reach = sqrt((notch + shoulder) * (notch + shoulder) - shoulder * shoulder)
+        let angle = Angle(radians: asin(shoulder / (notch + shoulder)))
+        let half = Angle.degrees(180)
+        return Path { p in
+            p.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + corner))
+            p.addArc(center: CGPoint(x: rect.minX + corner, y: rect.minY + corner), radius: corner,
+                     startAngle: half, endAngle: .degrees(270), clockwise: false)
+            p.addArc(center: CGPoint(x: rect.midX - reach, y: rect.minY + shoulder), radius: shoulder,
+                     startAngle: .degrees(-90), endAngle: -angle, clockwise: false)
+            p.addArc(center: CGPoint(x: rect.midX, y: rect.minY), radius: notch, startAngle: half - angle, endAngle: angle, clockwise: true)
+            p.addArc(center: CGPoint(x: rect.midX + reach, y: rect.minY + shoulder), radius: shoulder,
+                     startAngle: half + angle, endAngle: .degrees(270), clockwise: false)
+            p.addArc(center: CGPoint(x: rect.maxX - corner, y: rect.minY + corner), radius: corner,
+                     startAngle: .degrees(-90), endAngle: .zero, clockwise: false)
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            p.closeSubpath()
+        }
+    }
+}
+
+/// Phone: a bar fixed to the bottom edge, with + raised in a notch at its centre and a line on the top edge over the
+/// open tab, which slides to the next. Same as Android's.
+struct BottomBar: View {
     @Binding var tab: VaultTab
     let onNew: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Namespace private var line
 
     var body: some View {
-        let tabs = VaultTab.bar(store, current: tab)
-        // A fifth tab still has to fit beside + on the narrowest iPhone
-        let tight = tabs.count > 4
-        HStack(alignment: .center, spacing: tight ? Space.sm : Space.md) {
-            HStack(spacing: tight ? 2 : 6) {
-                ForEach(tabs) { t in
-                    NavDot(tab: t, selected: t == tab, size: tight ? 47 : 52) { tab = t }
+        let p = PassColors.current(scheme)
+        HStack(spacing: 0) {
+            ForEach(VaultTab.bar.prefix(2)) { item($0) }
+            Color.clear.frame(width: NotchedBar.centre)
+            ForEach(VaultTab.bar.suffix(2)) { item($0) }
+        }
+        .padding(.horizontal, Space.sm)
+        .frame(height: 58)
+        .background {
+            NotchedBar().fill(p.surface)
+                .overlay { NotchedBar().stroke(p.outline, lineWidth: 1) }
+                .shadow(color: .black.opacity(p.dark ? 0.3 : 0.08), radius: 10, y: -2)
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .overlay(alignment: .top) {
+            Button(action: onNew) {
+                Image(systemName: "plus")
+                    .font(.system(size: 25, weight: .semibold))
+                    .foregroundStyle(p.onAccent)
+                    .frame(width: NotchedBar.plus, height: NotchedBar.plus)
+                    .background(BrandGradient.fill, in: Circle())
+                    .shadow(color: p.accent.opacity(0.35), radius: 8, y: 4)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("New item")
+            .offset(y: -NotchedBar.plus / 2)
+        }
+        .padding(.top, NotchedBar.plus / 2)
+        // Labels grow with the text size as far as they fit
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .animation(.snappy(duration: 0.22), value: tab)
+    }
+
+    private func item(_ t: VaultTab) -> some View {
+        let p = PassColors.current(scheme)
+        let selected = t == tab
+        return Button { tab = t } label: {
+            VStack(spacing: 4) {
+                Image(systemName: t.line).font(.system(size: 21, weight: .medium)).frame(height: 24)
+                Text(t.label).font(.caption.weight(selected ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(selected ? p.accentText : p.muted)
+            .padding(.top, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                if selected {
+                    UnevenRoundedRectangle(bottomLeadingRadius: 4, bottomTrailingRadius: 4)
+                        .fill(LogoGradient.fill)
+                        .frame(width: 44, height: 4)
+                        .matchedGeometryEffect(id: "line", in: line)
                 }
             }
-            .padding(tight ? 6 : 8)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            PlusButton(action: onNew)
+            .contentShape(.rect)
         }
-        .padding(.horizontal, Space.lg)
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The quick ways into the list. A kind picked in the filter sheet joins them until it's cleared.
+struct FilterChips: View {
+    @Environment(PassStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
+    @Binding var filter: VaultFilter
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: Space.sm) {
+                chip("All", nil, .all)
+                chip("Codes", "timer", .codes)
+                if filter == .favorites || store.visibleItems.contains(where: \.payload.favorite) { chip("Favorites", "star.fill", .favorites) }
+                if case .type(let t) = filter { chip(t.plural, t.glyph, filter, clear: true) }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+    }
+
+    private func chip(_ label: String, _ symbol: PassGlyph?, _ value: VaultFilter, clear: Bool = false) -> some View {
+        let p = PassColors.current(scheme)
+        let selected = filter == value
+        return Button { filter = clear ? .all : value } label: {
+            HStack(spacing: 6) {
+                symbol?.view(size: 14)
+                Text(label).font(.footnote.weight(.semibold))
+                if clear { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
+            }
+            .foregroundStyle(selected ? p.onAccent : p.text)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 38)
+            .background(selected ? p.accent : p.surface, in: Capsule())
+            .overlay { Capsule().strokeBorder(selected ? .clear : p.outline, lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(clear ? "Clears the filter" : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -237,7 +358,7 @@ struct VerticalNav: View {
             LogoCircle(size: 44)
             Spacer(minLength: 0)
             VStack(spacing: 4) {
-                ForEach(VaultTab.bar(store, current: tab)) { t in
+                ForEach(VaultTab.bar) { t in
                     NavDot(tab: t, selected: t == tab) { tab = t }
                 }
             }
@@ -262,7 +383,7 @@ struct VaultSidebar: View {
     @Environment(\.colorScheme) private var scheme
 
     private var typesWithItems: [ItemType] {
-        ItemType.creatable.filter { t in store.visibleItems.contains { $0.payload.type == t } }
+        VaultFilter.types(in: store.visibleItems)
     }
 
     var body: some View {
@@ -282,7 +403,7 @@ struct VaultSidebar: View {
 
             ScrollView {
                 VStack(spacing: Space.xs) {
-                    ForEach(VaultTab.sidebar(store, current: tab)) { t in
+                    ForEach(VaultTab.allCases) { t in
                         SidebarItem(
                             label: t == .health ? "Password Health" : t.label,
                             symbol: .system(t.symbol),
@@ -338,6 +459,11 @@ struct VaultSidebar: View {
                         .padding(.top, Space.xl)
                         .padding(.bottom, Space.sm)
 
+                    SidebarItem(label: "Codes", symbol: "timer", count: store.visibleItems.filter(VaultFilter.codes.matches).count,
+                                selected: tab == .vault && filter == .codes) {
+                        tab = .vault
+                        filter = .codes
+                    }
                     let fav = store.visibleItems.filter(\.payload.favorite).count
                     if fav > 0 {
                         SidebarItem(label: "Favorites", symbol: "star.fill", count: fav,
