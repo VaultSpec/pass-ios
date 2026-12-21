@@ -13,9 +13,13 @@ public nonisolated struct OrgInfo: Identifiable, Hashable, Sendable {
     public var isActive: Bool { remote.status == "active" }
     /// Why its vaults are held back from this device; empty when they aren't.
     public var withheld: [String] { isActive ? remote.withheld ?? [] : [] }
+    /// Its plan isn't paid for, so its vaults can be opened and copied from but not changed (api.md "Billing").
+    public var isReadOnly: Bool { isActive && remote.read_only_at.flatMap(Orgs.date).map { $0 <= .now } == true }
+    /// Said when someone tries to change them.
+    public var readOnlyReason: String { "\(name)'s vaults are read-only until its plan is paid for." }
     /// Owners and admins make shared work vaults, and everyone if its policies say so.
     public var canCreateVaults: Bool {
-        isActive && !remote.frozen && problem == nil && withheld.isEmpty
+        isActive && !remote.frozen && problem == nil && withheld.isEmpty && !isReadOnly
             && (["owner", "admin"].contains(remote.role) || remote.policies?.create_vaults == "everyone")
     }
     /// Said wherever its vaults are listed.
@@ -25,6 +29,7 @@ public nonisolated struct OrgInfo: Identifiable, Hashable, Sendable {
         a.id == b.id && a.name == b.name && a.remote.status == b.remote.status && a.remote.role == b.remote.role
             && a.remote.frozen == b.remote.frozen && a.remote.domains == b.remote.domains && a.problem == b.problem
             && a.remote.policies == b.remote.policies && a.remote.withheld == b.remote.withheld
+            && a.remote.read_only_at == b.remote.read_only_at
     }
     public func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
@@ -49,6 +54,13 @@ public nonisolated enum Orgs {
     struct LogProblem: LocalizedError {
         let message: String
         var errorDescription: String? { message }
+    }
+
+    /// The server's times, with or without fractions of a second.
+    static func date(_ text: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: text) ?? ISO8601DateFormatter().date(from: text)
     }
 
     public static func roleName(_ role: String) -> String {

@@ -232,6 +232,15 @@ public actor APIClient {
         public var policies: Policies? = nil
         /// Why this device gets none of its vaults: "two_step", "second_password" or "app".
         public var withheld: [String]? = nil
+        /// When its vaults become (or became) read-only, because the plan isn't paid for; nil while it is.
+        public var read_only_at: String? = nil
+    }
+
+    /// Something only this app sees, for the activity log (api.md "Activity").
+    public nonisolated struct ReportedEvent: Encodable, Equatable, Sendable {
+        public let type: String
+        public let vault_id: String
+        public let item_id: String?
     }
 
     /// The policies apps follow themselves; the server enforces the rest (api.md "Policies").
@@ -663,6 +672,11 @@ public actor APIClient {
 
     public func answerOrgInvite(_ id: String, accept: Bool) async throws {
         let _: Empty = try await authorized("POST", "/org-invites/\(id)/\(accept ? "accept" : "decline")")
+    }
+
+    func report(_ events: [ReportedEvent], to org: String) async throws {
+        struct Body: Encodable { let events: [ReportedEvent] }
+        let _: Empty = try await authorized("POST", "/orgs/\(org)/events", body: Body(events: events))
     }
 
     public func orgLog(_ org: String, after seq: Int) async throws -> OrgLog { try await authorized("GET", "/orgs/\(org)/log?after=\(seq)") }

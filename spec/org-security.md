@@ -10,6 +10,7 @@ before launch.
 | Organisation and team names, members' emails, roles | Vault names, item names or contents, files' names or contents |
 | Which vaults exist, who can open them, how many items they have | Vault, team, recovery or item keys |
 | When things change, and from which session | Passwords, and the printed recovery kit |
+| That a work item was opened, copied, used or exported, by whom and on which device: ids only, as reported by the apps | Anything about personal vaults' use |
 
 ## Threats
 
@@ -36,6 +37,8 @@ before launch.
 - **The server refuses the request:** who makes vaults, who moves items out, a second owner's approval. Moving is not
   copying: whoever can read an item can copy it.
 - **Our apps follow them:** auto-lock, clipboard, export, second password length. They prevent accidents, not intent.
+- **The activity log** has the same two kinds of entry: what the server did itself, and what apps report. A modified or
+  offline app can leave reports out, so a missing entry proves nothing. The log says so where it's shown.
 - **A second owner's approval** covers the recovery requests. It isn't cryptographic, and one owner can still add
   themselves to a team, which the signed log shows.
 

@@ -186,10 +186,12 @@ final class AgentAccess {
         guard store.phase == .unlocked, try agent.plan(request.method, params) == plan else {
             throw Control.Failure(.failed, "The item or its access changed meanwhile. Try again.")
         }
-        switch try agent.perform(request.method, params, everything: ControlData(vaults: store.vaults, items: store.items)) {
+        let everything = ControlData(vaults: store.vaults, items: store.items)
+        switch try agent.perform(request.method, params, everything: everything) {
         case .result(var result):
             // A path or a command is vsp's business; the app sends only what was approved.
             result.status = nil
+            for item in everything.handedOver(params, result) { store.report(.used, item) }
             return result
         case .save(let existing, let vaultID, let payload, var result):
             let saved = try await store.save(payload, existing: existing, vaultID: vaultID)

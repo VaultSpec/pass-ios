@@ -54,6 +54,7 @@ struct MainWindow: View {
                     .help("Settings, including the SSH agent (⌘,)")
             }
         }
+        .onChange(of: ObjectIdentifier(browser), initial: true) { browser.copiedSecret = { [store] in store.report(.copied, $0) } }
         .focusedSceneValue(\.browser, browser)
         .focusedSceneValue(\.selectedItem, selectedItem)
         .sheet(item: $browser.editing) { request in

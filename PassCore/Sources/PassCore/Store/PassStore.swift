@@ -82,6 +82,8 @@ public final class PassStore {
     var keyProblems: [String: String] = [:]
     var teamSeeds: [String: Data] = [:]
     var changingKeys = false
+    /// Tells organisations about copies, reveals and exports from their vaults.
+    private let reporter = ActivityReporter()
     /// The app, not the AutoFill extension, which only reads vaults and has little time.
     private let isApp: Bool
     /// Organisations you're in (not those you were removed from), and invitations to answer.
@@ -124,6 +126,7 @@ public final class PassStore {
         account = saved
         email = saved?.keys.email ?? ""
         let api = self.api
+        reporter.send = { org, events in try await api.report(events, to: org) }
         Task {
             await api.configure(refreshToken: Keychain.read(.refreshToken).flatMap { String(data: $0, encoding: .utf8) },
                                 saved: { Keychain.read(.refreshToken).flatMap { String(data: $0, encoding: .utf8) } }) { token in
@@ -410,6 +413,8 @@ public final class PassStore {
     }
 
     public func signOut() async {
+        await reporter.flush()
+        reporter.clear()
         await api.logout()
         if let cloud = Keychain.read(.cloudRefreshToken).flatMap({ String(data: $0, encoding: .utf8) }) {
             await api.cloudLogout(cloud)
@@ -550,15 +555,16 @@ public final class PassStore {
             let routes = vault.teams ?? [], myTeams = cache.orgs?.first { $0.id == vault.org_id }?.teams ?? []
             let role = VaultKeys.highest([vault.role] + routes.map(\.role))
             let manager = role == "owner" || role == "admin"
+            let readOnly = orgs.first { $0.id == vault.org_id }?.isReadOnly ?? false
             opened.append(VaultInfo(id: vault.id, name: meta?.name ?? "Vault", role: role, key: key, icon: meta?.icon ?? "",
                                     epoch: vault.key_epoch ?? 1, addedBy: vault.role == "owner" ? nil : vault.wrapped_key == nil ? routes.first?.added_by : vault.added_by,
                                     invitesReady: manager ? vault.invites_ready ?? 0 : 0, orgID: vault.org_id,
                                     isPrivateWork: vault.kind == "private",
-                                    canDelete: vault.org_id == nil ? vault.role == "owner" : manager && vault.kind != "private"
+                                    canDelete: vault.org_id == nil ? vault.role == "owner" : manager && !readOnly && vault.kind != "private"
                                         && orgs.contains { $0.id == vault.org_id && ["owner", "admin"].contains($0.remote.role) },
                                     through: routes.map { r in myTeams.first { $0.id == r.team_id }?.name ?? "A team" },
                                     isDirect: vault.wrapped_key != nil, needsNewKey: vault.needs_new_key ?? false,
-                                    keyProblem: vault.needs_new_key == true ? keyProblems[vault.id] : nil))
+                                    keyProblem: vault.needs_new_key == true ? keyProblems[vault.id] : nil, isReadOnly: readOnly))
         }
         // Personal vaults first, yours before others'; then each organisation's, your private work vault first
         let place = Dictionary(uniqueKeysWithValues: orgs.enumerated().map { ($1.id, $0 + 1) })
@@ -648,7 +654,7 @@ public final class PassStore {
         guard vaults.contains(where: { $0.id == vaultID && $0.canEdit }) else {
             throw Failure.message("Choose a vault you can edit.")
         }
-        guard vaults.first(where: { $0.id == item.vaultID })?.canEdit == true else { throw Failure.readOnly }
+        guard vaults.first(where: { $0.id == item.vaultID })?.canEdit == true else { throw readOnly(item.vaultID) }
         let newID = UUID().uuidString.lowercased()
         do {
             let remote = try await sealAndSend(item.payload, vault: vaultID, id: newID) { target, data in
@@ -669,8 +675,33 @@ public final class PassStore {
         }
     }
 
+    /// Why a vault can't be changed: its organisation's plan, or your own role.
+    func readOnly(_ vaultID: String) -> Failure {
+        guard let vault = vaults.first(where: { $0.id == vaultID }), vault.isReadOnly, let org = org(of: vault) else { return .readOnly }
+        return .message(org.readOnlyReason)
+    }
+
+    /// The server refused a change because the plan ran out since the last sync: sync, so the vault looks read-only too.
+    func noticeReadOnly(_ error: Error, _ vaultID: String) async {
+        guard (error as? APIClient.Failure)?.code == "read_only", vaults.first(where: { $0.id == vaultID })?.canEdit == true else { return }
+        await syncAfterChange()
+    }
+
     /// Answers that mean you lost access to a vault.
     static let lostAccess: Set<String> = ["forbidden", "not_found"]
+
+    // MARK: Activity
+
+    /// Tells a work vault's organisation that a secret of this item was shown, copied or used. Nothing for personal vaults.
+    public func report(_ what: Reported, _ item: Item) {
+        guard !isDemo, let org = vaults.first(where: { $0.id == item.vaultID })?.orgID else { return }
+        reporter.add(.init(type: what.rawValue, vault_id: item.vaultID, item_id: item.id), org: org)
+    }
+
+    public func reportExport(_ exported: [VaultInfo]) {
+        guard !isDemo else { return }
+        for vault in exported { if let org = vault.orgID { reporter.add(.init(type: "vault.exported", vault_id: vault.id, item_id: nil), org: org) } }
+    }
 
     // MARK: Items
 
@@ -681,7 +712,7 @@ public final class PassStore {
               removed: [Attachment] = []) async throws -> Item {
         guard let vault = vaults.first(where: { $0.id == vaultID }) else { throw VSP.Failure.badKey }
         // Every write comes through here (the app, AutoFill, vsp, MCP): viewers can't change anything
-        guard vault.canEdit else { throw Failure.readOnly }
+        guard vault.canEdit else { throw readOnly(vaultID) }
         let id = existing?.id ?? UUID().uuidString.lowercased()
         #if DEBUG
         // The demo vault stays in memory: it must never reach the server with a real session's token.
@@ -697,6 +728,7 @@ public final class PassStore {
             for file in newFiles { uploaded.append(try await upload(file, vault: vaultID, item: id)) }
         } catch {
             await discard(uploaded, vault: vaultID)
+            await noticeReadOnly(error, vaultID)
             throw error
         }
         var final = payload
@@ -815,7 +847,7 @@ public final class PassStore {
         #if DEBUG
         if isDemo { items.removeAll { $0.id == item.id }; return }
         #endif
-        guard vaults.first(where: { $0.id == item.vaultID })?.canEdit == true else { throw Failure.readOnly }
+        guard vaults.first(where: { $0.id == item.vaultID })?.canEdit == true else { throw readOnly(item.vaultID) }
         do {
             try await api.deleteItem(vault: item.vaultID, item: item.id, expectedVersion: item.version)
             cache.items[item.id] = nil
@@ -824,6 +856,9 @@ public final class PassStore {
         } catch let failure as APIClient.Failure where failure.code == "version_conflict" {
             await sync()
             throw Failure.conflict
+        } catch {
+            await noticeReadOnly(error, item.vaultID)
+            throw error
         }
     }
 

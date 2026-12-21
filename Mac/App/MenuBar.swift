@@ -39,11 +39,11 @@ struct MenuBarContent: View {
                 Section("Recent") {
                     ForEach(recent) { item in
                         Menu(item.payload.displayTitle) {
-                            if let (spec, value) = item.payload.primarySecret { Button("Copy \(spec.label)") { Clipboard.copy(value) } }
+                            if let (spec, value) = item.payload.primarySecret { Button("Copy \(spec.label)") { Clipboard.copy(value); store.report(.copied, item) } }
                             let username = ItemClipboard.username(item)
                             if !username.isEmpty { Button("Copy Username") { Clipboard.copy(username, secret: false) } }
                             if item.payload.oneTimeSetup != nil {
-                                Button("Copy One-Time Code") { if let code = ItemClipboard.code(item) { Clipboard.copy(code) } }
+                                Button("Copy One-Time Code") { if let code = ItemClipboard.code(item) { Clipboard.copy(code); store.report(.copied, item) } }
                             }
                             Divider()
                             Button("Open") { ItemWindow.open(item.id) }

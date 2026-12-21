@@ -47,24 +47,28 @@ final class AutoFillModel {
     func fail(_ code: ASExtensionError.Code = .failed) { context.cancelRequest(withError: ASExtensionError(code)) }
 
     func fill(_ item: Item) {
+        store.report(.used, item)
         context.completeRequest(withSelectedCredential: ASPasswordCredential(user: item.payload.username, password: item.payload.password))
     }
 
     /// Types one value into the field (iOS only: macOS has no text-to-insert AutoFill).
-    func insert(_ text: String) {
+    func insert(_ text: String, from item: Item? = nil) {
         #if os(iOS)
+        if let item { store.report(.used, item) }
         context.completeRequest(withTextToInsert: text)
         #endif
     }
 
     func fillCode(_ item: Item) {
         guard let code = item.payload.oneTimeCodes.first?.code.code() else { return fail(.credentialIdentityNotFound) }
+        store.report(.used, item)
         context.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code))
     }
 
     func sign(with key: Passkey, clientDataHash: Data) {
         do {
             let a = try PassStore.assert(key, clientDataHash: clientDataHash)
+            if let item = store.items.first(where: { $0.payload.passkeys.contains { $0.id == key.id } }) { store.report(.used, item) }
             context.completeAssertionRequest(using: ASPasskeyAssertionCredential(
                 userHandle: a.userHandle, relyingParty: a.rpID, signature: a.signature, clientDataHash: clientDataHash,
                 authenticatorData: a.authenticatorData, credentialID: a.credentialID))
