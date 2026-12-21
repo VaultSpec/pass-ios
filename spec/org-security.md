@@ -23,8 +23,21 @@ before launch.
 | **A dishonest member** | Take more access than given | The server enforces vault roles; the log enforces organisation roles | They can copy whatever they can open |
 | **A dishonest admin** | Make themselves owner, or replace an owner's keys | The log's rules refuse both, on every app | They can add an accomplice as a member, in their own name and permanently on record |
 | **A dishonest owner** | Open any organisation vault with the recovery key | Nothing: this is intended. Members are told, and owners are emailed. | The email depends on an honest server |
-| **A stolen admin session** | Change people or teams | Changes need the admin's private keys, which a session token doesn't give | An *unlocked* device can. The password is asked for again before important changes. |
+| **A stolen admin session** | Change people or teams | Changes need the admin's private keys, which a session token doesn't give | An *unlocked* device can. The server asks for the password again before roles, policies, recovery and offboarding. |
 | **Someone who finds the printed kit** | Open the company's vaults | The kit only opens an envelope that the server gives to signed-in owners | An owner's account and the kit together open everything |
+
+| **Someone with a member's email and VaultSpec account** | Start the account again with their own keys and be given the work vaults | An admin must confirm the new keys, and the panel asks them to compare fingerprints first. The member is emailed. | An admin who confirms without comparing |
+
+## Policies: how firmly each holds
+
+- **The server withholds the vaults:** two-step sign-in, second password, app version. Two-step comes from VaultSpec
+  Cloud when a device signs in, so turning it off later is noticed at the next sign-in. The other two are reported by the
+  app, and a modified app could lie.
+- **The server refuses the request:** who makes vaults, who moves items out, a second owner's approval. Moving is not
+  copying: whoever can read an item can copy it.
+- **Our apps follow them:** auto-lock, clipboard, export, second password length. They prevent accidents, not intent.
+- **A second owner's approval** covers the recovery requests. It isn't cryptographic, and one owner can still add
+  themselves to a team, which the signed log shows.
 
 ## Promises to keep
 
@@ -32,10 +45,13 @@ before launch.
 2. **Private work vaults belong to the organisation.** Colleagues can't open them, but the recovery key can. Apps must
    say so when the vault is first shown.
 3. Apps stop at a log entry they don't understand. They never skip it or carry on with half the log.
-4. "Use-only" sharing hides a value on screen. It isn't a barrier, and must never be described as one.
+4. An app never passes on a vault key from a recovery copy that nobody in the signed log vouched for.
+5. "Use-only" sharing hides a value on screen. It isn't a barrier, and must never be described as one.
 
 ## Questions for the reviewer
 
 - Is trusting the founder's key from the invite good enough, or should owners have to compare fingerprints?
 - Should the log's current hash be published somewhere outside our control?
-- Should using the recovery key need two owners cryptographically, not just by a server rule?
+- Using the recovery key needs a second owner by a server rule, not cryptographically. We chose that (2026-12-20)
+  because a key split between two owners is lost for good when one of them is. Is the rule, with its 3-day wait and an
+  email to every owner, enough?

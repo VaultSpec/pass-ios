@@ -487,7 +487,8 @@ struct MacExportView: View {
     @State private var filePassword = ""
     @State private var filePassword2 = ""
 
-    private var vaults: [VaultInfo] { store.vaults.filter { chosen.contains($0.id) } }
+    private var allowed: [VaultInfo] { store.vaults.filter { !store.rules.noExport.contains($0.orgID ?? "") } }
+    private var vaults: [VaultInfo] { allowed.filter { chosen.contains($0.id) } }
     private var encrypted: Bool { protect && kind == .json }
     private var passwordProblem: String? {
         guard encrypted else { return nil }
@@ -495,7 +496,7 @@ struct MacExportView: View {
         if filePassword != filePassword2 { return filePassword2.isEmpty ? "Confirm the password." : "The passwords don’t match." }
         return nil
     }
-    private var items: [Item] { store.items.filter { chosen.contains($0.vaultID) } }
+    private var items: [Item] { { let ids = Set(vaults.map(\.id)); return store.items.filter { ids.contains($0.vaultID) } }() }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -515,7 +516,7 @@ struct MacExportView: View {
                 Text("Vaults").foregroundStyle(.secondary)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(store.vaults) { vault in
+                        ForEach(allowed) { vault in
                             let count = store.items.filter { $0.vaultID == vault.id }.count
                             Toggle(isOn: Binding(get: { chosen.contains(vault.id) },
                                                  set: { if $0 { chosen.insert(vault.id) } else { chosen.remove(vault.id) } })) {
@@ -530,6 +531,10 @@ struct MacExportView: View {
                     }
                 }
                 .frame(maxHeight: 180)
+                if allowed.count < store.vaults.count {
+                    Text("\(store.orgs.filter { store.rules.noExport.contains($0.id) }.map(\.name).formatted(.list(type: .and))) doesn’t allow exporting its vaults.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
 
             if kind == .json {
@@ -588,7 +593,7 @@ struct MacExportView: View {
         }
         .padding(20)
         .frame(width: 480)
-        .onAppear { chosen = Set(store.vaults.map(\.id)) }
+        .onAppear { chosen = Set(allowed.map(\.id)) }
     }
 
     private func export() {

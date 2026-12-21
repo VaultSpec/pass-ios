@@ -100,3 +100,32 @@ struct OrgTests {
         #expect(old.orgs == nil && old.revision == 4)
     }
 }
+
+struct OrgRulesTests {
+    private func org(_ id: String, _ policies: String, status: String = "active", withheld: String = "[]") throws -> APIClient.RemoteOrg {
+        try JSONDecoder().decode(APIClient.RemoteOrg.self, from: Data(#"{"id":"\#(id)","name":"Acme","logo":null,"domains":[],"role":"member","status":"\#(status)","log_seq":1,"log_head":"","recovery_epoch":1,"recovery_public":null,"frozen":false,"policies":\#(policies),"withheld":\#(withheld)}"#.utf8))
+    }
+
+    @Test func strictestOfEveryOrganisation() throws {
+        let rules = OrgRules([
+            try org("a", #"{"auto_lock":15,"export":false}"#),
+            try org("b", #"{"auto_lock":5,"clear_clipboard":30,"second_password":true,"second_password_length":16,"later":1}"#),
+            try org("c", #"{"auto_lock":1,"export":false}"#, status: "suspended"),
+            try org("d", "null"),
+        ])
+        #expect(rules.autoLock == 5 && rules.clearClipboard == 30 && rules.secondPasswordLength == 16 && rules.noExport == ["a"])
+        #expect(OrgRules([]).secondPasswordLength == 10)
+    }
+
+    @Test func neverLongerThanThePolicy() {
+        #expect(OrgRules.within(0, 5, never: 0) == 5 && OrgRules.within(60, 5, never: 0) == 5 && OrgRules.within(1, 5, never: 0) == 1)
+        #expect(OrgRules.within(0, 300) == 0 && OrgRules.within(0, nil, never: 0) == 0)
+    }
+
+    @Test func vaultsHeldBack() throws {
+        let held = OrgInfo(remote: try org("a", #"{"create_vaults":"everyone"}"#, withheld: #"["two_step","app"]"#), problem: nil)
+        #expect(!held.canCreateVaults && OrgRules.fix(held.withheld) == "turn on two-step sign-in and update VaultSpec Pass")
+        #expect(OrgInfo(remote: try org("a", #"{"create_vaults":"everyone"}"#), problem: nil).canCreateVaults)
+        #expect(!OrgInfo(remote: try org("a", #"{"create_vaults":"admins"}"#), problem: nil).canCreateVaults)
+    }
+}

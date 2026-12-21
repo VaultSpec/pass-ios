@@ -175,11 +175,14 @@ struct ErrorText: View {
 
 @MainActor
 enum Clipboard {
+    /// Seconds, if an organisation asks for less than a minute.
+    static var limit: Int?
+
     /// Copies text that only stays on this device and expires after 60 seconds.
     static func copy(_ text: String) {
         UIPasteboard.general.setItems(
             [[UTType.plainText.identifier: text]],
-            options: [.expirationDate: Date.now.addingTimeInterval(60), .localOnly: true]
+            options: [.expirationDate: Date.now.addingTimeInterval(Double(OrgRules.within(60, limit))), .localOnly: true]
         )
     }
 }

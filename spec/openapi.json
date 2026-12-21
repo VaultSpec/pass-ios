@@ -1352,7 +1352,7 @@
           "sync"
         ],
         "summary": "Sync",
-        "description": "`page` caps the items in one answer. If there are more, `next` is the `cursor` for the next call (with the same\n`since`); its vaults and orgs are empty. An app keeps `revision` only once it has every page. Items that change\nin between are left out and come with the next sync. `app` is what the app understands: 3 opens team vaults.",
+        "description": "`page` caps the items in one answer. If there are more, `next` is the `cursor` for the next call (with the same\n`since`); its vaults and orgs are empty. An app keeps `revision` only once it has every page. Items that change\nin between are left out and come with the next sync. `app` is what the app understands: 3 opens team vaults, 4\nalso follows organisations' policies.",
         "operationId": "sync_sync_get",
         "security": [
           {
@@ -3375,6 +3375,1051 @@
           }
         }
       }
+    },
+    "/auth/confirm": {
+      "post": {
+        "tags": [
+          "policies"
+        ],
+        "summary": "Confirm Password",
+        "description": "The unlock password, entered again. Good for ten minutes on this device.",
+        "operationId": "confirm_password_auth_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/auth/two-step": {
+      "post": {
+        "tags": [
+          "policies"
+        ],
+        "summary": "Check Two Step",
+        "description": "After turning two-step sign-in on: asks Cloud again, so the person needn't sign out and in.",
+        "operationId": "check_two_step_auth_two_step_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartAgainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoStepOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/orgs/{org_id}/policies": {
+      "put": {
+        "tags": [
+          "policies"
+        ],
+        "summary": "Set Policies",
+        "operationId": "set_policies_orgs__org_id__policies_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Policies"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Policies"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/start-again": {
+      "post": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Start Again",
+        "description": "Says what would be lost, and emails a code that confirms it. Needs a full Cloud sign-in.",
+        "operationId": "start_again_auth_start_again_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartAgainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartAgainOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/start-again/finish": {
+      "post": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Start Again Finish",
+        "operationId": "start_again_finish_auth_start_again_finish_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartAgainFinishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/lost-access": {
+      "get": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Lost Access",
+        "description": "Who started again, and what they're still waiting for.",
+        "operationId": "lost_access_orgs__org_id__lost_access_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LostAccessOut"
+                  },
+                  "title": "Response Lost Access Orgs  Org Id  Lost Access Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/members/{user_id}/restore": {
+      "post": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Restore",
+        "description": "Gives someone who started again, and was confirmed, what they had: vaults the caller manages, and teams the caller\ncan manage. The rest needs the recovery key. Nobody gets anything they didn't have.",
+        "operationId": "restore_orgs__org_id__members__user_id__restore_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/vaults": {
+      "get": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Org Vaults",
+        "description": "Every vault, how many people can open and manage it, and whose a private one is or was.",
+        "operationId": "org_vaults_orgs__org_id__vaults_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OrgVaultOut"
+                  },
+                  "title": "Response Org Vaults Orgs  Org Id  Vaults Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/recoveries": {
+      "post": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Request Recovery",
+        "operationId": "request_recovery_orgs__org_id__recoveries_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "List Recoveries",
+        "description": "Open requests, for owners.",
+        "operationId": "list_recoveries_orgs__org_id__recoveries_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecoveryOut"
+                  },
+                  "title": "Response List Recoveries Orgs  Org Id  Recoveries Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/recoveries/{recovery_id}/approve": {
+      "post": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Approve Recovery",
+        "description": "By another owner. For `one_owner`, once the wait is over, whoever asked can finish it here too.",
+        "operationId": "approve_recovery_orgs__org_id__recoveries__recovery_id__approve_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "recovery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Recovery Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/recoveries/{recovery_id}": {
+      "delete": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Cancel Recovery",
+        "description": "Any owner can stop one.",
+        "operationId": "cancel_recovery_orgs__org_id__recoveries__recovery_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "recovery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Recovery Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/recoveries/{recovery_id}/open": {
+      "post": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Open With Recovery Key",
+        "description": "The vault keys, wrapped for the recovery key. From here on the owner can read them, so this is what's told.",
+        "operationId": "open_with_recovery_key_orgs__org_id__recoveries__recovery_id__open_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "recovery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Recovery Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecoveryVaultOut"
+                  },
+                  "title": "Response Open With Recovery Key Orgs  Org Id  Recoveries  Recovery Id  Open Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/recoveries/{recovery_id}/finish": {
+      "post": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Finish Recovery",
+        "description": "Gives the vaults to the person. A private work vault that changes hands becomes a shared one that only they can\nopen, and gets a new key, since its old person knows this one.",
+        "operationId": "finish_recovery_orgs__org_id__recoveries__recovery_id__finish_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "recovery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Recovery Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishRecoveryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/recoveries/{recovery_id}/new-key": {
+      "post": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "New Recovery Key",
+        "description": "Replaces the recovery key, after an owner left or the printed kit was lost: every owner, vault and team in one\ntransaction. The old kit then opens nothing the server still has.",
+        "operationId": "new_recovery_key_orgs__org_id__recoveries__recovery_id__new_key_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "recovery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Recovery Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRecoveryKeyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response New Recovery Key Orgs  Org Id  Recoveries  Recovery Id  New Key Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/members/{user_id}/offboard": {
+      "post": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Offboard",
+        "description": "The first step: suspended and signed out at once, with a list kept of every item they could open.",
+        "operationId": "offboard_orgs__org_id__members__user_id__offboard_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartureOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/departures": {
+      "get": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Departures",
+        "operationId": "departures_orgs__org_id__departures_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DepartureOut"
+                  },
+                  "title": "Response Departures Orgs  Org Id  Departures Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/departures/{departure_id}/items": {
+      "get": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Departure Items",
+        "description": "Apps show names for the vaults they can open, and leave out what isn't a password.",
+        "operationId": "departure_items_orgs__org_id__departures__departure_id__items_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "departure_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Departure Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DepartureItemOut"
+                  },
+                  "title": "Response Departure Items Orgs  Org Id  Departures  Departure Id  Items Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "recovery"
+        ],
+        "summary": "Tick Items",
+        "operationId": "tick_items_orgs__org_id__departures__departure_id__items_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "departure_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Departure Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartureItemsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3710,6 +4755,22 @@
         "title": "CloudSignInResponse",
         "description": "`signed_in` with a session, or `setup_required` when this Cloud account hasn't used Pass yet."
       },
+      "ConfirmPasswordRequest": {
+        "properties": {
+          "auth_key": {
+            "type": "string",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Auth Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "auth_key"
+        ],
+        "title": "ConfirmPasswordRequest"
+      },
       "CreateOrgRequest": {
         "properties": {
           "id": {
@@ -3940,6 +5001,109 @@
         ],
         "title": "DeleteAccountRequest"
       },
+      "DepartureItemOut": {
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "title": "Item Id"
+          },
+          "vault_id": {
+            "type": "string",
+            "title": "Vault Id"
+          },
+          "done": {
+            "type": "boolean",
+            "title": "Done"
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_id",
+          "vault_id",
+          "done",
+          "changed"
+        ],
+        "title": "DepartureItemOut"
+      },
+      "DepartureItemsRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 20000,
+            "minItems": 1,
+            "title": "Items"
+          },
+          "done": {
+            "type": "boolean",
+            "title": "Done"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "done"
+        ],
+        "title": "DepartureItemsRequest"
+      },
+      "DepartureOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
+          },
+          "items": {
+            "type": "integer",
+            "title": "Items"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "email",
+          "started_at",
+          "removed_at",
+          "items",
+          "done"
+        ],
+        "title": "DepartureOut"
+      },
       "DownloadOut": {
         "properties": {
           "id": {
@@ -3997,6 +5161,28 @@
         ],
         "title": "Envelope",
         "description": "AES-256-GCM envelope (protocol \u00a73)."
+      },
+      "FinishRecoveryRequest": {
+        "properties": {
+          "vaults": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RecoveredVault"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "maxProperties": 2000,
+            "minProperties": 1,
+            "title": "Vaults"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "vaults"
+        ],
+        "title": "FinishRecoveryRequest"
       },
       "HTTPValidationError": {
         "properties": {
@@ -4366,6 +5552,43 @@
         ],
         "title": "LookupRequest"
       },
+      "LostAccessOut": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "target_id": {
+            "type": "string",
+            "title": "Target Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "vault",
+              "team"
+            ],
+            "title": "Kind"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "private": {
+            "type": "boolean",
+            "title": "Private"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "target_id",
+          "kind",
+          "role",
+          "private"
+        ],
+        "title": "LostAccessOut"
+      },
       "MemberOut": {
         "properties": {
           "user_id": {
@@ -4624,6 +5847,114 @@
         ],
         "title": "NewAttachmentRequest"
       },
+      "NewRecoveryKeyRequest": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/LogEntry"
+          },
+          "public": {
+            "type": "string",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Public"
+          },
+          "kit": {
+            "$ref": "#/components/schemas/Envelope"
+          },
+          "owners": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NewRecoveryOwner"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "maxProperties": 2000,
+            "title": "Owners"
+          },
+          "vaults": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NewRecoveryVault"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "maxProperties": 20000,
+            "title": "Vaults"
+          },
+          "teams": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/WrappedKey"
+              },
+              "type": "object"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "maxProperties": 2000,
+            "title": "Teams"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "entry",
+          "public",
+          "kit",
+          "owners",
+          "vaults",
+          "teams"
+        ],
+        "title": "NewRecoveryKeyRequest",
+        "description": "The next recovery key: the signed `recovery` entry, and everything the old one opened wrapped for it."
+      },
+      "NewRecoveryOwner": {
+        "properties": {
+          "wrapped": {
+            "$ref": "#/components/schemas/WrappedKey"
+          },
+          "key_version": {
+            "type": "integer",
+            "maximum": 999999999.0,
+            "minimum": 1.0,
+            "title": "Key Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "wrapped",
+          "key_version"
+        ],
+        "title": "NewRecoveryOwner"
+      },
+      "NewRecoveryVault": {
+        "properties": {
+          "wrapped": {
+            "$ref": "#/components/schemas/WrappedKey"
+          },
+          "key_epoch": {
+            "type": "integer",
+            "maximum": 999999999.0,
+            "minimum": 1.0,
+            "title": "Key Epoch"
+          },
+          "grant_signature": {
+            "$ref": "#/components/schemas/Signature"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "wrapped",
+          "key_epoch",
+          "grant_signature"
+        ],
+        "title": "NewRecoveryVault"
+      },
       "OrgDashboardOut": {
         "properties": {
           "people": {
@@ -4653,6 +5984,26 @@
           "deleted_accounts": {
             "type": "integer",
             "title": "Deleted Accounts"
+          },
+          "recovery_stale": {
+            "type": "boolean",
+            "title": "Recovery Stale",
+            "default": false
+          },
+          "to_restore": {
+            "type": "integer",
+            "title": "To Restore",
+            "default": 0
+          },
+          "recoveries": {
+            "type": "integer",
+            "title": "Recoveries",
+            "default": 0
+          },
+          "departures": {
+            "type": "integer",
+            "title": "Departures",
+            "default": 0
           }
         },
         "type": "object",
@@ -4971,6 +6322,27 @@
             "type": "array",
             "title": "Teams",
             "default": []
+          },
+          "policies": {
+            "$ref": "#/components/schemas/Policies",
+            "default": {
+              "two_step": false,
+              "second_password": false,
+              "min_app": 0,
+              "create_vaults": "admins",
+              "move_out": "everyone",
+              "two_owners": false,
+              "second_password_length": 12,
+              "export": true
+            }
+          },
+          "withheld": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Withheld",
+            "default": []
           }
         },
         "type": "object",
@@ -4996,6 +6368,11 @@
           "needs_update": {
             "type": "boolean",
             "title": "Needs Update",
+            "default": false
+          },
+          "new_keys": {
+            "type": "boolean",
+            "title": "New Keys",
             "default": false
           },
           "user_id": {
@@ -5076,6 +6453,169 @@
           "suspended_at"
         ],
         "title": "OrgPersonOut"
+      },
+      "OrgVaultOut": {
+        "properties": {
+          "vault_id": {
+            "type": "string",
+            "title": "Vault Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "items": {
+            "type": "integer",
+            "title": "Items"
+          },
+          "people": {
+            "type": "integer",
+            "title": "People"
+          },
+          "admins": {
+            "type": "integer",
+            "title": "Admins"
+          },
+          "holder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holder Id"
+          },
+          "holder_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holder Email"
+          },
+          "holder_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holder Status"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vault_id",
+          "kind",
+          "items",
+          "people",
+          "admins",
+          "holder_id",
+          "holder_email",
+          "holder_status",
+          "stale"
+        ],
+        "title": "OrgVaultOut",
+        "description": "For the admin panel. Names are encrypted: apps show them for vaults they can open."
+      },
+      "Policies": {
+        "properties": {
+          "two_step": {
+            "type": "boolean",
+            "title": "Two Step",
+            "default": false
+          },
+          "second_password": {
+            "type": "boolean",
+            "title": "Second Password",
+            "default": false
+          },
+          "min_app": {
+            "type": "integer",
+            "enum": [
+              0,
+              4
+            ],
+            "title": "Min App",
+            "default": 0
+          },
+          "create_vaults": {
+            "type": "string",
+            "enum": [
+              "admins",
+              "everyone"
+            ],
+            "title": "Create Vaults",
+            "default": "admins"
+          },
+          "move_out": {
+            "type": "string",
+            "enum": [
+              "admins",
+              "everyone"
+            ],
+            "title": "Move Out",
+            "default": "everyone"
+          },
+          "two_owners": {
+            "type": "boolean",
+            "title": "Two Owners",
+            "default": false
+          },
+          "second_password_length": {
+            "type": "integer",
+            "maximum": 64.0,
+            "minimum": 8.0,
+            "title": "Second Password Length",
+            "default": 12
+          },
+          "auto_lock": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Lock"
+          },
+          "clear_clipboard": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 600.0,
+                "minimum": 10.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clear Clipboard"
+          },
+          "export": {
+            "type": "boolean",
+            "title": "Export",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Policies",
+        "description": "An organisation's rules (business plan B4). The server enforces the first group: a device that doesn't meet them\ngets no organisation vaults. Apps follow the second, so a modified app could ignore them."
       },
       "PublicKeys": {
         "properties": {
@@ -5243,6 +6783,48 @@
         ],
         "title": "RecoverStartResponse"
       },
+      "RecoveredVault": {
+        "properties": {
+          "wrapped_key": {
+            "$ref": "#/components/schemas/WrappedKey"
+          },
+          "key_version": {
+            "type": "integer",
+            "maximum": 999999999.0,
+            "minimum": 1.0,
+            "title": "Key Version"
+          },
+          "key_epoch": {
+            "type": "integer",
+            "maximum": 999999999.0,
+            "minimum": 1.0,
+            "title": "Key Epoch"
+          },
+          "grant_signature": {
+            "$ref": "#/components/schemas/Signature"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "wrapped_key",
+          "key_version",
+          "key_epoch",
+          "grant_signature"
+        ],
+        "title": "RecoveredVault",
+        "description": "The vault's key, wrapped for the person who gets it, with the caller's grant."
+      },
       "RecoveryGrant": {
         "properties": {
           "wrapped": {
@@ -5267,6 +6849,167 @@
         ],
         "title": "RecoveryGrant",
         "description": "An organisation vault's key wrapped for the organisation recovery key, and the creator's grant for it."
+      },
+      "RecoveryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "purpose": {
+            "type": "string",
+            "title": "Purpose"
+          },
+          "requested_by": {
+            "type": "string",
+            "title": "Requested By"
+          },
+          "requested_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Email"
+          },
+          "for_user": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For User"
+          },
+          "for_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For Email"
+          },
+          "vaults": {
+            "type": "integer",
+            "title": "Vaults"
+          },
+          "ready": {
+            "type": "boolean",
+            "title": "Ready"
+          },
+          "ready_at": {
+            "type": "string",
+            "title": "Ready At"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          },
+          "used": {
+            "type": "boolean",
+            "title": "Used"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "purpose",
+          "requested_by",
+          "requested_email",
+          "for_user",
+          "for_email",
+          "vaults",
+          "ready",
+          "ready_at",
+          "expires_at",
+          "used"
+        ],
+        "title": "RecoveryOut"
+      },
+      "RecoveryRequest": {
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "reopen",
+              "restore",
+              "new_key"
+            ],
+            "title": "Purpose"
+          },
+          "for_user": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For User"
+          },
+          "vaults": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Vaults",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "purpose"
+        ],
+        "title": "RecoveryRequest",
+        "description": "reopen: give `for_user` admin access to vaults. restore: give `for_user`, who started again with new keys, back\nwhat they had. new_key: replace the recovery key; covers every vault."
+      },
+      "RecoveryVaultOut": {
+        "properties": {
+          "vault_id": {
+            "type": "string",
+            "title": "Vault Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "key_epoch": {
+            "type": "integer",
+            "title": "Key Epoch"
+          },
+          "recovery_key": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Recovery Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vault_id",
+          "kind",
+          "metadata",
+          "key_epoch",
+          "recovery_key"
+        ],
+        "title": "RecoveryVaultOut"
       },
       "RecoveryWrap": {
         "properties": {
@@ -5344,6 +7087,41 @@
         ],
         "title": "ResetUnlockRequest",
         "description": "Replaces a forgotten second password from a device where the vault is open. Needs the account\npassword (checked with Cloud) and a signature by the account's keys over the new credentials."
+      },
+      "RestoreRequest": {
+        "properties": {
+          "vaults": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RecoveredVault"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "maxProperties": 2000,
+            "title": "Vaults",
+            "default": {}
+          },
+          "teams": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/WrappedKey"
+              },
+              "type": "object"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "maxProperties": 500,
+            "title": "Teams",
+            "default": {}
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RestoreRequest",
+        "description": "Given back by someone who can open them: vaults they manage, and teams (every version of the team's key)."
       },
       "RotateKeysRequest": {
         "properties": {
@@ -5830,6 +7608,136 @@
         ],
         "title": "Signature"
       },
+      "StartAgainFinishRequest": {
+        "properties": {
+          "kdf": {
+            "$ref": "#/components/schemas/Kdf"
+          },
+          "salt": {
+            "type": "string",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Salt"
+          },
+          "auth_key": {
+            "type": "string",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Auth Key"
+          },
+          "account_key_password": {
+            "$ref": "#/components/schemas/Envelope"
+          },
+          "cloud_token": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 20,
+            "title": "Cloud Token"
+          },
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Name"
+          },
+          "recovery_auth_key": {
+            "type": "string",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Recovery Auth Key"
+          },
+          "public_keys": {
+            "$ref": "#/components/schemas/PublicKeys"
+          },
+          "public_keys_signature": {
+            "$ref": "#/components/schemas/Signature"
+          },
+          "account_key_recovery": {
+            "$ref": "#/components/schemas/Envelope"
+          },
+          "private_keys": {
+            "$ref": "#/components/schemas/Envelope"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^\\d{6}$",
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kdf",
+          "salt",
+          "auth_key",
+          "account_key_password",
+          "cloud_token",
+          "recovery_auth_key",
+          "public_keys",
+          "public_keys_signature",
+          "account_key_recovery",
+          "private_keys",
+          "code"
+        ],
+        "title": "StartAgainFinishRequest"
+      },
+      "StartAgainOut": {
+        "properties": {
+          "personal_vaults": {
+            "type": "integer",
+            "title": "Personal Vaults"
+          },
+          "shared_with_me": {
+            "type": "integer",
+            "title": "Shared With Me"
+          },
+          "orgs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Orgs"
+          },
+          "last_owner_of": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Last Owner Of"
+          }
+        },
+        "type": "object",
+        "required": [
+          "personal_vaults",
+          "shared_with_me",
+          "orgs",
+          "last_owner_of"
+        ],
+        "title": "StartAgainOut",
+        "description": "What starting again with new keys means for this account, to show before the emailed code is entered."
+      },
+      "StartAgainRequest": {
+        "properties": {
+          "cloud_token": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 20,
+            "title": "Cloud Token"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cloud_token"
+        ],
+        "title": "StartAgainRequest"
+      },
       "StorageUsageOut": {
         "properties": {
           "used": {
@@ -6117,6 +8025,19 @@
           "expires_in"
         ],
         "title": "TokenResponse"
+      },
+      "TwoStepOut": {
+        "properties": {
+          "two_step": {
+            "type": "boolean",
+            "title": "Two Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "two_step"
+        ],
+        "title": "TwoStepOut"
       },
       "UpdateMemberRequest": {
         "properties": {
