@@ -11,6 +11,7 @@ struct HomeView: View {
     @State private var filter: VaultFilter = .all
     @State private var search = ""
     @State private var creating = false
+    @State private var generating = false
     @State private var editing: EditRequest?
     @State private var showingFilter = false
     @State private var pickingVault = false
@@ -65,7 +66,16 @@ struct HomeView: View {
             NewItemSheet { type in
                 creating = false
                 editing = EditRequest(item: nil, kind: type)
+            } onGenerate: {
+                creating = false
+                generating = true
             }
+        }
+        .sheet(isPresented: $generating) {
+            GeneratorView(onSaveAsLogin: { prefill in
+                generating = false
+                editing = EditRequest(item: nil, kind: .login, prefill: prefill)
+            })
         }
         .sheet(item: $editing) { req in
             ItemEditView(item: req.item, kind: req.kind, defaultVault: store.selectedVaultID, codeLink: req.codeLink,
@@ -112,6 +122,10 @@ struct HomeView: View {
                 tab = .vault
                 editing = EditRequest(item: nil, kind: .oneTimeCode)
             }
+        case .shared:
+            SharedView { open($0) }
+        case .health:
+            PasswordHealthView { open($0) } onChange: { editing = EditRequest(item: $0, kind: $0.payload.type) }
         case .generator:
             GeneratorView(embedded: true, onSaveAsLogin: { prefill in
                 editing = EditRequest(item: nil, kind: .login, prefill: prefill)
@@ -129,6 +143,11 @@ struct HomeView: View {
                 onPickVault: { pickingVault = true }
             )
         }
+    }
+
+    private func open(_ item: Item) {
+        selectedId = item.id
+        tab = .vault
     }
 
     private func openNew() {
@@ -508,12 +527,33 @@ struct NewItemSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     var onPick: (ItemType) -> Void
+    var onGenerate: () -> Void
 
     var body: some View {
         let p = PassColors.current(scheme)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.lg) {
+                    Button {
+                        dismiss()
+                        onGenerate()
+                    } label: {
+                        HStack(spacing: Space.md) {
+                            Image(systemName: "wand.and.stars").font(.system(size: 18, weight: .semibold)).foregroundStyle(p.accentText)
+                                .frame(width: 44, height: 44).background(p.accent.opacity(0.14), in: Circle())
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Generator").font(.body.weight(.semibold)).foregroundStyle(p.text)
+                                Text("Make a password, username or PIN").font(.caption).foregroundStyle(p.muted)
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, Space.lg)
+                        .padding(.vertical, Space.md)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .passCard(radius: Radius.medium)
+                    .padding(.horizontal, Space.lg)
                     ForEach(newItemGroups, id: \.0) { group, types in
                         Text(group)
                             .font(.subheadline.weight(.semibold))
@@ -578,6 +618,7 @@ struct ItemDetailView: View {
     @State private var revealed: Set<String> = []
     @State private var toast: String?
     @State private var moving = false
+    @State private var sharing = false
     @State private var opening: String?
     @State private var preview: URL?
     @State private var fileError: String?
@@ -596,6 +637,9 @@ struct ItemDetailView: View {
                     RoundAction(symbol: "chevron.left", label: "Back", glass: true, action: onBack)
                 }
                 Spacer()
+                if store.canShare(item) {
+                    RoundAction(symbol: "square.and.arrow.up", label: "Share", glass: true) { sharing = true }
+                }
                 if vault?.canEdit == true {
                     if store.vaults.contains(where: { $0.canEdit && $0.id != item.vaultID }) {
                         RoundAction(symbol: "folder", label: "Move to Vault", glass: true) { moving = true }
@@ -675,6 +719,7 @@ struct ItemDetailView: View {
         }
         .onChange(of: item.id) { revealed = []; fileError = nil }
         .quickLookPreview($preview)
+        .sheet(isPresented: $sharing) { ShareItemView(item: item) }
         .sheet(isPresented: $moving) {
             MoveItemSheet(item: item) { moved in onMoved?(moved) }
         }

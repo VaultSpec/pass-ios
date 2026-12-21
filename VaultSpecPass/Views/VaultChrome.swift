@@ -3,12 +3,14 @@ import PassCore
 
 /// Unlocked destinations, matching Android `Tab`.
 enum VaultTab: String, CaseIterable, Identifiable {
-    case vault, codes, generator, settings
+    case vault, codes, shared, health, generator, settings
     var id: String { rawValue }
     var label: String {
         switch self {
         case .vault: "Vault"
         case .codes: "Codes"
+        case .shared: "Shared"
+        case .health: "Health"
         case .generator: "Generator"
         case .settings: "Settings"
         }
@@ -17,9 +19,20 @@ enum VaultTab: String, CaseIterable, Identifiable {
         switch self {
         case .vault: "house.fill"
         case .codes: "timer"
+        case .shared: "person.2.fill"
+        case .health: "heart.fill"
         case .generator: "lock.fill"
         case .settings: "person.fill"
         }
+    }
+
+    /// The bar and rail. Shared is there once something is; the generator opens from +.
+    static func bar(_ store: PassStore, current: VaultTab) -> [VaultTab] {
+        [.vault, .codes] + (store.hasShared || current == .shared ? [.shared] : []) + [.health, .settings]
+    }
+
+    static func sidebar(_ store: PassStore, current: VaultTab) -> [VaultTab] {
+        allCases.filter { $0 != .shared || store.hasShared || current == .shared }
     }
 }
 
@@ -165,6 +178,7 @@ struct PlusButton: View {
 private struct NavDot: View {
     let tab: VaultTab
     var selected: Bool
+    var size: CGFloat = 52
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -174,7 +188,7 @@ private struct NavDot: View {
             Image(systemName: tab.symbol)
                 .font(.system(size: 21, weight: .semibold))
                 .foregroundStyle(selected ? p.onAccent : p.text.opacity(0.92))
-                .frame(width: 52, height: 52)
+                .frame(width: size, height: size)
                 .background {
                     if selected {
                         Circle().fill(p.accent)
@@ -189,17 +203,21 @@ private struct NavDot: View {
 
 /// Phone: Liquid Glass pill of tabs + Ember Plus — Apple chrome over zinc content.
 struct FloatingNav: View {
+    @Environment(PassStore.self) private var store
     @Binding var tab: VaultTab
     let onNew: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: Space.md) {
-            HStack(spacing: 6) {
-                ForEach(VaultTab.allCases) { t in
-                    NavDot(tab: t, selected: t == tab) { tab = t }
+        let tabs = VaultTab.bar(store, current: tab)
+        // A fifth tab still has to fit beside + on the narrowest iPhone
+        let tight = tabs.count > 4
+        HStack(alignment: .center, spacing: tight ? Space.sm : Space.md) {
+            HStack(spacing: tight ? 2 : 6) {
+                ForEach(tabs) { t in
+                    NavDot(tab: t, selected: t == tab, size: tight ? 47 : 52) { tab = t }
                 }
             }
-            .padding(8)
+            .padding(tight ? 6 : 8)
             .glassEffect(.regular.interactive(), in: .capsule)
             PlusButton(action: onNew)
         }
@@ -219,7 +237,7 @@ struct VerticalNav: View {
             LogoCircle(size: 44)
             Spacer(minLength: 0)
             VStack(spacing: 4) {
-                ForEach(VaultTab.allCases) { t in
+                ForEach(VaultTab.bar(store, current: tab)) { t in
                     NavDot(tab: t, selected: t == tab) { tab = t }
                 }
             }
@@ -264,9 +282,9 @@ struct VaultSidebar: View {
 
             ScrollView {
                 VStack(spacing: Space.xs) {
-                    ForEach(VaultTab.allCases) { t in
+                    ForEach(VaultTab.sidebar(store, current: tab)) { t in
                         SidebarItem(
-                            label: t.label,
+                            label: t == .health ? "Password Health" : t.label,
                             symbol: .system(t.symbol),
                             count: nil,
                             selected: t == tab && (t != .vault || filter == .all)

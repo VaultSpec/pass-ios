@@ -3,7 +3,7 @@ import PassCore
 
 /// What the sidebar shows: everything, favourites, one type, or one vault.
 enum SidebarSelection: Hashable {
-    case all, favorites, codes
+    case all, favorites, codes, shared, health
     case type(ItemType)
     case vault(String)
 
@@ -14,6 +14,7 @@ enum SidebarSelection: Hashable {
         case .codes: item.payload.oneTimeSetup != nil
         case .type(let type): item.payload.type == type
         case .vault(let id): item.vaultID == id
+        case .shared, .health: false
         }
     }
 }
@@ -31,6 +32,8 @@ final class Browser {
     var vaultEditor: VaultEditRequest?
     /// The vault whose sharing sheet is open.
     var sharing: VaultInfo?
+    /// The item being shared with a link.
+    var sharingItem: Item?
     /// The organisation invitation being answered.
     var joining: APIClient.OrgInvite?
     /// File ▸ Import, or a file dropped on the window.
@@ -179,7 +182,7 @@ struct PassCommands: Commands {
             Divider()
             Button("Quick Access") { AppServices.shared.quickAccess.show() }
                 .disabled(!unlocked)
-            Button("Security Check…") { AppServices.shared.showSecurityCheck() }
+            Button("Password Health…") { AppServices.shared.showPasswordHealth() }
                 .disabled(!unlocked)
             Divider()
             Button("Sync Now") { Task { await store.sync() } }

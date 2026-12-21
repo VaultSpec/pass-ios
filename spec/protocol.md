@@ -457,3 +457,45 @@ hash    = hex(SHA-256(message))          the next entry's "prev"; the first has 
 - Apps **stop** at an entry they can't accept; they never skip one. `unsupported` means "update the app".
 - **Remembering the log:** an invite carries the hash of entry 1. Apps then keep the `seq` and `hash` of the last entry
   they saw. A log that is shorter, or differs there, is refused (`rollback`).
+
+## 9. Links to one item
+
+A link opens a copy of one item for someone who may not have Pass. Vectors: `item-link-vectors.json`.
+
+```
+secret     = 32 random bytes
+url        = https://pass.vaultspec.me/s/<link id>#<b64(secret)>
+key        = HKDF(secret, "vsp:v1:item-link:key")
+access     = HKDF(secret, "vsp:v1:item-link:access")        the server keeps SHA-256(access)
+data       = seal(key, payload, aad "vsp:v1:item-link:<link id>")
+owner      = seal(HKDF(accountKey, "vsp:v1:item-link:owner"), {"secret", "title", "type"},
+                  aad "vsp:v1:item-link-owner:<link id>")
+```
+
+- Browsers don't send what comes after `#`, so the server can't open `data`. It hands `data` over only for `access`, so
+  an id alone can't open a link, use one up or show that it exists.
+- `owner` lets the sharer's other devices list a link and copy it again. If the account key was replaced it can't be
+  opened; apps then show "Shared item", which can still be revoked.
+- `payload` is a copy made when the link is made. Later edits aren't in it. It never holds `passkeys`, `attachments` or
+  `favorite`. One-time code setup keys (`totp`, and custom fields of kind `totp`) are left out unless the person
+  sharing includes them; a `one_time_code` item always keeps its own.
+- "View once" ends when it's first opened, or after 30 days. Other links end at their time, at most 90 days away.
+- Ending a link can't take back what someone already saw. Apps say so.
+
+## 10. Password health
+
+Worked out on the device from `password` on `login`, `password`, `email_account`, `wifi`, `database` and `server` items.
+Vectors: `strength-vectors.json`.
+
+**Strength.** `bits = length × log2(pool)`; below 45 is weak, below 60 fair, below 80 good, otherwise strong.
+- `pool`: 26 for a lower-case letter, 26 for an upper-case one, 10 for a digit, 32 for anything else.
+- `length` counts Unicode scalars of the lower-cased password, after each of these words becomes one character (in this
+  order): password, passw0rd, p@ssword, p@ssw0rd, iloveyou, football, sunshine, princess, letmein, welcome, qwerty,
+  asdfgh, zxcvbn, monkey, dragon, master, secret, admin, login. Then, from the left, a run of 3 or more that repeats or
+  steps by one (`aaa`, `abc`, `321`) also counts as one.
+
+**An item needs attention** if its password is weak, is used by another item, or was found in a breach. The score is
+the share of items with a password that need none, as a whole percentage rounded down.
+
+**Breaches** are checked only when asked, with Have I Been Pwned: the first 5 characters of each password's SHA-1 are
+sent (`GET https://api.pwnedpasswords.com/range/<prefix>`, `Add-Padding: true`), and the answer is compared on the device.

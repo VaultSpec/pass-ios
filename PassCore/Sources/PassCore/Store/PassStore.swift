@@ -89,6 +89,11 @@ public final class PassStore {
     /// Organisations you're in (not those you were removed from), and invitations to answer.
     public private(set) var orgs: [OrgInfo] = []
     public internal(set) var orgInvites: [APIClient.OrgInvite] = []
+    /// Your links to single items, and vaults other people can open too (PassStore+Links.swift).
+    public internal(set) var links: [ItemLink] = []
+    public internal(set) var sharedVaults: [APIClient.SharedVault] = []
+    /// The last breach check: how often each item's password was seen, and the item versions it looked at.
+    var breachCheck: (found: [String: Int], versions: [String: Int])?
     private var pendingSignUp: VSP.NewAccount?
     /// Email and account password between the password step and the emailed code.
     private var pendingCredentials: (email: String, password: String)?
@@ -406,6 +411,9 @@ public final class PassStore {
         forgetKeys()
         orgs = []
         orgInvites = []
+        links = []
+        sharedVaults = []
+        breachCheck = nil
         vaults = []
         items = []
         try? FileManager.default.removeItem(at: Self.openedFiles)
@@ -481,6 +489,16 @@ public final class PassStore {
         items = demo.items.enumerated().map { Item(id: "demo-\($0.offset)", vaultID: $0.element.vault, version: 1, payload: $0.element.payload) }
             .sorted { $0.payload.displayTitle.localizedCaseInsensitiveCompare($1.payload.displayTitle) == .orderedAscending }
         selectVault(nil)
+        let day = 86_400.0
+        func link(_ title: String, _ emails: [String], once: Bool, views: Int, days: Double, _ status: ItemLink.Status = .active) -> ItemLink? {
+            items.first { $0.payload.title == title }.map {
+                ItemLink(id: "link-\(title)", itemID: $0.id, title: title, type: $0.payload.type, url: ItemLinkCrypto.url("demo", "demo"), emails: emails,
+                         once: once, views: views, expires: .now.addingTimeInterval(days * day), status: status)
+            }
+        }
+        links = [link("Home Wi-Fi", [], once: false, views: 3, days: 14), link("Netflix", ["maya@example.com"], once: false, views: 0, days: 7),
+                 link("GitHub", [], once: true, views: 1, days: 30, .opened)].compactMap { $0 }
+        sharedVaults = [.init(id: "v-family", people: 2, invites: 0), .init(id: "v-work", people: 1, invites: 1)]
         phase = .unlocked
     }
     #endif
@@ -519,6 +537,7 @@ public final class PassStore {
             if let invites = try? await api.orgInvites(), phase == .unlocked { orgInvites = invites }
             if await makePrivateVaults() { try await fetchChanges() }
             Task { await changeStaleKeys() }
+            Task { try? await loadShared() }
         } catch let failure as APIClient.Failure where failure.code == "unauthorized" {
             lastSyncError = failure.message
         } catch is CancellationError {

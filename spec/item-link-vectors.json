@@ -1,0 +1,31 @@
+{
+  "link_id": "3f0a5c1e-7d42-4b8e-9a61-0c5d2e7f8a90",
+  "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "account_key": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+  "url": "https://pass.vaultspec.me/s/3f0a5c1e-7d42-4b8e-9a61-0c5d2e7f8a90#AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "key": "aY5eCuuAT4vavSJaTm-kqaYCVR4OXfPK-9DSY9uTZIk",
+  "access": "tLQg28IxZxhIKI7TLtozKvGadQkR4m4zc2-9OhwIAtI",
+  "access_hash": "6pAi4jFNgOafwSIV0R4QOaQg239xRUzjMFfLXMXmK6s",
+  "owner_key": "xqDRdNTwucMhParPZoFG829JQxxXdMoMEZbweR-iY98",
+  "payload": {
+    "type": "login",
+    "title": "Café",
+    "username": "sam",
+    "password": "pässword"
+  },
+  "data": {
+    "v": 1,
+    "n": "AAECAwQFBgcICQoL",
+    "c": "N6RNW3GnUlGzSoBfi92xoPNuFnFhgjg6H52oLdG2lhbxaDq7_KixTqeB2AnPDmeIkimKaiSTkXB6stBHzz27nnjd4Sqtv4FQRqe2O_D6zLeLQnZuEtnsNQ"
+  },
+  "owner": {
+    "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "title": "Café",
+    "type": "login"
+  },
+  "owner_box": {
+    "v": 1,
+    "n": "DA0ODxAREhMUFRYX",
+    "c": "uqPh1TSIDcleFVayEXI1sZDoZCtBhtU5aU7_dOAZswJNMc2GsZye2u_JtQR9FNfo8ajA0vfhZC5myEQqYr3QyyeYS8_0CnY7TrUPU8iWm0uKZ1FnsrtUHohw3G314B9RJf6mLEx_wQ"
+  }
+}

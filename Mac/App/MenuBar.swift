@@ -31,7 +31,7 @@ struct MenuBarContent: View {
             let expiring = VaultHealth(store.items, within: 14).expiring.count
             if expiring > 0 {
                 Button(expiring == 1 ? "1 credential needs renewing…" : "\(expiring) credentials need renewing…") {
-                    AppServices.shared.showSecurityCheck()
+                    AppServices.shared.showPasswordHealth()
                 }
             }
             let recent = AppServices.shared.recents.ids.compactMap { id in store.items.first { $0.id == id } }

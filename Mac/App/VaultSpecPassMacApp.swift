@@ -83,9 +83,9 @@ final class AppServices {
     /// The main window opens it: set from the menu bar, which has no window of its own.
     let requests = WindowRequests()
 
-    func showSecurityCheck() {
+    func showPasswordHealth() {
         MainWindowOpener.show()
-        requests.securityCheck = true
+        requests.passwordHealth = true
     }
 
     private init() {
@@ -107,7 +107,7 @@ final class AppServices {
 
 @Observable
 final class WindowRequests {
-    var securityCheck = false
+    var passwordHealth = false
 }
 
 /// Keeps the app running from the Dock while the window is closed, like other password managers, and locks on quit.

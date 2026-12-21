@@ -138,6 +138,24 @@
 			);
 			target = B20000000000000000000106 /* VaultSpecPassAutoFillMac */;
 		};
+		B200000000000000000000A1 /* Exceptions for "Shared" folder in "VaultSpecPassAutoFill" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Sharing/PasswordHealthView.swift,
+				Sharing/SharedView.swift,
+				Sharing/ShareItemView.swift,
+			);
+			target = B20000000000000000000103 /* VaultSpecPassAutoFill */;
+		};
+		B200000000000000000000A2 /* Exceptions for "Shared" folder in "VaultSpecPassAutoFillMac" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Sharing/PasswordHealthView.swift,
+				Sharing/SharedView.swift,
+				Sharing/ShareItemView.swift,
+			);
+			target = B20000000000000000000106 /* VaultSpecPassAutoFillMac */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -169,6 +187,10 @@
 		};
 		B20000000000000000000027 /* Shared */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B200000000000000000000A1 /* Exceptions for "Shared" folder in "VaultSpecPassAutoFill" target */,
+				B200000000000000000000A2 /* Exceptions for "Shared" folder in "VaultSpecPassAutoFillMac" target */,
+			);
 			path = Shared;
 			sourceTree = "<group>";
 		};

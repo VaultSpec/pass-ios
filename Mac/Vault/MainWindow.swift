@@ -16,8 +16,16 @@ struct MainWindow: View {
             SidebarView(browser: browser)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
         } content: {
-            ItemListView(browser: browser)
-                .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 480)
+            Group {
+                switch browser.sidebar {
+                case .shared: SharedView { browser.selection = $0.id }
+                case .health:
+                    PasswordHealthView { browser.selection = $0.id } onChange: { browser.editing = .init(existing: $0, type: $0.payload.type) }
+                default: ItemListView(browser: browser)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 480)
+            .onChange(of: browser.sidebar) { browser.selection = nil }
         } detail: {
             if let item = selectedItem {
                 MacItemDetail(item: item, browser: browser)
@@ -65,18 +73,14 @@ struct MainWindow: View {
             MacVaultEditor(vault: request.vault, org: request.org) { id in browser.sidebar = .vault(id) }
         }
         .sheet(item: $browser.sharing) { SharingView(vault: $0) }
-        .sheet(isPresented: Binding(get: { AppServices.shared.requests.securityCheck },
-                                    set: { AppServices.shared.requests.securityCheck = $0 })) {
-            SecurityCheckView { item in
-                browser.search = ""
-                browser.sidebar = .all
-                // Changing the sidebar clears the selection first.
-                Task { browser.selection = item.id }
-            }
-            .environment(store)
+        .sheet(item: $browser.sharingItem) { ShareItemView(item: $0) }
+        // Asked for from the menu bar, perhaps before this window was there
+        .onChange(of: AppServices.shared.requests.passwordHealth, initial: true) { _, asked in
+            guard asked else { return }
+            AppServices.shared.requests.passwordHealth = false
+            browser.sidebar = .health
         }
         .onChange(of: browser.selection) { if let id = browser.selection { AppServices.shared.recents.add(id) } }
-        .onChange(of: store.phase) { AppServices.shared.requests.securityCheck = false }
         .sheet(item: $browser.importing) { request in
             MacImportView(dropped: request.file) { vault in browser.sidebar = .vault(vault) }
         }
@@ -191,6 +195,10 @@ private struct SidebarView: View {
                 row("All Items", .icon(.squaresFour), .all)
                 row("Favorites", .icon(.star), .favorites, tint: Favorite)
                 if count(.codes) > 0 { row("One-Time Codes", .icon(.clockCountdown), .codes, tint: ItemType.oneTimeCode.tint) }
+                if store.hasShared || browser.sidebar == .shared {
+                    Label { Text("Shared") } icon: { Image(systemName: "person.2").foregroundStyle(.tint) }.badge(store.links.count(where: \.isActive) + store.sharedVaults.count).tag(SidebarSelection.shared)
+                }
+                Label { Text("Password Health") } icon: { Image(systemName: "heart").foregroundStyle(.tint) }.tag(SidebarSelection.health)
             }
             if !types.isEmpty {
                 Section("Categories") {
@@ -292,6 +300,8 @@ private struct ItemListView: View {
         case .all: "All Items"
         case .favorites: "Favorites"
         case .codes: "One-Time Codes"
+        case .shared: "Shared"
+        case .health: "Password Health"
         case .type(let type): type.plural
         case .vault(let id): store.vaults.first { $0.id == id }?.name ?? "Vault"
         }
@@ -327,7 +337,6 @@ private struct ItemListView: View {
                 }
             }
         }
-        .onChange(of: browser.sidebar) { browser.selection = nil }
         .onKeyPress(.return) {
             guard let id = browser.selection, let item = store.items.first(where: { $0.id == id }) else { return .ignored }
             browser.copyPassword(item)
@@ -339,6 +348,7 @@ private struct ItemListView: View {
     private func menu(for item: Item) -> some View {
         let p = item.payload
         Button("Open in New Window") { ItemWindow.open(item.id) }
+        if store.canShare(item) { Button("Share…") { browser.sharingItem = item } }
         Divider()
         if !p.username.isEmpty { Button("Copy Username") { browser.copyUsername(item) } }
         if let (spec, _) = p.primarySecret { Button("Copy \(spec.label)") { browser.copyPassword(item) } }

@@ -143,6 +143,12 @@ struct MacItemDetail: View {
                     .help("Choose what coding agents can do with this item")
                 }
             }
+            if store.canShare(item) {
+                ToolbarItem {
+                    Button("Share", systemImage: "square.and.arrow.up") { browser.sharingItem = item }
+                        .help("Send someone a link to this item")
+                }
+            }
             if canEdit {
                 ToolbarItem {
                     Button("Edit") { browser.editing = .init(existing: item, type: p.type) }
