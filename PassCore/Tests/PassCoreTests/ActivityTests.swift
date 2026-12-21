@@ -66,6 +66,18 @@ struct ActivityTests {
         #expect(org(readOnlyAt: nil).canCreateVaults && !org(readOnlyAt: "2020-01-01T00:00:00+00:00").canCreateVaults)
     }
 
+    @Test func peopleAreToldWhenTheirOrganisationWillBeDeleted() {
+        func org(_ status: String, _ at: String?) -> OrgInfo {
+            .init(remote: .init(id: "o", name: "Acme", logo: nil, domains: [], role: "member", status: status, log_seq: 1, log_head: "",
+                                recovery_epoch: 1, recovery_public: nil, frozen: false, delete_at: at))
+        }
+        let notice = org("active", "2027-03-15T12:00:00.123456+00:00").deletionNotice
+        #expect(notice?.contains("2027") == true && notice?.contains("Acme will be deleted on") == true)
+        #expect(org("active", nil).deletionNotice == nil)
+        #expect(org("suspended", "2027-03-15T12:00:00+00:00").deletionNotice == nil)
+        #expect(org("active", nil) != org("active", "2027-03-15T12:00:00+00:00"))
+    }
+
     @Test func aReadOnlyVaultStillLetsPeopleBeRemoved() {
         var vault = VaultInfo(id: "v", name: "Servers", role: "admin", key: Data())
         #expect(vault.canEdit && vault.canRename && vault.canShare)

@@ -20,6 +20,11 @@ public nonisolated struct OrgInfo: Identifiable, Hashable, Sendable {
     public var readOnlyReason: String {
         "\(name)'s vaults are read-only right now. " + (["owner", "billing"].contains(remote.role) ? "See the email we sent you." : "Contact its owner.")
     }
+    /// Said while it waits to be deleted (api.md "Organisations"); nil otherwise.
+    public var deletionNotice: String? {
+        guard isActive, let at = remote.delete_at.flatMap(Orgs.date) else { return nil }
+        return "\(name) will be deleted on \(at.formatted(date: .long, time: .omitted)), with all its work vaults. Copy anything you need before then."
+    }
     /// Owners and admins make shared work vaults, and everyone if its policies say so.
     public var canCreateVaults: Bool {
         isActive && !remote.frozen && problem == nil && withheld.isEmpty && !isReadOnly
@@ -32,7 +37,7 @@ public nonisolated struct OrgInfo: Identifiable, Hashable, Sendable {
         a.id == b.id && a.name == b.name && a.remote.status == b.remote.status && a.remote.role == b.remote.role
             && a.remote.frozen == b.remote.frozen && a.remote.domains == b.remote.domains && a.problem == b.problem
             && a.remote.policies == b.remote.policies && a.remote.withheld == b.remote.withheld
-            && a.remote.read_only_at == b.remote.read_only_at
+            && a.remote.read_only_at == b.remote.read_only_at && a.remote.delete_at == b.remote.delete_at
     }
     public func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }

@@ -234,6 +234,8 @@ public actor APIClient {
         public var withheld: [String]? = nil
         /// When its vaults become (or became) read-only, because the plan isn't paid for; nil while it is.
         public var read_only_at: String? = nil
+        /// When it's deleted for good, because an owner asked.
+        public var delete_at: String? = nil
     }
 
     /// Something only this app sees, for the activity log (api.md "Activity").

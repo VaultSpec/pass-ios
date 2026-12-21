@@ -40,7 +40,7 @@ struct OrgNotices: View {
     let onView: (APIClient.OrgInvite) -> Void
 
     static func isEmpty(_ store: PassStore) -> Bool {
-        store.orgInvites.isEmpty && store.orgs.allSatisfy { $0.isActive && $0.problem == nil && $0.withheld.isEmpty && !$0.isReadOnly }
+        store.orgInvites.isEmpty && store.orgs.allSatisfy { $0.isActive && $0.problem == nil && $0.withheld.isEmpty && !$0.isReadOnly && $0.deletionNotice == nil }
     }
 
     var body: some View {
@@ -54,7 +54,7 @@ struct OrgNotices: View {
                     .accessibilityLabel("View \(invite.org_name)'s invitation")
             }
         }
-        ForEach(store.orgs.filter { !$0.isActive || $0.problem != nil || !$0.withheld.isEmpty || $0.isReadOnly }) { org in
+        ForEach(store.orgs.filter { !$0.isActive || $0.problem != nil || !$0.withheld.isEmpty || $0.isReadOnly || $0.deletionNotice != nil }) { org in
             Label {
                 Text(text(org)).font(.callout).fixedSize(horizontal: false, vertical: true)
             } icon: {
@@ -66,6 +66,7 @@ struct OrgNotices: View {
 
     private func text(_ org: OrgInfo) -> String {
         if let problem = org.problem { return "\(org.name): \(problem)" }
+        if let notice = org.deletionNotice { return notice }
         if !org.withheld.isEmpty { return "To open \(org.name)'s vaults, \(OrgRules.fix(org.withheld))." }
         if org.isReadOnly { return "\(org.readOnlyReason) You can still open and copy everything." }
         return org.remote.status == "waiting" ? "Waiting for \(org.name) to confirm you."
