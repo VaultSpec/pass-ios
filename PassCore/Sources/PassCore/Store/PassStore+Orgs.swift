@@ -16,7 +16,10 @@ public nonisolated struct OrgInfo: Identifiable, Hashable, Sendable {
     /// Its plan isn't paid for, so its vaults can be opened and copied from but not changed (api.md "Billing").
     public var isReadOnly: Bool { isActive && remote.read_only_at.flatMap(Orgs.date).map { $0 <= .now } == true }
     /// Said when someone tries to change them.
-    public var readOnlyReason: String { "\(name)'s vaults are read-only until its plan is paid for." }
+    /// Says nothing about paying: the App Store doesn't allow apps to send people elsewhere to pay.
+    public var readOnlyReason: String {
+        "\(name)'s vaults are read-only right now. " + (["owner", "billing"].contains(remote.role) ? "See the email we sent you." : "Contact its owner.")
+    }
     /// Owners and admins make shared work vaults, and everyone if its policies say so.
     public var canCreateVaults: Bool {
         isActive && !remote.frozen && problem == nil && withheld.isEmpty && !isReadOnly
