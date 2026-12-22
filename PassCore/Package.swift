@@ -11,6 +11,10 @@ let package = Package(
         .library(name: "VSPCLI", targets: ["VSPCLI"]),
         .executable(name: "vsp", targets: ["vsp"]),
     ],
+    dependencies: [
+        // VaultSpec accounts (version 2): the Rust core and its Swift client
+        .package(url: "https://github.com/VaultSpec/vaultspec-account", exact: "0.1.2"),
+    ],
     targets: [
         // Reference Argon2 C implementation (CC0), unmodified.
         .target(
@@ -20,7 +24,7 @@ let package = Package(
         ),
         .target(
             name: "PassCore",
-            dependencies: ["CArgon2"],
+            dependencies: ["CArgon2", .product(name: "VaultSpecAccount", package: "vaultspec-account")],
             swiftSettings: [
                 .defaultIsolation(MainActor.self),
                 .enableUpcomingFeature("NonisolatedNonsendingByDefault"),

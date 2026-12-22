@@ -1,0 +1,15 @@
+{
+  "originHash" : "099a739921f2ace9a61968a5b9278e11bcbac926317091864fa5c8b8b154f099",
+  "pins" : [
+    {
+      "identity" : "vaultspec-account",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/VaultSpec/vaultspec-account",
+      "state" : {
+        "revision" : "121a912e14d875529db65724c42f2c0acbd4db24",
+        "version" : "0.1.2"
+      }
+    }
+  ],
+  "version" : 3
+}

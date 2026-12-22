@@ -158,24 +158,43 @@ struct MacWelcomeView: View {
     @State private var email = ""
     @State private var password = ""
     @State private var confirmation = ""
+    @State private var domain = PassStore.accountDomains[0]
+    @State private var check: (available: Bool, note: String)?
     @State private var working = false
     @State private var error: String?
     @FocusState private var focus: FormField?
 
     enum FormField { case email, password, confirmation }
 
+    /// Version 2: a new account is a username at one of the account domains.
+    private var usernames: Bool { creating && store.accountsV2 == true }
+
     var body: some View {
         Card {
             Heading(title: creating ? "Create Your Account" : "Sign In to VaultSpec Pass",
                     message: creating
-                        ? "One VaultSpec account for Pass and Authenticator. Its password also unlocks your vault, which is encrypted on this Mac."
-                        : "Use your VaultSpec account, the same one as VaultSpec Authenticator. Next you'll enter a code from your email or authenticator app.")
+                        ? (usernames
+                           ? "One VaultSpec account for Pass, Authenticator and what comes next. Your keys are made on this Mac; your password never leaves it."
+                           : "One VaultSpec account for Pass and Authenticator. Its password also unlocks your vault, which is encrypted on this Mac.")
+                        : "Use your VaultSpec account, the same one as VaultSpec Authenticator.")
             VStack(spacing: 10) {
-                TextField("Email", text: $email)
+                TextField(usernames ? "Username" : (creating ? "Email" : "Username or email"), text: $email)
                     .textContentType(.username)
                     .focused($focus, equals: .email)
                     .authField(focused: focus == .email)
                     .onSubmit { focus = .password }
+                if usernames {
+                    Picker("Domain", selection: $domain) {
+                        ForEach(PassStore.accountDomains, id: \.self) { Text("@\($0)").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    if let check {
+                        Text(check.note).font(.caption)
+                            .foregroundStyle(check.available ? Color.secondary : Color.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
                 SecureField(creating ? "Password" : "Account password", text: $password)
                     .textContentType(creating ? .newPassword : .password)
                     .focused($focus, equals: .password)
@@ -193,25 +212,37 @@ struct MacWelcomeView: View {
                 }
             }
             ErrorLine(message: error)
-            WideButton(title: working ? (creating ? "Creating your account…" : "Checking…") : "Continue",
+            WideButton(title: working ? (creating ? (usernames ? "Making your keys…" : "Creating your account…") : "Checking…") : "Continue",
                        working: working, action: submit)
-                .disabled(email.isEmpty || password.isEmpty || working)
+                .disabled(email.isEmpty || password.isEmpty || working || (usernames && check?.available != true))
             Button(creating ? "Have an account? Sign in" : "New to VaultSpec? Create an account") {
                 withAnimation(.snappy) { creating.toggle(); error = nil; confirmation = "" }
             }
             .buttonStyle(.link)
         }
         .onAppear { focus = .email }
+        .task { await store.checkAccounts() }
+        .task(id: usernames ? "\(email)@\(domain)" : "") {
+            check = nil
+            let name = email.trimmingCharacters(in: .whitespaces)
+            guard usernames, !name.isEmpty else { return }
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            check = await store.checkName(name, domain: domain)
+        }
     }
 
     private func submit() {
         guard !email.isEmpty, !password.isEmpty, !working else { return }
+        if usernames && check?.available != true { return }
         working = true
         error = nil
         Task {
             defer { working = false }
             do {
-                if creating {
+                if usernames {
+                    try await store.createAccount(name: email, domain: domain, password: password, confirmation: confirmation)
+                } else if creating {
                     try await store.signUp(email: email, password: password, confirmation: confirmation)
                 } else {
                     try await store.signIn(email: email, password: password)
@@ -401,9 +432,12 @@ struct MacRecoveryKitView: View {
 
     var body: some View {
         let key = store.pendingRecoveryKey ?? ""
+        let forAccount = store.pendingKitIsAccount
         Card {
             Heading(title: "Save Your Recovery Key",
-                    message: "Your vault is encrypted with your password. If it's ever reset and you've forgotten the old one, this key is the only way back in. VaultSpec can't recover your vault for you.",
+                    message: forAccount
+                        ? "If you forget your password, this key is the only way back into your VaultSpec account and your vault. VaultSpec never sees it and can't recover your account for you."
+                        : "Your vault is encrypted with your password. If it's ever reset and you've forgotten the old one, this key is the only way back in. VaultSpec can't recover your vault for you.",
                     symbol: "lifepreserver")
             Text(key)
                 .font(.system(.title3, design: .monospaced).weight(.semibold))
@@ -422,7 +456,7 @@ struct MacRecoveryKitView: View {
             Toggle("I've stored my recovery key somewhere safe, away from this Mac.", isOn: $saved)
                 .toggleStyle(.checkbox)
             ErrorLine(message: error)
-            WideButton(title: "Set Up Pass", working: working) {
+            WideButton(title: forAccount ? "Continue" : "Set Up Pass", working: working) {
                 working = true
                 error = nil
                 Task {
@@ -437,10 +471,10 @@ struct MacRecoveryKitView: View {
 
     private func saveKey(_ key: String) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "VaultSpec Pass Recovery Key.txt"
+        panel.nameFieldStringValue = store.pendingKitIsAccount ? "VaultSpec Account Recovery Key.txt" : "VaultSpec Pass Recovery Key.txt"
         panel.allowedContentTypes = [.plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let text = "VaultSpec Pass recovery key for \(store.email)\n\n\(key)\n"
+        let text = "\(store.pendingKitIsAccount ? "VaultSpec account" : "VaultSpec Pass") recovery key for \(store.email)\n\n\(key)\n"
         do { try text.write(to: url, atomically: true, encoding: .utf8) } catch { self.error = error.localizedDescription }
     }
 }

@@ -1,5 +1,5 @@
 {
-  "originHash" : "3701769d9fbf9d4a4678e2adb1e49531ef1b16b87345ac69f53e8e39aea4f257",
+  "originHash" : "e27a98146356ae0137d45c10e96e02d59ade356f007e64570b07e691da392358",
   "pins" : [
     {
       "identity" : "sparkle",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "ab7d71291238df6e0492143b120c9b696a35f603",
         "version" : "2.10.1"
+      }
+    },
+    {
+      "identity" : "vaultspec-account",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/VaultSpec/vaultspec-account",
+      "state" : {
+        "revision" : "121a912e14d875529db65724c42f2c0acbd4db24",
+        "version" : "0.1.2"
       }
     }
   ],
