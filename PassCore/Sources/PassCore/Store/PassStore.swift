@@ -1,9 +1,13 @@
 import Foundation
 import LocalAuthentication
 import Observation
+import VaultSpecAccount
 #if canImport(UIKit)
 import UIKit
 #endif
+
+/// The account library's domains (its module name is shadowed by its VaultSpecAccount type here).
+private nonisolated let versionTwoDomains = accountDomains
 
 /// The app's state: who is signed in, whether the vault is unlocked, and the decrypted items.
 ///
@@ -99,6 +103,31 @@ public final class PassStore {
     private var pendingCredentials: (email: String, password: String)?
     private var pendingCloudAccess: String?
     private var pendingSession: APIClient.Session?
+    /// VaultSpec accounts, version 2 (OPAQUE sign-in, keys made on the device): the Rust core through vaultspec-account.
+    @ObservationIgnored private let accounts = AccountClient(baseURL: APIClient.defaultCloudURL, app: "pass", device: PassStore.accountDevice)
+    @ObservationIgnored private var v2Check: Task<Bool, Never>?
+    /// The version 2 sign-in of this session: its account key opens Pass's key when the vault was sealed with an older password.
+    @ObservationIgnored private var v2: SignedIn?
+    @ObservationIgnored private var pendingTwoFactor: TwoFactorPending?
+    /// What Continue on the recovery kit does when it isn't Pass's own sign-up (the account's kit, after sign-up or the upgrade).
+    @ObservationIgnored private var afterKit: (() async throws -> Void)?
+    /// Whose recovery key the kit shows: the VaultSpec account's (true) or, for older accounts, Pass's own.
+    public private(set) var pendingKitIsAccount = false
+    /// Nil until checked: whether Cloud has version 2 accounts on (sign-up then takes a username).
+    public private(set) var accountsV2: Bool?
+    private static let accountV2Flag = "accountV2"
+    /// The VaultSpec account is version 2: its password is proved with OPAQUE, never sent.
+    private var accountV2: Bool {
+        get { Shared.defaults.bool(forKey: Self.accountV2Flag) }
+        set { Shared.defaults.set(newValue, forKey: Self.accountV2Flag) }
+    }
+    private nonisolated static var accountDevice: String {
+        #if os(macOS)
+        "mac"
+        #else
+        "ios"
+        #endif
+    }
 
     private static let biometricsFlag = "biometricsEnabled"
     private static let selectedVaultKey = "selectedVault"
@@ -194,9 +223,96 @@ public final class PassStore {
         public let expiresAt: Date
     }
 
-    /// Password step of signing in: Cloud checks it, then asks the user's phone to approve when they
-    /// have one set up, or emails a code, or asks for the authenticator app's.
+    /// Checks once whether Cloud has version 2 accounts on.
+    @discardableResult
+    public func checkAccounts() async -> Bool {
+        let check = v2Check ?? Task { [accounts] in await accounts.available() }
+        v2Check = check
+        let on = await check.value
+        accountsV2 = on
+        return on
+    }
+
+    /// The domains a version 2 account's username can be at.
+    public nonisolated static let accountDomains = versionTwoDomains
+
+    /// For the sign-up form: whether `name` can be taken at `domain`, and what to say about it. Nil if it couldn't be checked.
+    public func checkName(_ name: String, domain: String) async -> (available: Bool, note: String)? {
+        switch try? await accounts.checkName(name) {
+        case .available(let name): (true, "\(name)@\(domain) is yours to take.")
+        case .taken: (false, "That name is taken.")
+        case .unavailable(let problem): (false, Self.nameProblems[problem] ?? "That name isn't available.")
+        case nil: nil
+        }
+    }
+
+    private nonisolated static let nameProblems = [
+        "too_short": "Use at least 3 characters.",
+        "too_long": "Use 40 characters or fewer.",
+        "bad_character": "Use letters, numbers, dots, dashes and underscores.",
+        "bad_start": "Start with a letter or number.",
+        "bad_end": "End with a letter or number.",
+        "double_separator": "Don't put two dots, dashes or underscores together.",
+        "reserved": "That name isn't available.",
+    ]
+
+    /// A version 2 account: a username, and keys made on this device. Shows the account's recovery key next.
+    public func createAccount(name: String, domain: String, password: String, confirmation: String) async throws {
+        guard password.count >= Self.minimumPasswordLength else { throw Failure.passwordTooShort }
+        guard password == confirmation else { throw Failure.passwordsDiffer }
+        let made: (signedIn: SignedIn, recoveryKey: String)
+        do {
+            made = try await accounts.signUp(name: name.trimmingCharacters(in: .whitespaces), domain: domain, password: password)
+        } catch AccountClientError.server(_, _, let message) {
+            throw Failure.message(message)
+        }
+        email = made.signedIn.account.mainAddress ?? name
+        showAccountKit(made.recoveryKey) { [weak self] in try await self?.finishSignInV2(made.signedIn, password: password) }
+    }
+
+    private func showAccountKit(_ recoveryKey: String, then: @escaping () async throws -> Void) {
+        afterKit = then
+        pendingRecoveryKey = recoveryKey
+        pendingKitIsAccount = true
+        phase = .recoveryKit
+    }
+
+    /// A username, address or (older accounts) email, and the password. Version 2 accounts sign in with OPAQUE, so the
+    /// password never leaves the device; version 1 accounts sign in the old way, then move to version 2.
     public func signIn(email: String, password: String) async throws {
+        if await checkAccounts() {
+            let name = email.trimmingCharacters(in: .whitespaces)
+            let result: SignInResult
+            do {
+                result = try await accounts.signIn(name: name, password: password)
+            } catch AccountClientError.server(_, _, let message) {
+                throw Failure.message(message)
+            }
+            switch result {
+            case .signedIn(let signedIn): return try await finishSignInV2(signedIn, password: password)
+            case .twoFactorRequired(let pending):
+                pendingTwoFactor = pending
+                self.email = name
+                pendingCredentials = (name, password)
+                phase = .verifyAuthenticator(name)
+                return
+            case .failed(let legacy):
+                if !legacy { throw Failure.message("Wrong username or password.") }
+            }
+        }
+        try await signInV1(email: email, password: password)
+    }
+
+    private func finishSignInV2(_ signedIn: SignedIn, password: String) async throws {
+        v2 = signedIn
+        accountV2 = true
+        try await finishSignIn(APIClient.CloudTokens(accessToken: signedIn.session.accessToken, refreshToken: signedIn.session.refreshToken),
+                               password: password)
+    }
+
+    /// Password step of the old sign-in: Cloud checks it, then asks the user's phone to approve when they
+    /// have one set up, or emails a code, or asks for the authenticator app's.
+    private func signInV1(email: String, password: String) async throws {
         let email = email.trimmingCharacters(in: .whitespaces).lowercased()
         let login = try await api.cloudLogin(email: email, password: password, approval: true)
         startSignIn(login, email: email, password: password)
@@ -235,7 +351,7 @@ public final class PassStore {
         guard let cloud = try await api.cloudApproval(id: approval.requestId, pollToken: approval.pollToken) else { return false }
         // The phone may have been answered after this screen moved on
         guard case .approveSignIn(let current) = phase, current.requestId == approval.requestId else { return false }
-        try await finishSignIn(cloud, password: password)
+        try await afterOldSignIn(cloud, password: password)
         return true
     }
 
@@ -254,7 +370,27 @@ public final class PassStore {
     public func verify(code: String) async throws {
         guard let (email, password) = pendingCredentials else { return }
         let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        try await finishSignIn(try await api.cloudVerify(email: email, password: password, code: code), password: password)
+        if let pending = pendingTwoFactor {
+            let signedIn: SignedIn
+            do {
+                signedIn = try await accounts.completeTwoFactor(pending, code: code)
+            } catch AccountClientError.server(_, _, let message) {
+                throw Failure.message(message)
+            }
+            pendingTwoFactor = nil
+            return try await finishSignInV2(signedIn, password: password)
+        }
+        try await afterOldSignIn(try await api.cloudVerify(email: email, password: password, code: code), password: password)
+    }
+
+    /// The old sign-in is done. With version 2 on, the account moves to it now, with the password just checked.
+    private func afterOldSignIn(_ cloud: APIClient.CloudTokens, password: String) async throws {
+        guard await checkAccounts() else { return try await finishSignIn(cloud, password: password) }
+        let session = AccountSession(accessToken: cloud.accessToken, refreshToken: cloud.refreshToken)
+        let up = try await accounts.upgrade(session: session, password: password)
+        accountV2 = true
+        v2 = SignedIn(session: session, account: up.account, accountKey: up.accountKey)
+        showAccountKit(up.recoveryKey) { [weak self] in try await self?.finishSignIn(cloud, password: password) }
     }
 
     /// After the second step (a code or the phone's approval): a Pass session, then the vault.
@@ -270,7 +406,10 @@ public final class PassStore {
             }.value
             pendingSignUp = created
             pendingCloudAccess = cloud.accessToken
+            // The account's recovery key reaches the vault (its key is sealed under the account key), so no second kit
+            if v2 != nil { return try await finishSignUp() }
             pendingRecoveryKey = VSP.recoveryKeyText(created.recoveryKey)
+            pendingKitIsAccount = false
             phase = .recoveryKit
             return
         }
@@ -285,7 +424,11 @@ public final class PassStore {
             masterKey: master, accountKeyPassword: session.account.account_key_password,
             privateKeys: session.account.private_keys
         ) else {
-            // The account password was reset by email since the vault was last sealed with it
+            // The account password changed (or was recovered) since the vault was last sealed with it
+            if (try? await resealFromAccountKey(session.account, password: password)) == true {
+                pendingCredentials = nil
+                return await syncAndPrepare()
+            }
             pendingSession = session
             phase = .unlockPassword(previous: true)
             return
@@ -296,8 +439,47 @@ public final class PassStore {
         await syncAndPrepare()
     }
 
+    /// Version 2: Pass's account key, sealed under the VaultSpec account key, so the account's recovery key (and a
+    /// password changed elsewhere) can still open the vault. Stored once per account key.
+    private func linkPassKey() async {
+        guard let signedIn = v2, let accountKey else { return }
+        if let stored = try? accounts.productKey(signedIn, product: "pass"), stored == accountKey { return }
+        do {
+            try await accounts.setProductKey(signedIn, product: "pass", key: accountKey)
+            v2 = SignedIn(session: signedIn.session, account: try await accounts.account(session: signedIn.session), accountKey: signedIn.accountKey)
+        } catch {}                              // tried again at the next sign-in
+    }
+
+    /// The vault was sealed with an earlier account password. With a version 2 sign-in, Pass's key comes from the
+    /// account key instead, and the vault is sealed again with the current password. False if that isn't possible.
+    private func resealFromAccountKey(_ keys: APIClient.AccountKeys, password: String) async throws -> Bool {
+        guard let signedIn = v2, let key = try accounts.productKey(signedIn, product: "pass") else { return false }
+        let privates = try VSP.decryptJSON(VSP.PrivateKeys.self, key, keys.private_keys, aad: VSP.AAD.privateKeys)
+        let credentials = try await Task.detached(priority: .userInitiated) {
+            try VSP.credentials(password: password, accountKey: key)
+        }.value
+        guard let salt = Data(base64URL: credentials.salt), let authKey = Data(base64URL: credentials.auth_key) else { return false }
+        let signature = try VSP.sign(privates, VSP.resetUnlockMessage(userID: keys.user_id, salt: salt, authKey: authKey))
+        let reauth = try await accounts.reauth(session: signedIn.session, password: password)
+        try await api.resetSecondPassword(cloudToken: signedIn.session.accessToken, proof: .reauthToken(reauth), new: credentials,
+                                          signature: signature, unlockMode: "account")
+        var updated = keys
+        updated.kdf = credentials.kdf
+        updated.salt = credentials.salt
+        updated.account_key_password = credentials.account_key_password
+        updated.unlock_mode = "account"
+        try open(updated, accountKey: key, keys: privates)
+        return true
+    }
+
     /// After the recovery kit: creates the Pass account and opens it.
     public func finishSignUp() async throws {
+        // Kept until it works, so Continue can be pressed again after a failure
+        if let then = afterKit {
+            afterKit = nil
+            do { try await then() } catch { if afterKit == nil { afterKit = then }; throw error }
+            return
+        }
         guard let pendingSignUp else { return }
         let access = try await freshCloudAccess(pendingCloudAccess)
         let session = try await api.setup(cloudToken: access, device: deviceName, registration: pendingSignUp.registration)
@@ -338,6 +520,9 @@ public final class PassStore {
     }
 
     public func cancelSignUp() {
+        afterKit = nil
+        pendingTwoFactor = nil
+        v2 = nil
         pendingSignUp = nil
         pendingRecoveryKey = nil
         pendingCredentials = nil
@@ -401,6 +586,7 @@ public final class PassStore {
 
     public func lock() {
         guard phase == .unlocked, !isDemo else { return }
+        v2 = nil
         accountKey = nil
         privateKeys = nil
         keyPins = nil
@@ -421,6 +607,8 @@ public final class PassStore {
     }
 
     public func signOut() async {
+        v2 = nil
+        accountV2 = false
         await reporter.flush()
         reporter.clear()
         await api.logout()
@@ -512,6 +700,7 @@ public final class PassStore {
     }
 
     private func prepare() async {
+        await linkPassKey()
         await sync()
         // Every account starts with one vault
         if lastSyncError == nil, !vaults.contains(where: { $0.orgID == nil }) {
@@ -920,15 +1109,47 @@ public final class PassStore {
         account = updated
     }
 
+    /// Checks the VaultSpec account password; throws if it's wrong. Version 1 accounts send it to Cloud; version 2
+    /// accounts prove it with OPAQUE (/v2/reauth), and the reauth token stands in for it at Pass.
+    private func accountPasswordProof(_ password: String, access: String) async throws -> APIClient.AccountProof {
+        if accountV2 {
+            do {
+                return .reauthToken(try await accounts.reauth(session: AccountSession(accessToken: access, refreshToken: ""), password: password))
+            } catch AccountError.WrongPassword {
+                throw Failure.message("Incorrect account password.")
+            }
+        }
+        do {
+            try await api.cloudVerifyPassword(accessToken: access, password: password)
+        } catch let failure as APIClient.Failure where failure.code == "invalid_credentials" {
+            throw Failure.message("Incorrect account password.")
+        }
+        return .password(password)
+    }
+
     /// The VaultSpec account password (also the authenticator's). Re-seals the vault too when it unlocks it.
     public func changeAccountPassword(current: String, new: String, confirmation: String) async throws {
-        guard new.count >= 8 else { throw Failure.message("Use at least 8 characters.") }
+        let least = accountV2 ? Self.minimumPasswordLength : 8
+        guard new.count >= least else { throw Failure.message("Use at least \(least) characters.") }
         guard new == confirmation else { throw Failure.passwordsDiffer }
         // Check before changing anything, so the vault never ends up sealed with a password it doesn't know
         let currentMaster = usesSecondPassword ? nil
             : try await verifyUnlockPassword(current, error: .message("Incorrect account password."))
-        let tokens = try await api.cloudChangePassword(accessToken: try await freshCloudAccess(), current: current, new: new)
-        try? Keychain.save(Data(tokens.refreshToken.utf8), as: .cloudRefreshToken)
+        if accountV2 {
+            let refresh = Keychain.read(.cloudRefreshToken).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            let session = AccountSession(accessToken: try await freshCloudAccess(), refreshToken: refresh)
+            let next: AccountSession
+            do {
+                next = try await accounts.changePassword(session: session, account: try await accounts.account(session: session),
+                                                         current: current, new: new)
+            } catch AccountError.WrongPassword {
+                throw Failure.message("Incorrect account password.")
+            }
+            try? Keychain.save(Data(next.refreshToken.utf8), as: .cloudRefreshToken)
+        } else {
+            let tokens = try await api.cloudChangePassword(accessToken: try await freshCloudAccess(), current: current, new: new)
+            try? Keychain.save(Data(tokens.refreshToken.utf8), as: .cloudRefreshToken)
+        }
         if let currentMaster { try await reseal(currentMaster: currentMaster, password: new, mode: "account") }
     }
 
@@ -1006,9 +1227,10 @@ public final class PassStore {
             throw Failure.message("Couldn't set the new password. Try again.")
         }
         let signature = try VSP.sign(privateKeys, VSP.resetUnlockMessage(userID: updated.keys.user_id, salt: salt, authKey: authKey))
+        let access = try await freshCloudAccess()
+        let proof = try await accountPasswordProof(accountPassword, access: access)
         do {
-            try await api.resetSecondPassword(cloudToken: try await freshCloudAccess(), accountPassword: accountPassword,
-                                              new: credentials, signature: signature)
+            try await api.resetSecondPassword(cloudToken: access, proof: proof, new: credentials, signature: signature)
         } catch let failure as APIClient.Failure where failure.code == "invalid_credentials" {
             throw Failure.message("Incorrect account password.")
         }
@@ -1029,11 +1251,7 @@ public final class PassStore {
     /// Back to unlocking with the account password, which VaultSpec confirms first.
     public func removeSecondPassword(secondPassword: String, accountPassword: String) async throws {
         let master = try await verifyUnlockPassword(secondPassword, error: .message("Incorrect second password."))
-        do {
-            try await api.cloudVerifyPassword(accessToken: try await freshCloudAccess(), password: accountPassword)
-        } catch let failure as APIClient.Failure where failure.code == "invalid_credentials" {
-            throw Failure.message("Incorrect account password.")
-        }
+        _ = try await accountPasswordProof(accountPassword, access: try await freshCloudAccess())
         try await reseal(currentMaster: master, password: accountPassword, mode: "account")
     }
 

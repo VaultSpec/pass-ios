@@ -576,15 +576,27 @@ public actor APIClient {
                                             body: Body(current_auth_key: currentAuthKey.base64URL, new: new, unlock_mode: unlockMode))
     }
 
-    /// Forgot the second password: replaces it from this device, where the vault is open.
-    public func resetSecondPassword(cloudToken: String, accountPassword: String, new: VSP.NewCredentials,
-                                    signature: VSP.Signature) async throws {
+    /// How Pass checks the VaultSpec account password: the password (version 1 accounts) or a reauth token (version 2).
+    public nonisolated enum AccountProof: Sendable {
+        case password(String)
+        case reauthToken(String)
+    }
+
+    /// Forgot the second password: replaces it from this device, where the vault is open. With `unlockMode` "account",
+    /// re-seals the vault under an account password changed elsewhere (version 2: Pass's key came from the account key).
+    public func resetSecondPassword(cloudToken: String, proof: AccountProof, new: VSP.NewCredentials,
+                                    signature: VSP.Signature, unlockMode: String = "second_password") async throws {
         struct Body: Encodable {
-            let cloud_token: String; let account_password: String; let new: VSP.NewCredentials
-            let unlock_mode = "second_password"; let signature: VSP.Signature
+            let cloud_token: String; let account_password: String?; let account_reauth_token: String?
+            let new: VSP.NewCredentials; let unlock_mode: String; let signature: VSP.Signature
         }
-        let _: Empty = try await authorized("POST", "/auth/second-password/reset",
-                                            body: Body(cloud_token: cloudToken, account_password: accountPassword, new: new, signature: signature))
+        let body: Body = switch proof {
+        case .password(let password):
+            Body(cloud_token: cloudToken, account_password: password, account_reauth_token: nil, new: new, unlock_mode: unlockMode, signature: signature)
+        case .reauthToken(let token):
+            Body(cloud_token: cloudToken, account_password: nil, account_reauth_token: token, new: new, unlock_mode: unlockMode, signature: signature)
+        }
+        let _: Empty = try await authorized("POST", "/auth/second-password/reset", body: body)
     }
 
     public func deleteAccount(authKey: Data) async throws {

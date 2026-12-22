@@ -57,7 +57,101 @@ struct WelcomeView: View {
     }
 }
 
+/// Version 2 accounts (a username) when Cloud has them on; else the older email sign-up.
 struct SignUpView: View {
+    @Environment(PassStore.self) private var store
+
+    var body: some View {
+        Group {
+            if store.accountsV2 == true { CreateAccountView() } else { EmailSignUpView() }
+        }
+        .task { await store.checkAccounts() }
+    }
+}
+
+/// A username at vaultspecmail.com or vaultspec.me. Keys are made on this device; the password never leaves it.
+struct CreateAccountView: View {
+    @Environment(PassStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
+    @State private var name = ""
+    @State private var domain = PassStore.accountDomains[0]
+    @State private var password = ""
+    @State private var confirmation = ""
+    @State private var check: (available: Bool, note: String)?
+    @State private var working = false
+    @State private var error: String?
+    @FocusState private var focus: FormField?
+
+    var body: some View {
+        let p = PassColors.current(scheme)
+        CenteredScroll {
+            VStack(spacing: 22) {
+                VStack(spacing: 10) {
+                    Text("Create Your Account").font(.title.weight(.bold)).foregroundStyle(p.text)
+                    Text("One VaultSpec account for Pass, Authenticator and what comes next. Your keys are made on this device; your password never leaves it.")
+                        .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                VStack(spacing: 12) {
+                    PassField(title: "Username", text: $name, content: .username, symbol: "person",
+                              focus: $focus, field: .email)
+                        .textInputAutocapitalization(.never)
+                        .submitLabel(.next).onSubmit { focus = .password }
+                    Picker("Domain", selection: $domain) {
+                        ForEach(PassStore.accountDomains, id: \.self) { Text("@\($0)").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    if let check {
+                        Text(check.note).font(.footnote)
+                            .foregroundStyle(check.available ? p.muted : Color.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    PassField(title: "Password", text: $password, secure: true, content: .newPassword, symbol: "key",
+                              focus: $focus, field: .password)
+                        .submitLabel(.next).onSubmit { focus = .confirmation }
+                    PassField(title: "Confirm password", text: $confirmation, secure: true, content: .newPassword,
+                              symbol: "checkmark.shield", focus: $focus, field: .confirmation)
+                        .submitLabel(.go).onSubmit(submit)
+                }
+                StrengthMeter(password: password).padding(.horizontal, 6)
+                Text("At least \(PassStore.minimumPasswordLength) characters. A few unrelated words make a strong, memorable password.")
+                    .font(.footnote).foregroundStyle(p.muted).frame(maxWidth: .infinity, alignment: .leading)
+                ErrorText(message: error)
+                PrimaryButton(title: "Continue", working: working, workingTitle: "Making your keys…", action: submit)
+                    .disabled(!ready)
+            }
+            .padding(24)
+            .frame(maxWidth: 520)
+        }
+        .background { Backdrop() }
+        .navigationTitle("")
+        .onAppear { focus = .email }
+        .task(id: "\(name)@\(domain)") {
+            check = nil
+            let name = name.trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { return }
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            check = await store.checkName(name, domain: domain)
+        }
+    }
+
+    private var ready: Bool { check?.available == true && !password.isEmpty && !confirmation.isEmpty }
+
+    private func submit() {
+        guard ready, !working else { return }
+        focus = nil
+        working = true
+        error = nil
+        Task {
+            defer { working = false }
+            do { try await store.createAccount(name: name, domain: domain, password: password, confirmation: confirmation) }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+struct EmailSignUpView: View {
     @Environment(PassStore.self) private var store
     @Environment(\.colorScheme) private var scheme
     @State private var email = ""
@@ -127,13 +221,16 @@ struct RecoveryKitView: View {
 
     var body: some View {
         let key = store.pendingRecoveryKey ?? ""
+        let forAccount = store.pendingKitIsAccount
         let p = PassColors.current(scheme)
         CenteredScroll {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
                     Image(systemName: "lifepreserver").font(.system(size: 44, weight: .medium)).foregroundStyle(p.accentText)
                     Text("Save Your Recovery Key").font(.title.weight(.bold)).foregroundStyle(p.text)
-                    Text("Your vault is encrypted with your password. If it's ever reset and you've forgotten the old one, this key is the only way back in. VaultSpec can't recover your vault for you.")
+                    Text(forAccount
+                         ? "If you forget your password, this key is the only way back into your VaultSpec account and your vault. VaultSpec never sees it and can't recover your account for you."
+                         : "Your vault is encrypted with your password. If it's ever reset and you've forgotten the old one, this key is the only way back in. VaultSpec can't recover your vault for you.")
                         .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -157,7 +254,7 @@ struct RecoveryKitView: View {
                                 .frame(maxWidth: .infinity)
                                 .frame(height: ControlSize.medium)
                         }
-                        ShareLink(item: "VaultSpec Pass recovery key for \(store.email)\n\(key)") {
+                        ShareLink(item: "\(forAccount ? "VaultSpec account" : "VaultSpec Pass") recovery key for \(store.email)\n\(key)") {
                             Label("Save or Print", systemImage: "square.and.arrow.up")
                                 .frame(maxWidth: .infinity)
                                 .frame(height: ControlSize.medium)
@@ -174,7 +271,7 @@ struct RecoveryKitView: View {
                     .padding(16)
                     .passCard(radius: Radius.medium)
                 ErrorText(message: error)
-                PrimaryButton(title: "Set Up Pass", working: working) {
+                PrimaryButton(title: forAccount ? "Continue" : "Set Up Pass", working: working) {
                     working = true
                     error = nil
                     Task {
@@ -414,12 +511,12 @@ struct SignInView: View {
                 VStack(spacing: 10) {
                     LogoBadge(size: 64)
                     Text("Sign In").font(.title.weight(.bold)).foregroundStyle(p.text)
-                    Text("Use your VaultSpec account, the same one as VaultSpec Authenticator. Next you'll enter a code from your email or authenticator app.")
+                    Text("Use your VaultSpec account, the same one as VaultSpec Authenticator.")
                         .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(spacing: 12) {
-                    PassField(title: "Email", text: $email, content: .username, keyboard: .emailAddress, symbol: "envelope",
+                    PassField(title: "Username or email", text: $email, content: .username, keyboard: .emailAddress, symbol: "envelope",
                               focus: $focus, field: .email)
                         .submitLabel(.next).onSubmit { focus = .password }
                     PassField(title: "Account password", text: $password, secure: true, content: .password, symbol: "key",
