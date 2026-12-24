@@ -17,6 +17,7 @@ struct HomeView: View {
     @State private var pickingVault = false
     @State private var managingVaults = false
     @State private var manageAfterPicker = false
+    @State private var touring = false
 
     private struct EditRequest: Identifiable {
         let id = UUID()
@@ -61,6 +62,24 @@ struct HomeView: View {
                 }
             }
             .animation(.snappy(duration: 0.2), value: detailOpen)
+        }
+        .overlayPreferenceValue(TourTargetsKey.self) { anchors in
+            if touring {
+                GeometryReader { proxy in
+                    TourOverlay(steps: tourSteps, rects: anchors.mapValues { proxy[$0] }, area: proxy.size) {
+                        touring = false
+                        TourSeen.set(tourWho)
+                    }
+                }
+                .ignoresSafeArea()
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: touring)
+        .task(id: tourWho) {
+            guard !TourSeen.get(tourWho) else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { touring = true }
         }
         .sheet(isPresented: $creating) {
             NewItemSheet { type in
@@ -130,7 +149,7 @@ struct HomeView: View {
                 editing = EditRequest(item: nil, kind: .login, prefill: prefill)
             })
         case .settings:
-            SettingsView(embedded: true)
+            SettingsView(embedded: true, onTour: { tab = .vault; touring = true })
         case .vault:
             VaultPane(
                 filter: $filter,
@@ -143,6 +162,35 @@ struct HomeView: View {
                 onAddCode: { editing = EditRequest(item: nil, kind: .oneTimeCode) }
             )
         }
+    }
+
+    private var tourWho: String { store.email.isEmpty ? "vault" : store.email }
+
+    private var tourSteps: [TourStep] {
+        let biometry = store.biometryName ?? "Face ID"
+        return [
+            TourStep(title: "A quick look around",
+                     text: "Your vault is encrypted on this device before anything is synced. Here's where things are; it takes under a minute.",
+                     before: { tab = .vault; selectedId = nil; filter = .all; search = ""; creating = false }),
+            TourStep(title: "Find anything",
+                     text: "Search titles, usernames and websites. The button on the right narrows the list to one kind of item.",
+                     targets: ["search"], round: true, before: { tab = .vault; selectedId = nil }),
+            TourStep(title: "Codes live with their logins",
+                     text: "Codes shows every two-factor code in one place, counting down. Each one also sits on the login it belongs to, ready after the password.",
+                     targets: ["chip.codes", "side.codes"]),
+            TourStep(title: "Copy without opening",
+                     text: "The buttons on an item copy its password or one-time code in one tap. Tap the item itself for everything else.",
+                     targets: ["item.first"]),
+            TourStep(title: "Add something",
+                     text: "Save a login, card, API key or note, or make a strong password with the generator. It's encrypted here before it's synced.",
+                     targets: ["new"], round: true),
+            TourStep(title: "Password Health",
+                     text: "Health points out weak and reused passwords, and checks for ones in known breaches without your passwords leaving this device.",
+                     targets: ["tab.health"]),
+            TourStep(title: "Make it yours",
+                     text: "AutoFill, unlocking with \(biometry), vaults and your account are in Settings. You can replay this tour from there.",
+                     targets: ["tab.settings"]),
+        ]
     }
 
     private func open(_ item: Item) {
@@ -277,6 +325,7 @@ private struct ItemListPane: View {
                     SearchPill(text: $search, results: visible.count, filterActive: isType) {
                         showingFilter = true
                     }
+                    .tourTarget("search")
 
                     FilterChips(filter: $filter)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -330,6 +379,7 @@ private struct ItemListPane: View {
                         .padding(.top, Space.lg)
                     } else {
                         let favorites = visible.filter(\.payload.favorite)
+                        let firstRow = home && !favorites.isEmpty ? "fav-\(favorites[0].id)" : "all-\(visible[0].id)"
                         if home, !favorites.isEmpty {
                             SectionTitle(title: "Favorites",
                                          action: favorites.count > 3 ? "See All" : nil,
@@ -340,6 +390,7 @@ private struct ItemListPane: View {
                             ForEach(favorites.prefix(3).map { ListRow(id: "fav-\($0.id)", item: $0) }) { row in
                                 ItemCard(item: row.item, selected: row.item.id == selectedId, onCopy: { copy(row.item, $0, $1) },
                                          onSelect: { onSelect(row.item) })
+                                .tourTarget("item.first", on: row.id == firstRow)
                             }
                         }
                         SectionTitle(title: home ? "All Items" : filter.heading, action: "\(visible.count)")
@@ -347,6 +398,7 @@ private struct ItemListPane: View {
                         ForEach(visible.map { ListRow(id: "all-\($0.id)", item: $0) }) { row in
                             ItemCard(item: row.item, selected: row.item.id == selectedId, onCopy: { copy(row.item, $0, $1) },
                                      onSelect: { onSelect(row.item) })
+                            .tourTarget("item.first", on: row.id == firstRow)
                         }
                     }
                 }

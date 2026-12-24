@@ -8,6 +8,8 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.navClearance) private var clearance
     var embedded = false
+    /// Replays the tour of the vault; the group is left out when there's nothing to replay it in.
+    var onTour: (() -> Void)?
     @AppStorage(AutoLock.key) private var autoLock = AutoLock.default
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var showingPassword = false
@@ -64,6 +66,12 @@ struct SettingsView: View {
                     settingsGroup("Vaults") {
                         settingsAction("Vaults & File Storage", symbol: "square.stack.3d.up",
                                        detail: "\(store.vaults.count)") { showingVaults = true }
+                    }
+
+                    if let onTour {
+                        settingsGroup("Getting Around") {
+                            settingsAction("Show the Tour Again", symbol: "safari") { onTour() }
+                        }
                     }
 
                     settingsGroup("AutoFill") {
