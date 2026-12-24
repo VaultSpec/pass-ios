@@ -29,7 +29,7 @@ struct MacVaultEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(vault != nil ? "Edit Vault" : org.map { "New Vault at \($0.name)" } ?? "New Vault").font(.title2.weight(.semibold))
+            Text(vault != nil ? "Edit Vault" : org.map { "New Vault at \($0.name)" } ?? "New Vault").font(.passTitle(.title2))
             TextField("Name", text: $name, prompt: Text("e.g. Work"))
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.large)

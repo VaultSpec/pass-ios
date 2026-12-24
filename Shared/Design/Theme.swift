@@ -1,50 +1,60 @@
 import SwiftUI
 import PassCore
 
-/// Monochrome solid surfaces with one brand colour: Ember. Mirrors Android Theme.kt.
+/// The VaultSpec family look, as in Mail: paper and navy ink by day, navy paper at night, hairline rows. Ember is
+/// Pass's one action colour (primary buttons); selection and links use ink and link blue. Mirrors Android Theme.kt
+/// and the web app's styles.css.
 enum PassColors {
     struct Palette {
         let background, surface, raised, pressed, well: Color
         let outline, strong, highlight: Color
         let text, muted, faint: Color
-        /// Fills for selected and primary controls; text/icons use accentText.
+        /// Fills for primary controls; text/icons use accentText.
         let accent, onAccent, accentText: Color
+        /// Navy ink for selection and filled secondary marks, and the blue for links.
+        let ink, onInk, link: Color
         let dark: Bool
     }
 
     static let dark = Palette(
-        background: Color(red: 0x0B / 255, green: 0x0B / 255, blue: 0x0C / 255),
-        surface: Color(red: 0x1B / 255, green: 0x1B / 255, blue: 0x1E / 255),
-        raised: Color(red: 0x26 / 255, green: 0x26 / 255, blue: 0x2A / 255),
-        pressed: Color(red: 0x2E / 255, green: 0x2E / 255, blue: 0x33 / 255),
-        well: Color(red: 0x0E / 255, green: 0x0E / 255, blue: 0x10 / 255),
-        outline: Color(red: 0x29 / 255, green: 0x29 / 255, blue: 0x2D / 255),
-        strong: Color(red: 0x3A / 255, green: 0x3A / 255, blue: 0x40 / 255),
-        highlight: Color.white.opacity(0.07),
-        text: Color(red: 0xF5 / 255, green: 0xF5 / 255, blue: 0xF7 / 255),
-        muted: Color(red: 0x9A / 255, green: 0x9A / 255, blue: 0xA3 / 255),
-        faint: Color(red: 0x6B / 255, green: 0x6B / 255, blue: 0x73 / 255),
-        accent: Color(red: 0xD8 / 255, green: 0x3A / 255, blue: 0x16 / 255),
+        background: Color(hex: 0x0D1322),
+        surface: Color(hex: 0x152035),
+        raised: Color(hex: 0x1C2842),
+        pressed: Color(hex: 0x24314F),
+        well: Color(hex: 0x101828),
+        outline: Color(hex: 0x222E47),
+        strong: Color(hex: 0x34425F),
+        highlight: .clear,
+        text: Color(hex: 0xEEF1F7),
+        muted: Color(hex: 0xA0AAC0),
+        faint: Color(hex: 0x8E99B2),
+        accent: Color(hex: 0xD83A16),
         onAccent: .white,
-        accentText: Color(red: 1, green: 0x6A / 255, blue: 0x45 / 255),
+        accentText: Color(hex: 0xFF8A66),
+        ink: Color(hex: 0xE8ECF5),
+        onInk: Color(hex: 0x101A2E),
+        link: Color(hex: 0xA9BFF2),
         dark: true
     )
 
     static let light = Palette(
-        background: Color(red: 0xF2 / 255, green: 0xF2 / 255, blue: 0xF4 / 255),
+        background: Color(hex: 0xFBFBF8),
         surface: .white,
-        raised: Color(red: 0xEB / 255, green: 0xEB / 255, blue: 0xEE / 255),
-        pressed: Color(red: 0xE2 / 255, green: 0xE2 / 255, blue: 0xE6 / 255),
-        well: Color(red: 0xF2 / 255, green: 0xF2 / 255, blue: 0xF4 / 255),
-        outline: Color(red: 0xE4 / 255, green: 0xE4 / 255, blue: 0xE8 / 255),
-        strong: Color(red: 0xD4 / 255, green: 0xD4 / 255, blue: 0xDA / 255),
-        highlight: .white,
-        text: Color(red: 0x13 / 255, green: 0x1A / 255, blue: 0x2E / 255),
-        muted: Color(red: 0x5B / 255, green: 0x64 / 255, blue: 0x78 / 255),
-        faint: Color(red: 0x9A / 255, green: 0xA1 / 255, blue: 0xB2 / 255),
-        accent: Color(red: 0xD8 / 255, green: 0x3A / 255, blue: 0x16 / 255),
+        raised: Color(hex: 0xEEF0F4),
+        pressed: Color(hex: 0xE4E8EF),
+        well: Color(hex: 0xF4F5F8),
+        outline: Color(hex: 0xE1E5EC),
+        strong: Color(hex: 0xC6CDD9),
+        highlight: .clear,
+        text: Color(hex: 0x16213A),
+        muted: Color(hex: 0x56607A),
+        faint: Color(hex: 0x626B82),
+        accent: Color(hex: 0xD83A16),
         onAccent: .white,
-        accentText: Color(red: 0xC4 / 255, green: 0x34 / 255, blue: 0x1A / 255),
+        accentText: Color(hex: 0xBF3010),
+        ink: Color(hex: 0x16213A),
+        onInk: .white,
+        link: Color(hex: 0x24448A),
         dark: false
     )
 
@@ -55,12 +65,15 @@ enum Accent {
     static func text(_ scheme: ColorScheme) -> Color { PassColors.current(scheme).accentText }
 }
 
-let Ember = Color(red: 1, green: 0x5A / 255, blue: 0x36 / 255)
-let Magenta = Color(red: 1, green: 0x2E / 255, blue: 0x7E / 255)
-let Danger = Color(red: 1, green: 0x5A / 255, blue: 0x5F / 255)
-let Warning = Color(red: 1, green: 0xB0 / 255, blue: 0x20 / 255)
-let Success = Color(red: 0x34 / 255, green: 0xD3 / 255, blue: 0x99 / 255)
-let Favorite = Color(red: 1, green: 0xD2 / 255, blue: 0x3F / 255)
+/// Pass's ember, the logo and primary-button colour.
+let Ember = Color(red: 0xD8 / 255, green: 0x3A / 255, blue: 0x16 / 255)
+/// Was the second stop of the old ember-to-magenta gradient; now the family's link blue, for the few places that
+/// needed a second colour.
+let Magenta = Color(red: 0x3B / 255, green: 0x63 / 255, blue: 0xB8 / 255)
+let Danger = Color(red: 0xD9 / 255, green: 0x4A / 255, blue: 0x42 / 255)
+let Warning = Color(red: 0xC8 / 255, green: 0x8A / 255, blue: 0x1C / 255)
+let Success = Color(red: 0x3F / 255, green: 0x9A / 255, blue: 0x6E / 255)
+let Favorite = Color(red: 0xC9 / 255, green: 0x8A / 255, blue: 0x1E / 255)
 
 enum Space {
     static let xs: CGFloat = 4
@@ -72,9 +85,9 @@ enum Space {
 }
 
 enum Radius {
-    static let small: CGFloat = 14
-    static let medium: CGFloat = 24
-    static let large: CGFloat = 30
+    static let small: CGFloat = 10
+    static let medium: CGFloat = 14
+    static let large: CGFloat = 18
 }
 
 enum ControlSize {
@@ -135,24 +148,18 @@ extension Color {
     }
 }
 
-/// Primary actions: Ember → magenta, deep enough for white labels.
+/// Primary actions: solid Ember, deep enough for white labels. Kept as a gradient type so call sites don't change.
 enum BrandGradient {
-    static let fill = LinearGradient(
-        colors: [Color(red: 0xD8 / 255, green: 0x3A / 255, blue: 0x16 / 255),
-                 Color(red: 0xD4 / 255, green: 0x1F / 255, blue: 0x63 / 255)],
-        startPoint: .leading, endPoint: .trailing
-    )
+    static let fill = LinearGradient(colors: [Ember, Ember], startPoint: .leading, endPoint: .trailing)
 }
 
+/// The logo tile: solid Ember, as on the web and Android.
 enum LogoGradient {
-    static let fill = LinearGradient(
-        colors: [Ember, Magenta],
-        startPoint: .topLeading, endPoint: .bottomTrailing
-    )
+    static let fill = LinearGradient(colors: [Ember, Ember], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
 extension View {
-    /// Solid card: one tone up from the page with a lit top edge.
+    /// A card: white (navy at night) on the paper with a hairline edge.
     func passCard(radius: CGFloat = Radius.medium, selected: Bool = false) -> some View {
         modifier(PassCardModifier(radius: radius, selected: selected, pill: false))
     }
@@ -173,9 +180,9 @@ private struct PassCardModifier: ViewModifier {
         Group {
             if pill {
                 content
-                    .background(selected ? p.pressed : p.surface, in: Capsule(style: .continuous))
+                    .background(selected ? p.pressed : p.surface, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                     .overlay {
-                        Capsule(style: .continuous)
+                        RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
                             .strokeBorder(borderStyle(p), lineWidth: 1)
                     }
             } else {
@@ -191,12 +198,7 @@ private struct PassCardModifier: ViewModifier {
     }
 
     private func borderStyle(_ p: PassColors.Palette) -> AnyShapeStyle {
-        if selected { return AnyShapeStyle(p.accent.opacity(0.7)) }
-        if p.dark {
-            return AnyShapeStyle(LinearGradient(
-                colors: [Color.white.opacity(0.10), Color.white.opacity(0.02)],
-                startPoint: .top, endPoint: .bottom))
-        }
+        if selected { return AnyShapeStyle(p.text) }
         return AnyShapeStyle(p.outline)
     }
 }

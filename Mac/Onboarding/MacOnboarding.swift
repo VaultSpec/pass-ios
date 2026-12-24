@@ -34,15 +34,9 @@ private struct Card<Content: View>: View {
 private struct BrandPanel: View {
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            MeshGradient(width: 3, height: 3, points: [
-                [0, 0], [0.5, 0], [1, 0],
-                [0, 0.55], [0.6, 0.5], [1, 0.45],
-                [0, 1], [0.45, 1], [1, 1],
-            ], colors: [
-                Color(hex: 0x121214), Color(hex: 0x121214), Color(hex: 0x16121A),
-                Color(hex: 0x2A1210), Color(hex: 0x1A1216), Color(hex: 0x141218),
-                Ember.opacity(0.85), Magenta.opacity(0.55), Color(hex: 0x1E1020),
-            ])
+            // Navy paper with the security tint, the inside of a VaultSpec envelope
+            Color(hex: 0x0D1322)
+            SecurityTint().opacity(0.55)
             LogoMark()
                 .foregroundStyle(.white.opacity(0.05))
                 .frame(width: 240, height: 240)
@@ -109,7 +103,7 @@ private struct AuthField: ViewModifier {
             .background(p.surface, in: .rect(cornerRadius: 10, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(focused ? p.accent : p.outline, lineWidth: focused ? 1.5 : 1)
+                    .strokeBorder(focused ? p.link : p.outline, lineWidth: focused ? 1.5 : 1)
             }
             .animation(.easeOut(duration: 0.15), value: focused)
     }

@@ -1,14 +1,16 @@
 import SwiftUI
 import CoreText
 
-/// Schibsted Grotesk, the typeface vaultspec.me uses (SIL Open Font Licence, AppResources/fonts), for item details
-/// and the item editor. Values that must line up (codes, keys, card numbers) stay monospaced.
+/// The VaultSpec family's typefaces, as in Mail (SIL Open Font Licence, AppResources/fonts): Public Sans for item
+/// details and the editor, Source Serif 4 for titles. Values that must line up (codes, keys, card numbers) stay
+/// monospaced.
 enum PassFont {
-    static let family = "Schibsted Grotesk"
+    static let family = "Public Sans"
+    static let serif = "Source Serif 4"
 
     private static let registered: Bool = {
         var any = false
-        for name in ["SchibstedGrotesk-Variable", "SchibstedGrotesk-Italic-Variable"] {
+        for name in ["PublicSans-Variable", "SourceSerif4-Variable"] {
             guard let url = AppBundle.resources.url(forResource: name, withExtension: "ttf") else { continue }
             // Fails harmlessly if another part of the process registered it first.
             any = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil) || any
@@ -57,5 +59,11 @@ extension Font {
     static func pass(_ style: Font.TextStyle, weight: Font.Weight = .regular) -> Font {
         PassFont.register()
         return .custom(PassFont.family, size: PassFont.size(style), relativeTo: style).weight(weight)
+    }
+
+    /// A title in Source Serif 4, set like a letterhead: semibold, following Dynamic Type.
+    static func passTitle(_ style: Font.TextStyle = .title2, weight: Font.Weight = .semibold) -> Font {
+        PassFont.register()
+        return .custom(PassFont.serif, size: PassFont.size(style), relativeTo: style).weight(weight)
     }
 }

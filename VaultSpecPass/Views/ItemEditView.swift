@@ -98,7 +98,7 @@ struct ItemEditView: View {
                 RoundAction(symbol: "xmark", label: "Cancel", bordered: true) { dismiss() }
                     .disabled(working)
                 Text(working && !newFiles.isEmpty ? "Uploading…" : item == nil ? "New \(kind.label)" : "Edit")
-                    .font(.title3.weight(.semibold))
+                    .font(.passTitle(.title3))
                     .foregroundStyle(p.text)
                     .frame(maxWidth: .infinity)
                 if working {
@@ -126,7 +126,7 @@ struct ItemEditView: View {
                                 TypeTile(type: editType == .other ? kind : editType, size: 56)
                             }
                             TextField(editType == .login ? "Name (e.g. GitHub)" : "Title", text: $title)
-                                .font(.pass(.title3, weight: .semibold))
+                                .font(.passTitle(.title3))
                                 .foregroundStyle(p.text)
                                 .focused($titleFocused)
                                 .submitLabel(.done)
@@ -166,7 +166,7 @@ struct ItemEditView: View {
                         Toggle(isOn: $favorite) {
                             Label("Favorite", systemImage: "star")
                         }
-                        .tint(p.accent)
+                        .tint(p.ink)
                         .padding(Space.lg)
                     }
 
@@ -248,9 +248,9 @@ struct ItemEditView: View {
                                 HStack(spacing: Space.md) {
                                     Image(systemName: "plus")
                                         .font(.system(size: 12, weight: .bold))
-                                        .foregroundStyle(p.onAccent)
+                                        .foregroundStyle(p.onInk)
                                         .frame(width: 28, height: 28)
-                                        .background(p.accent, in: Circle())
+                                        .background(p.ink, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                                     Text("Add Field")
                                         .font(.body.weight(.semibold))
                                         .foregroundStyle(p.text)
@@ -297,7 +297,7 @@ struct ItemEditView: View {
                             VStack(alignment: .leading, spacing: Space.sm) {
                                 Picker("Save in", selection: $vaultID) { VaultOptions() }
                                     .pickerStyle(.menu)
-                                    .tint(p.accentText)
+                                    .tint(p.link)
                                 WorkVaultHint(vaultID: $vaultID, isNewLogin: editType == .login, urls: urls, username: values["username"] ?? "")
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -378,7 +378,7 @@ struct ItemEditView: View {
             vaultID = item?.vaultID ?? defaultVault.flatMap { id in editableVaults.first { $0.id == id }?.id }
                 ?? editableVaults.first?.id ?? ""
         }
-        .tint(p.accentText)
+        .tint(p.link)
     }
 
     private var cannotSave: Bool {
@@ -697,7 +697,7 @@ struct MonthYearPicker: View {
             Text(label).font(.caption.weight(.semibold)).foregroundStyle(p.muted)
             DatePicker("", selection: date, displayedComponents: [.date])
                 .labelsHidden()
-                .tint(p.accentText)
+                .tint(p.link)
         }
         .onAppear {
             if value.isEmpty {
@@ -927,11 +927,11 @@ struct GeneratorView: View {
         switch mode {
         case .password:
             stepper("Length", value: Binding(get: { Int(length) }, set: { length = Double($0) }), range: 8...64, p)
-            Slider(value: $length, in: 8...64, step: 1).tint(p.accent)
-            Toggle("Uppercase", isOn: $uppercase).tint(p.accent)
-            Toggle("Numbers", isOn: $digits).tint(p.accent)
-            Toggle("Symbols", isOn: $symbols).tint(p.accent)
-            Toggle("Avoid look-alikes (0 O 1 l I)", isOn: $avoidAmbiguous).tint(p.accent)
+            Slider(value: $length, in: 8...64, step: 1).tint(p.ink)
+            Toggle("Uppercase", isOn: $uppercase).tint(p.ink)
+            Toggle("Numbers", isOn: $digits).tint(p.ink)
+            Toggle("Symbols", isOn: $symbols).tint(p.ink)
+            Toggle("Avoid look-alikes (0 O 1 l I)", isOn: $avoidAmbiguous).tint(p.ink)
         case .username:
             LabeledContent("Words") {
                 Picker("Words", selection: $words) {
@@ -950,8 +950,8 @@ struct GeneratorView: View {
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 220)
             }
-            Toggle("Capitalize", isOn: $capitalize).tint(p.accent)
-            Toggle("Add numbers", isOn: $usernameDigits).tint(p.accent)
+            Toggle("Capitalize", isOn: $capitalize).tint(p.ink)
+            Toggle("Add numbers", isOn: $usernameDigits).tint(p.ink)
         case .pin:
             LabeledContent("Digits") {
                 Picker("Digits", selection: Binding(
@@ -969,7 +969,7 @@ struct GeneratorView: View {
                 stepper("Custom length", value: $pinLength, range: PinGenerator.lengths, p)
                 Slider(value: Binding(get: { Double(pinLength) }, set: { pinLength = Int($0) }),
                        in: Double(PinGenerator.lengths.lowerBound)...Double(PinGenerator.lengths.upperBound), step: 1)
-                    .tint(p.accent)
+                    .tint(p.ink)
             }
         }
     }
@@ -983,7 +983,7 @@ struct GeneratorView: View {
             }
             Text("\(value.wrappedValue)")
                 .font(.title3.weight(.semibold).monospacedDigit())
-                .foregroundStyle(p.accentText)
+                .foregroundStyle(p.link)
                 .frame(width: 36)
             RoundAction(symbol: "plus", label: "More", bordered: true) {
                 value.wrappedValue = min(range.upperBound, value.wrappedValue + 1)

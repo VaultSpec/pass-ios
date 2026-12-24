@@ -22,7 +22,7 @@ private struct SheetForm<Fields: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.title2.weight(.semibold))
+            Text(title).font(.passTitle(.title2))
             Text(message).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Form { fields() }
                 .formStyle(.grouped)

@@ -82,7 +82,7 @@ struct MacItemEditor: View {
                         }
                         TextField("Title", text: $title, prompt: Text(editType == .login ? "Name, e.g. GitHub" : editType.label))
                             .labelsHidden()
-                            .font(.pass(.title3, weight: .semibold))
+                            .font(.passTitle(.title3))
                             .textFieldStyle(.plain)
                             .focused($titleFocused)
                             .onSubmit { if let first = suggestions.first { pick(first) } }

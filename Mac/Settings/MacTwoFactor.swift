@@ -44,7 +44,7 @@ struct TwoFactorSheet: View {
 
     @ViewBuilder private var content: some View {
         if let codes {
-            Text("Save Your Recovery Codes").font(.title2.weight(.semibold))
+            Text("Save Your Recovery Codes").font(.passTitle(.title2))
             Text("If you lose your authenticator, each code signs you in once. They're shown only now.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leading, horizontalSpacing: 32, verticalSpacing: 8) {
@@ -63,13 +63,13 @@ struct TwoFactorSheet: View {
         } else if let state {
             if state.totp { manage(state) } else if let setup { scan(setup) } else { choose }
         } else {
-            Text("Two-Step Sign-In").font(.title2.weight(.semibold))
+            Text("Two-Step Sign-In").font(.passTitle(.title2))
             if let loadError { Text(loadError).foregroundStyle(.secondary) } else { ProgressView().controlSize(.small) }
         }
     }
 
     @ViewBuilder private var choose: some View {
-        Text("Set Up an Authenticator App").font(.title2.weight(.semibold))
+        Text("Set Up an Authenticator App").font(.passTitle(.title2))
         Text("Once this is on, signing in to VaultSpec Pass asks for your authenticator as well as your password, instead of a code sent to your email. VaultSpec Authenticator keeps signing in with emailed codes.")
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Form {
@@ -93,7 +93,7 @@ struct TwoFactorSheet: View {
 
     @ViewBuilder private func scan(_ setup: APIClient.TotpSetup) -> some View {
         let vaultspec = setup.method == "vaultspec"
-        Text(vaultspec ? "Scan with VaultSpec Authenticator" : "Scan with Your Authenticator App").font(.title2.weight(.semibold))
+        Text(vaultspec ? "Scan with VaultSpec Authenticator" : "Scan with Your Authenticator App").font(.passTitle(.title2))
         HStack(alignment: .top, spacing: 20) {
             QRCode(text: setup.uri)
             VStack(alignment: .leading, spacing: 10) {
@@ -140,7 +140,7 @@ struct TwoFactorSheet: View {
     }
 
     @ViewBuilder private func manage(_ state: APIClient.TwoFactorState) -> some View {
-        Text("Two-Step Sign-In").font(.title2.weight(.semibold))
+        Text("Two-Step Sign-In").font(.passTitle(.title2))
         Label {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Authenticator app on" + (since(state).map { " since \($0)" } ?? "")).font(.headline)

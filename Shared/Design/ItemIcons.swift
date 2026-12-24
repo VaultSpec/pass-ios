@@ -89,32 +89,8 @@ extension ItemType {
 
     var glyph: PassGlyph { .icon(icon) }
 
-    var tint: Color {
-        switch self {
-        case .login: Color(hex: 0x6EA8FF)
-        case .password: Color(hex: 0x2DD4BF)
-        case .note: Color(hex: 0xFBBF24)
-        case .apiCredential: Color(hex: 0x34D399)
-        case .card: Color(hex: 0xF472B6)
-        case .identity: Color(hex: 0xA78BFA)
-        case .bankAccount: Color(hex: 0xFB923C)
-        case .wifi: Color(hex: 0x22D3EE)
-        case .sshKey: Color(hex: 0xA3E635)
-        case .environment: Color(hex: 0x86EFAC)
-        case .database: Color(hex: 0xF87171)
-        case .server: Color(hex: 0x818CF8)
-        case .softwareLicense: Color(hex: 0xFACC15)
-        case .cryptoWallet: Color(hex: 0xF59E0B)
-        case .emailAccount: Color(hex: 0x38BDF8)
-        case .passport: Color(hex: 0xC084FC)
-        case .driverLicense: Color(hex: 0x4ADE80)
-        case .aadhaar: Color(hex: 0xFB923C)
-        case .pan: Color(hex: 0x60A5FA)
-        case .membership: Color(hex: 0xFB7185)
-        case .oneTimeCode: Color(hex: 0x5EEAD4)
-        case .other: Color(hex: 0xA1A1AA)
-        }
-    }
+    /// One ink for every type, as in the rest of VaultSpec (the web app and Android match).
+    var tint: Color { .secondary }
 
     var plural: String {
         switch self {

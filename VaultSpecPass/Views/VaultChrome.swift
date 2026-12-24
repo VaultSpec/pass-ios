@@ -194,11 +194,11 @@ private struct NavDot: View {
         Button(action: action) {
             Image(systemName: tab.symbol)
                 .font(.system(size: 21, weight: .semibold))
-                .foregroundStyle(selected ? p.onAccent : p.text.opacity(0.92))
+                .foregroundStyle(selected ? p.onInk : p.text.opacity(0.92))
                 .frame(width: size, height: size)
                 .background {
                     if selected {
-                        Circle().fill(p.accent)
+                        Circle().fill(p.ink)
                     }
                 }
         }
@@ -268,7 +268,7 @@ struct BottomBar: View {
                     .foregroundStyle(p.onAccent)
                     .frame(width: NotchedBar.plus, height: NotchedBar.plus)
                     .background(BrandGradient.fill, in: Circle())
-                    .shadow(color: p.accent.opacity(0.35), radius: 8, y: 4)
+                    .shadow(color: Color(hex: 0x16213A).opacity(0.22), radius: 8, y: 4)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("New item")
@@ -288,13 +288,13 @@ struct BottomBar: View {
                 Image(systemName: t.line).font(.system(size: 21, weight: .medium)).frame(height: 24)
                 Text(t.label).font(.caption.weight(selected ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .foregroundStyle(selected ? p.accentText : p.muted)
+            .foregroundStyle(selected ? p.link : p.muted)
             .padding(.top, 6)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .top) {
                 if selected {
                     UnevenRoundedRectangle(bottomLeadingRadius: 4, bottomTrailingRadius: 4)
-                        .fill(LogoGradient.fill)
+                        .fill(p.ink)
                         .frame(width: 44, height: 4)
                         .matchedGeometryEffect(id: "line", in: line)
                 }
@@ -334,11 +334,11 @@ struct FilterChips: View {
                 Text(label).font(.footnote.weight(.semibold))
                 if clear { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
             }
-            .foregroundStyle(selected ? p.onAccent : p.text)
+            .foregroundStyle(selected ? p.onInk : p.text)
             .padding(.horizontal, 14)
             .frame(minHeight: 38)
-            .background(selected ? p.accent : p.surface, in: Capsule())
-            .overlay { Capsule().strokeBorder(selected ? .clear : p.outline, lineWidth: 1) }
+            .background(selected ? p.ink : p.surface, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: Radius.small, style: .continuous).strokeBorder(selected ? .clear : p.outline, lineWidth: 1) }
         }
         .buttonStyle(.plain)
         .accessibilityHint(clear ? "Clears the filter" : "")
@@ -505,22 +505,22 @@ struct SidebarItem: View {
         Button(action: action) {
             HStack(spacing: Space.md) {
                 symbol.view(size: 15)
-                    .foregroundStyle(selected ? p.onAccent : (tint ?? p.text))
+                    .foregroundStyle(selected ? p.onInk : (tint ?? p.text))
                     .frame(width: 18)
                 Text(label)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(selected ? p.onAccent : p.text)
+                    .foregroundStyle(selected ? p.onInk : p.text)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let count {
                     Text("\(count)")
                         .font(.caption.weight(.medium).monospacedDigit())
-                        .foregroundStyle(selected ? p.onAccent : p.muted)
+                        .foregroundStyle(selected ? p.onInk : p.muted)
                 }
             }
             .padding(.horizontal, Space.lg)
             .frame(height: 46)
-            .background(selected ? p.accent : Color.clear, in: Capsule(style: .continuous))
+            .background(selected ? p.ink : Color.clear, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -558,9 +558,9 @@ struct SearchPill: View {
             Button(action: onFilter) {
                 Image(systemName: "line.3.horizontal.decrease")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(filterActive ? p.onAccent : p.text)
+                    .foregroundStyle(filterActive ? p.onInk : p.text)
                     .frame(width: ControlSize.medium, height: ControlSize.medium)
-                    .background(filterActive ? p.accent : p.raised, in: Circle())
+                    .background(filterActive ? p.ink : p.raised, in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Filter")
@@ -571,7 +571,7 @@ struct SearchPill: View {
         .passPill()
         .overlay {
             Capsule(style: .continuous)
-                .strokeBorder(focused ? p.accent : Color.clear, lineWidth: 1.5)
+                .strokeBorder(focused ? p.link : Color.clear, lineWidth: 1.5)
         }
     }
 }
@@ -593,7 +593,7 @@ struct SectionTitle: View {
                 if let onAction {
                     Button(action, action: onAction)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(p.accentText)
+                        .foregroundStyle(p.link)
                         .buttonStyle(.plain)
                 } else {
                     Text(action)
@@ -644,7 +644,7 @@ struct FormPage<Content: View>: View {
                     RoundAction(symbol: "xmark", label: "Close", bordered: true, action: onClose)
                 }
                 Text(title)
-                    .font(.title3.weight(.semibold))
+                    .font(.passTitle(.title3))
                     .foregroundStyle(p.text)
                     .frame(maxWidth: .infinity)
                 if onClose != nil {
@@ -777,9 +777,9 @@ struct FormAddRow: View {
             HStack(spacing: Space.md) {
                 Image(systemName: "plus")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(p.onAccent)
+                    .foregroundStyle(p.onInk)
                     .frame(width: 28, height: 28)
-                    .background(p.accent, in: Circle())
+                    .background(p.ink, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 Text(label)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(p.text)

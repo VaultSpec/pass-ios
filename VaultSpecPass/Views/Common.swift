@@ -70,7 +70,7 @@ struct PassField: View {
                 Capsule(style: .continuous)
                     .strokeBorder(
                         focused
-                            ? AnyShapeStyle(p.accent)
+                            ? AnyShapeStyle(p.link)
                             : (p.dark
                                ? AnyShapeStyle(LinearGradient(
                                    colors: [Color.white.opacity(0.10), Color.white.opacity(0.02)],

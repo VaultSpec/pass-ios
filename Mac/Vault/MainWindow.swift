@@ -101,7 +101,7 @@ struct MainWindow: View {
                     .background(.tint.opacity(0.06), in: .rect(cornerRadius: 14))
                     .overlay {
                         Label("Drop to import", systemImage: "square.and.arrow.down")
-                            .font(.title3.weight(.semibold))
+                            .font(.passTitle(.title3))
                             .padding(.horizontal, 16).padding(.vertical, 10)
                             .glassEffect(.regular, in: .capsule)
                     }
@@ -395,7 +395,7 @@ private struct NewItemPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("New Item").font(.title2.weight(.semibold))
+            Text("New Item").font(.passTitle(.title2))
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(newItemGroups, id: \.0) { group in

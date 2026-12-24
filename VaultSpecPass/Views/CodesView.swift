@@ -43,7 +43,7 @@ struct CodeCard: View {
                             }
                             Text(OneTimeCode.formatted(current))
                                 .font(.system(.title2, design: .monospaced).weight(.semibold))
-                                .foregroundStyle(p.accentText)
+                                .foregroundStyle(p.link)
                                 .contentTransition(.numericText())
                         }
                         Spacer(minLength: 0)

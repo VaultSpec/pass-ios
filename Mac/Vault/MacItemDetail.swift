@@ -23,7 +23,7 @@ struct MacItemDetail: View {
                 VStack(spacing: 10) {
                     ItemIcon(payload: p, size: 64)
                     Text(p.displayTitle)
-                        .font(.pass(.title, weight: .bold))
+                        .font(.passTitle(.title))
                         .multilineTextAlignment(.center)
                         .textSelection(.enabled)
                     HStack(spacing: 6) {

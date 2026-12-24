@@ -546,8 +546,8 @@ struct NewItemSheet: View {
                         onGenerate()
                     } label: {
                         HStack(spacing: Space.md) {
-                            Image(systemName: "wand.and.stars").font(.system(size: 18, weight: .semibold)).foregroundStyle(p.accentText)
-                                .frame(width: 44, height: 44).background(p.accent.opacity(0.14), in: Circle())
+                            Image(systemName: "wand.and.stars").font(.system(size: 18, weight: .semibold)).foregroundStyle(p.link)
+                                .frame(width: 44, height: 44).background(p.well, in: Circle())
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Generator").font(.body.weight(.semibold)).foregroundStyle(p.text)
                                 Text("Make a password, username or PIN").font(.caption).foregroundStyle(p.muted)
@@ -661,7 +661,7 @@ struct ItemDetailView: View {
                 VStack(spacing: 18) {
                     VStack(spacing: 12) {
                         ItemIcon(payload: p, size: 72)
-                        Text(p.displayTitle).font(.pass(.title, weight: .bold)).foregroundStyle(colors.text).multilineTextAlignment(.center)
+                        Text(p.displayTitle).font(.passTitle(.title)).foregroundStyle(colors.text).multilineTextAlignment(.center)
                         HStack(spacing: 6) {
                             Text(p.type.label).foregroundStyle(p.type.tint)
                             if let vault {
@@ -760,7 +760,7 @@ struct ItemDetailView: View {
                 HStack(spacing: 14) {
                     Image(systemName: "person.badge.key.fill")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(colors.accentText)
+                        .foregroundStyle(colors.link)
                         .frame(width: 40, height: 40)
                         .background(colors.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
@@ -958,7 +958,7 @@ struct ItemDetailView: View {
             }
             Spacer(minLength: 8)
             accessory()
-            RoundAction(symbol: "doc.on.doc", label: "Copy \(label)", tint: colors.accentText) {
+            RoundAction(symbol: "doc.on.doc", label: "Copy \(label)", tint: colors.link) {
                 Clipboard.copy(copyValue ?? value)
                 if secret || style == .code { store.report(.copied, item) }
                 withAnimation(.snappy) { toast = "\(label) copied" }
