@@ -272,6 +272,7 @@ struct BottomBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("New item")
+            .tourTarget("new")
             .offset(y: -NotchedBar.plus / 2)
         }
         .padding(.top, NotchedBar.plus / 2)
@@ -303,6 +304,7 @@ struct BottomBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .tourTarget("tab.\(t.rawValue)")
     }
 }
 
@@ -316,7 +318,7 @@ struct FilterChips: View {
         ScrollView(.horizontal) {
             HStack(spacing: Space.sm) {
                 chip("All", nil, .all)
-                chip("Codes", "timer", .codes)
+                chip("Codes", "timer", .codes).tourTarget("chip.codes")
                 if filter == .favorites || store.visibleItems.contains(where: \.payload.favorite) { chip("Favorites", "star.fill", .favorites) }
                 if case .type(let t) = filter { chip(t.plural, t.glyph, filter, clear: true) }
             }
@@ -360,11 +362,13 @@ struct VerticalNav: View {
             VStack(spacing: 4) {
                 ForEach(VaultTab.bar) { t in
                     NavDot(tab: t, selected: t == tab) { tab = t }
+                        .tourTarget("tab.\(t.rawValue)")
                 }
             }
             .padding(6)
             .glassEffect(.regular.interactive(), in: .capsule)
             PlusButton(action: onNew)
+                .tourTarget("new")
             Spacer(minLength: 0)
             RoundAction(symbol: "lock", label: "Lock", glass: true) { store.lock() }
         }
@@ -399,6 +403,7 @@ struct VaultSidebar: View {
             .padding(.bottom, Space.lg)
 
             PrimaryButton(title: "New Item", action: onNew)
+                .tourTarget("new")
                 .padding(.bottom, Space.lg)
 
             ScrollView {
@@ -413,6 +418,7 @@ struct VaultSidebar: View {
                             tab = t
                             if t == .vault { filter = .all }
                         }
+                        .tourTarget("tab.\(t.rawValue)")
                     }
 
                     HStack {
@@ -464,6 +470,7 @@ struct VaultSidebar: View {
                         tab = .vault
                         filter = .codes
                     }
+                    .tourTarget("side.codes")
                     let fav = store.visibleItems.filter(\.payload.favorite).count
                     if fav > 0 {
                         SidebarItem(label: "Favorites", symbol: "star.fill", count: fav,
