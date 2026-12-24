@@ -80,7 +80,7 @@ struct MacImportView: View {
                     .help("Choose another app")
                     .accessibilityLabel("Back")
             }
-            Text(stage == .done ? "Import Finished" : "Import").font(.title2.weight(.semibold))
+            Text(stage == .done ? "Import Finished" : "Import").font(.passTitle(.title2))
             Spacer()
         }
     }
@@ -122,7 +122,7 @@ struct MacImportView: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 10) {
                     Monogram(source: source, size: 34)
-                    Text(source.name).font(.title3.weight(.semibold))
+                    Text(source.name).font(.passTitle(.title3))
                 }
                 if source.formats.count > 1 {
                     Picker("File format", selection: $formatID) {
@@ -217,7 +217,7 @@ struct MacImportView: View {
             let named = parsed.named
             let loose = parsed.groups.filter { $0.name.isEmpty }.reduce(0) { $0 + $1.items.count }
             VStack(alignment: .leading, spacing: 14) {
-                Text("\(parsed.total) items in \(named.count) vaults or folders").font(.title3.weight(.semibold))
+                Text("\(parsed.total) items in \(named.count) vaults or folders").font(.passTitle(.title3))
                 Picker("Where they go", selection: $separate) {
                     Text("Create separate vaults").tag(true)
                     Text("Put everything in one vault").tag(false)
@@ -500,7 +500,7 @@ struct MacExportView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Export").font(.title2.weight(.semibold))
+            Text("Export").font(.passTitle(.title2))
             Picker("Format", selection: $kind) {
                 Text("VaultSpec JSON").tag(VaultExport.Kind.json)
                 Text("CSV").tag(VaultExport.Kind.csv)

@@ -38,7 +38,7 @@ struct SSHSetupAssistant: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Set Up SSH and Git Signing").font(.title2.weight(.semibold))
+                Text("Set Up SSH and Git Signing").font(.passTitle(.title2))
                 Text("ssh, git and GitHub use the keys in Pass. Private keys never leave Pass, and each use asks for Touch ID.")
                     .foregroundStyle(.secondary)
             }

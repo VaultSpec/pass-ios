@@ -11,7 +11,7 @@ private struct LinkSheet: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
         let p = PassColors.current(scheme)
-        content.scrollContentBackground(.hidden).background(p.background).presentationBackground(p.background).tint(p.accentText)
+        content.scrollContentBackground(.hidden).background(p.background).presentationBackground(p.background).tint(p.link)
         #else
         content
         #endif

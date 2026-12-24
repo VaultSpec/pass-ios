@@ -11,6 +11,18 @@ struct VaultSpecPassApp: App {
         return store
     }()
 
+    init() {
+        // Screen titles in Source Serif 4, as in Mail and the web app
+        PassFont.register()
+        let bar = UINavigationBar.appearance()
+        if let large = UIFont(name: "SourceSerif4Roman-SemiBold", size: 34) ?? UIFont(name: PassFont.serif, size: 34) {
+            bar.largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: large)]
+        }
+        if let inline = UIFont(name: "SourceSerif4Roman-SemiBold", size: 18) ?? UIFont(name: PassFont.serif, size: 18) {
+            bar.titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: inline)]
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

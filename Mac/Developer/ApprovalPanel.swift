@@ -177,7 +177,7 @@ private struct ApprovalView: View {
             .accessibilityHidden(true)
 
             Text("\(request.appName) wants to access an SSH key")
-                .font(.title3.weight(.semibold))
+                .font(.passTitle(.title3))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 24)

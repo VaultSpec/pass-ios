@@ -14,7 +14,7 @@ struct WelcomeView: View {
                     VStack(spacing: 16) {
                         LogoBadge(size: 96)
                         Text("VaultSpec Pass")
-                            .font(.largeTitle.weight(.bold))
+                            .font(.passTitle(.largeTitle))
                             .foregroundStyle(p.text)
                     }
                     .frame(maxWidth: .infinity)
@@ -87,7 +87,7 @@ struct CreateAccountView: View {
         CenteredScroll {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
-                    Text("Create Your Account").font(.title.weight(.bold)).foregroundStyle(p.text)
+                    Text("Create Your Account").font(.passTitle(.title)).foregroundStyle(p.text)
                     Text("One VaultSpec account for Pass, Authenticator and what comes next. Your keys are made on this device; your password never leaves it.")
                         .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
@@ -166,7 +166,7 @@ struct EmailSignUpView: View {
         CenteredScroll {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
-                    Text("Create Your Account").font(.title.weight(.bold)).foregroundStyle(p.text)
+                    Text("Create Your Account").font(.passTitle(.title)).foregroundStyle(p.text)
                     Text("One VaultSpec account for Pass and Authenticator. Its password also unlocks your vault, which is encrypted on this device.")
                         .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
@@ -226,8 +226,8 @@ struct RecoveryKitView: View {
         CenteredScroll {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
-                    Image(systemName: "lifepreserver").font(.system(size: 44, weight: .medium)).foregroundStyle(p.accentText)
-                    Text("Save Your Recovery Key").font(.title.weight(.bold)).foregroundStyle(p.text)
+                    Image(systemName: "lifepreserver").font(.system(size: 44, weight: .medium)).foregroundStyle(p.link)
+                    Text("Save Your Recovery Key").font(.passTitle(.title)).foregroundStyle(p.text)
                     Text(forAccount
                          ? "If you forget your password, this key is the only way back into your VaultSpec account and your vault. VaultSpec never sees it and can't recover your account for you."
                          : "Your vault is encrypted with your password. If it's ever reset and you've forgotten the old one, this key is the only way back in. VaultSpec can't recover your vault for you.")
@@ -308,9 +308,9 @@ struct ApproveSignInView: View {
                 VStack(spacing: 22) {
                     VStack(spacing: 10) {
                         Image(systemName: ended ? "iphone.slash" : "iphone.radiowaves.left.and.right")
-                            .font(.system(size: 44, weight: .medium)).foregroundStyle(p.accentText)
+                            .font(.system(size: 44, weight: .medium)).foregroundStyle(p.link)
                         Text(ended ? "Not Approved" : "Approve on Your Phone")
-                            .font(.title.weight(.bold)).foregroundStyle(p.text).multilineTextAlignment(.center)
+                            .font(.passTitle(.title)).foregroundStyle(p.text).multilineTextAlignment(.center)
                         Text(ended ? (problem ?? "The request expired before it was approved.")
                              : "Open the notification from VaultSpec Authenticator and tap this number to sign in as \(approval.email).")
                             .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
@@ -341,7 +341,7 @@ struct ApproveSignInView: View {
                     }
                     .buttonStyle(.plain)
                     .font(.callout)
-                    .foregroundStyle(p.accentText)
+                    .foregroundStyle(p.link)
                     .disabled(working)
                 }
                 .padding(24)
@@ -401,9 +401,9 @@ struct VerifyEmailView: View {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
                     Image(systemName: usingRecovery ? "key" : totp ? "lock.shield" : "envelope.badge")
-                        .font(.system(size: 44, weight: .medium)).foregroundStyle(p.accentText)
+                        .font(.system(size: 44, weight: .medium)).foregroundStyle(p.link)
                     Text(usingRecovery ? "Use a Recovery Code" : totp ? "Enter Your Authenticator Code" : "Check Your Email")
-                        .font(.title.weight(.bold)).foregroundStyle(p.text).multilineTextAlignment(.center)
+                        .font(.passTitle(.title)).foregroundStyle(p.text).multilineTextAlignment(.center)
                     Text(usingRecovery
                          ? "Enter one of the recovery codes you saved when you set up your authenticator app. Each code works once."
                          : totp ? "Open the authenticator app you set up for \(email) and enter its 6-digit code."
@@ -460,7 +460,7 @@ struct VerifyEmailView: View {
                 }
                 .buttonStyle(.plain)
                 .font(.callout)
-                .foregroundStyle(p.accentText)
+                .foregroundStyle(p.link)
                 if usingRecovery {
                     Text("Lost your app and your recovery codes? Your data is encrypted, so we can't restore access for you.")
                         .font(.footnote).foregroundStyle(p.muted).multilineTextAlignment(.center)
@@ -510,7 +510,7 @@ struct SignInView: View {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
                     LogoBadge(size: 64)
-                    Text("Sign In").font(.title.weight(.bold)).foregroundStyle(p.text)
+                    Text("Sign In").font(.passTitle(.title)).foregroundStyle(p.text)
                     Text("Use your VaultSpec account, the same one as VaultSpec Authenticator.")
                         .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
@@ -565,7 +565,7 @@ struct LockView: View {
             AdaptiveStack(spacing: 32) {
                 VStack(spacing: 14) {
                     LogoBadge(size: 88)
-                    Text("VaultSpec Pass").font(.largeTitle.weight(.bold)).foregroundStyle(p.text)
+                    Text("VaultSpec Pass").font(.passTitle(.largeTitle)).foregroundStyle(p.text)
                     Text(store.email).font(.callout).foregroundStyle(p.muted)
                 }
                 .frame(maxWidth: .infinity)
@@ -656,9 +656,9 @@ struct UnlockPasswordView: View {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
                     Image(systemName: previous ? "key.horizontal" : "lock.shield")
-                        .font(.system(size: 44, weight: .medium)).foregroundStyle(p.accentText)
+                        .font(.system(size: 44, weight: .medium)).foregroundStyle(p.link)
                     Text(previous ? "Enter Your Previous Password" : "Enter Your Second Password")
-                        .font(.title.weight(.bold)).foregroundStyle(p.text).multilineTextAlignment(.center)
+                        .font(.passTitle(.title)).foregroundStyle(p.text).multilineTextAlignment(.center)
                     Text(previous
                          ? "Your account password was changed by email, but your vault is still sealed with the old one. Enter it once and Pass will switch to your new password."
                          : "Extra security is on: a second password, separate from your account password, unlocks your vault.")
@@ -672,7 +672,7 @@ struct UnlockPasswordView: View {
                 PrimaryButton(title: "Unlock", working: working, workingTitle: "Unlocking…", action: submit)
                     .disabled(password.isEmpty)
                 Button(previous ? "Forgot Your Previous Password?" : "Forgot Your Second Password?") { showingHelp = true }
-                    .buttonStyle(.plain).foregroundStyle(p.accentText)
+                    .buttonStyle(.plain).foregroundStyle(p.link)
                 Button("Cancel", role: .cancel) { store.cancelSignUp() }.buttonStyle(.plain).foregroundStyle(p.muted)
             }
             .padding(24)

@@ -27,7 +27,7 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Settings")
-                    .font(.title2.weight(.semibold))
+                    .font(.passTitle(.title2))
                     .foregroundStyle(p.text)
                 Spacer()
                 RoundAction(symbol: "lock", label: "Lock now", glass: true) {
@@ -42,10 +42,10 @@ struct SettingsView: View {
                 VStack(spacing: Space.xl) {
                     HStack(spacing: Space.lg) {
                         Text(String(store.email.prefix(1)).uppercased())
-                            .font(.title2.weight(.semibold))
-                            .foregroundStyle(p.onAccent)
+                            .font(.passTitle(.title2))
+                            .foregroundStyle(p.onInk)
                             .frame(width: 56, height: 56)
-                            .background(BrandGradient.fill, in: Circle())
+                            .background(p.ink, in: Circle())
                         VStack(alignment: .leading, spacing: 4) {
                             Text(store.email).font(.body.weight(.semibold)).foregroundStyle(p.text)
                             Text("\(store.vaults.count) vault\(store.vaults.count == 1 ? "" : "s") · \(store.items.count) item\(store.items.count == 1 ? "" : "s")")
@@ -281,7 +281,7 @@ struct SettingsView: View {
                 Text(title).foregroundStyle(p.text)
             }
         }
-        .tint(p.accent)
+        .tint(p.ink)
         .padding(Space.lg)
     }
 
@@ -316,10 +316,10 @@ struct SegmentedPills<T: Hashable>: View {
                 } label: {
                     Text(label)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(selection == value ? p.onAccent : p.text)
+                        .foregroundStyle(selection == value ? p.onInk : p.text)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(selection == value ? p.accent : p.raised, in: Capsule())
+                        .background(selection == value ? p.ink : p.raised, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }

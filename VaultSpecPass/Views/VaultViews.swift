@@ -13,9 +13,9 @@ struct VaultBadge: View {
     var body: some View {
         let p = PassColors.current(scheme)
         (vault.map { VaultIcon.glyph($0.icon) } ?? .icon(.squaresFour)).view(size: size * 0.4)
-            .foregroundStyle(selected ? p.onAccent : p.text)
+            .foregroundStyle(selected ? p.onInk : p.text)
             .frame(width: size, height: size)
-            .background(selected ? p.accent : p.well, in: Circle())
+            .background(selected ? p.ink : p.well, in: Circle())
     }
 }
 
@@ -34,7 +34,7 @@ struct VaultSwitcher: View {
             HStack(spacing: 10) {
                 VaultBadge(vault: selected, size: 36)
                 Text(selected?.name ?? "All Vaults")
-                    .font(.title3.weight(.semibold))
+                    .font(.passTitle(.title3))
                     .foregroundStyle(p.text)
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
@@ -196,7 +196,7 @@ struct VaultsView: View {
                                             if v.invitesReady > 0 { Text("\(v.invitesReady)").font(.caption.weight(.bold)) }
                                         }
                                         .font(.subheadline)
-                                        .foregroundStyle(v.invitesReady > 0 ? p.accent : p.muted)
+                                        .foregroundStyle(v.invitesReady > 0 ? p.link : p.muted)
                                         .padding(.horizontal, Space.md)
                                         .frame(minWidth: 44, minHeight: 44)
                                     }
@@ -222,7 +222,7 @@ struct VaultsView: View {
                                     Text("Up to \(formatBytes(usage.max_file_size)) a file").font(.caption).foregroundStyle(p.muted)
                                 }
                                 ProgressView(value: min(1, Double(usage.used) / Double(max(usage.limit, 1))))
-                                    .tint(p.accent)
+                                    .tint(p.ink)
                                 Text("Files in the vaults you own. They're encrypted on your device before upload.")
                                     .font(.caption).foregroundStyle(p.muted)
                             }
@@ -279,9 +279,9 @@ struct VaultEditSheet: View {
                             let on = option.name == icon
                             Button { icon = option.name } label: {
                                 PassGlyph.icon(option.icon).view(size: 18)
-                                    .foregroundStyle(on ? p.onAccent : p.text)
+                                    .foregroundStyle(on ? p.onInk : p.text)
                                     .frame(width: 48, height: 48)
-                                    .background(on ? p.accent : p.well, in: Circle())
+                                    .background(on ? p.ink : p.well, in: Circle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(option.name)
