@@ -99,6 +99,10 @@ private struct GeneralPane: View {
             Text("Copied passwords and codes are marked so clipboard history apps skip them, and are cleared after this time unless you've copied something else since.")
                 .font(.pass(.callout)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            Section("Getting Around") {
+                Button("Show the Tour Again") { AppServices.shared.showTour() }
+                    .disabled(AppServices.shared.store.phase != .unlocked)
+            }
             UpdatesSection()
         }
         .formStyle(.grouped)

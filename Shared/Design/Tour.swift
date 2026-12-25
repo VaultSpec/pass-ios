@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A short guided look around the vault, the same tour as Pass for Android and VaultSpec Mail: the screen dims, one
+/// A short guided look around the vault, the same tour as Pass for Android and VaultSpec Mail, on iPhone, iPad and Mac: the screen dims, one
 /// real part of the app is lifted out of it, and a card says what it does. A stop may set the app up first (back to the
 /// list); a stop whose part never shows (no items yet, a layout without it) is skipped. Skip, Done or the close button
 /// ends it.
@@ -175,6 +175,7 @@ struct TourOverlay: View {
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("End the tour")
                 }
                 .padding(.trailing, -Space.sm)
@@ -196,6 +197,18 @@ struct TourOverlay: View {
                 .padding(.vertical, Space.lg)
                 .accessibilityHidden(true)
                 HStack(spacing: Space.sm) {
+                    #if os(macOS)
+                    // The Mac's own buttons: Return goes on, Escape ends the tour
+                    Button(i > 0 ? "Back" : "Skip") { if i > 0 { dir = -1; i -= 1 } else { onDone() } }
+                        .controlSize(.large)
+                        .frame(maxWidth: .infinity)
+                    Button { dir = 1; if last { onDone() } else { i += 1 } } label: {
+                        Text(last ? "Done" : i == 0 ? "Show Me" : "Next").frame(maxWidth: .infinity)
+                    }
+                    .controlSize(.large)
+                    .buttonStyle(.glassProminent)
+                    .keyboardShortcut(.defaultAction)
+                    #else
                     if i > 0 {
                         SecondaryButton(title: "Back") { dir = -1; i -= 1 }
                     } else {
@@ -205,6 +218,7 @@ struct TourOverlay: View {
                         dir = 1
                         if last { onDone() } else { i += 1 }
                     }
+                    #endif
                 }
             }
             .padding(.horizontal, Space.lg)

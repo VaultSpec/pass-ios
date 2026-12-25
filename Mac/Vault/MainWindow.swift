@@ -7,13 +7,17 @@ struct MainWindow: View {
     @State private var browser = Browser()
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var dropTargeted = false
+    @State private var spots = MacTourSpots()
+    @State private var touring = false
+
+    private var tourWho: String { store.email.isEmpty ? "vault" : store.email }
 
     private var selectedItem: Item? { browser.selection.flatMap { id in store.items.first { $0.id == id } } }
 
     var body: some View {
         @Bindable var browser = browser
         NavigationSplitView(columnVisibility: $columns) {
-            SidebarView(browser: browser)
+            SidebarView(browser: browser, spots: spots)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
         } content: {
             Group {
@@ -24,16 +28,47 @@ struct MainWindow: View {
                 default: ItemListView(browser: browser)
                 }
             }
+            .macTourSpot("list", in: spots)
             .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 480)
             .onChange(of: browser.sidebar) { browser.selection = nil }
         } detail: {
-            if let item = selectedItem {
-                MacItemDetail(item: item, browser: browser)
-                    .id(item.id)
-            } else {
-                ContentUnavailableView("No Item Selected", systemImage: "key.viewfinder",
-                                       description: Text("Choose an item, or press ⌘N to add a login."))
+            Group {
+                if let item = selectedItem {
+                    MacItemDetail(item: item, browser: browser)
+                        .id(item.id)
+                } else {
+                    ContentUnavailableView("No Item Selected", systemImage: "key.viewfinder",
+                                           description: Text("Choose an item, or press ⌘N to add a login."))
+                }
             }
+            .macTourSpot("detail", in: spots)
+        }
+        .overlay {
+            if touring {
+                GeometryReader { proxy in
+                    let origin = proxy.frame(in: .global).origin
+                    TourOverlay(steps: macTourSteps(browser: browser, store: store),
+                                rects: spots.rects.mapValues { $0.offsetBy(dx: -origin.x, dy: -origin.y) },
+                                area: proxy.size) {
+                        touring = false
+                        TourSeen.set(tourWho)
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: touring)
+        // Once per account on this Mac, shortly after the vault opens
+        .task(id: tourWho) {
+            guard !TourSeen.get(tourWho) else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { touring = true }
+        }
+        // Show the Tour Again, from Settings or the Help menu
+        .onChange(of: AppServices.shared.requests.tour, initial: true) { _, asked in
+            guard asked else { return }
+            AppServices.shared.requests.tour = false
+            touring = true
         }
         .searchable(text: $browser.search, placement: .toolbar, prompt: "Search")
         .toolbar {
@@ -179,6 +214,7 @@ struct SidebarBrand: View {
 private struct SidebarView: View {
     @Environment(PassStore.self) private var store
     @Bindable var browser: Browser
+    let spots: MacTourSpots
 
     private func count(_ selection: SidebarSelection) -> Int { store.items.filter(selection.matches).count }
 
@@ -194,11 +230,15 @@ private struct SidebarView: View {
             Section {
                 row("All Items", .icon(.squaresFour), .all)
                 row("Favorites", .icon(.star), .favorites, tint: Favorite)
-                if count(.codes) > 0 { row("One-Time Codes", .icon(.clockCountdown), .codes, tint: ItemType.oneTimeCode.tint) }
+                if count(.codes) > 0 {
+                    row("One-Time Codes", .icon(.clockCountdown), .codes, tint: ItemType.oneTimeCode.tint)
+                        .macTourSpot("side.codes", in: spots)
+                }
                 if store.hasShared || browser.sidebar == .shared {
                     Label { Text("Shared") } icon: { Image(systemName: "person.2").foregroundStyle(.tint) }.badge(store.links.count(where: \.isActive) + store.sharedVaults.count).tag(SidebarSelection.shared)
                 }
                 Label { Text("Password Health") } icon: { Image(systemName: "heart").foregroundStyle(.tint) }.tag(SidebarSelection.health)
+                    .macTourSpot("side.health", in: spots)
             }
             if !types.isEmpty {
                 Section("Categories") {
