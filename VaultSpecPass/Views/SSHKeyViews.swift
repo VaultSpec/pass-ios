@@ -58,7 +58,7 @@ struct SSHKeyStatusLine: View {
             case .problem(let text): ("exclamationmark.triangle.fill", Danger, text)
             }
             Label { Text(text) } icon: { Image(systemName: symbol) }
-                .font(.footnote)
+                .font(.pass(.footnote))
                 .foregroundStyle(tint)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Space.lg)
@@ -97,8 +97,8 @@ struct GenerateSSHKeySheet: View {
                 RoundAction(symbol: "xmark", label: "Close", bordered: true) { dismiss() }
                     .disabled(working)
                 VStack(spacing: 2) {
-                    Text("Generate SSH Key").font(.title3.weight(.semibold)).foregroundStyle(p.text)
-                    Text("Stored only in your encrypted vault").font(.caption).foregroundStyle(p.muted)
+                    Text("Generate SSH Key").font(.pass(.title3, weight: .semibold)).foregroundStyle(p.text)
+                    Text("Stored only in your encrypted vault").font(.pass(.caption)).foregroundStyle(p.muted)
                 }
                 .frame(maxWidth: .infinity)
                 Color.clear.frame(width: ControlSize.medium, height: ControlSize.medium)
@@ -119,7 +119,7 @@ struct GenerateSSHKeySheet: View {
                         .pickerStyle(.segmented)
                     }
                     Text(hint)
-                        .font(.footnote).foregroundStyle(p.muted)
+                        .font(.pass(.footnote)).foregroundStyle(p.muted)
                         .padding(.horizontal, Space.sm)
                     FormCard {
                         FormRow(label: "Comment", text: $comment) { EmptyView() }

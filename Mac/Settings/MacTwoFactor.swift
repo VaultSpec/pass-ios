@@ -27,7 +27,7 @@ struct TwoFactorSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             content
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout)
+                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.pass(.callout))
             }
             buttons
         }
@@ -55,7 +55,7 @@ struct TwoFactorSheet: View {
                     }
                 }
             }
-            .font(.body.monospaced().weight(.medium))
+            .font(.passMono(.body).weight(.medium))
             .textSelection(.enabled)
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -76,11 +76,11 @@ struct TwoFactorSheet: View {
             Picker("App", selection: $method) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("VaultSpec Authenticator")
-                    Text("Approve sign-ins with a tap on your phone, or use its codes.").font(.caption).foregroundStyle(.secondary)
+                    Text("Approve sign-ins with a tap on your phone, or use its codes.").font(.pass(.caption)).foregroundStyle(.secondary)
                 }.tag("vaultspec")
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Another authenticator app")
-                    Text("Google Authenticator, 1Password and others. You'll type a 6-digit code.").font(.caption).foregroundStyle(.secondary)
+                    Text("Google Authenticator, 1Password and others. You'll type a 6-digit code.").font(.pass(.caption)).foregroundStyle(.secondary)
                 }.tag("other")
             }
             .pickerStyle(.radioGroup)
@@ -113,21 +113,21 @@ struct TwoFactorSheet: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(setup.secret, forType: .string)
                     } label: {
-                        Label(grouped(setup.secret), systemImage: "doc.on.doc").font(.body.monospaced())
+                        Label(grouped(setup.secret), systemImage: "doc.on.doc").font(.passMono(.body))
                     }
                     .buttonStyle(.link)
                     .help("Copy key")
-                    Text("Time-based · 6 digits · 30 seconds").font(.caption).foregroundStyle(.secondary)
+                    Text("Time-based · 6 digits · 30 seconds").font(.pass(.caption)).foregroundStyle(.secondary)
                     Text("Use an app on a device you'll always have. Don't keep it only in Pass: you'd need this code to sign in to Pass.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.pass(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .font(.callout)
+            .font(.pass(.callout))
         }
         if !vaultspec || typeCode {
             Form {
                 TextField("Code from the app", text: $code, prompt: Text("123456"))
-                    .font(.body.monospaced())
+                    .font(.passMono(.body))
                     .textContentType(.oneTimeCode)
                     .onSubmit(enable)
             }
@@ -143,8 +143,8 @@ struct TwoFactorSheet: View {
         Text("Two-Step Sign-In").font(.passTitle(.title2))
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Authenticator app on" + (since(state).map { " since \($0)" } ?? "")).font(.headline)
-                Text(detail(state)).font(.callout).foregroundStyle(.secondary)
+                Text("Authenticator app on" + (since(state).map { " since \($0)" } ?? "")).font(.pass(.headline, weight: .semibold))
+                Text(detail(state)).font(.pass(.callout)).foregroundStyle(.secondary)
             }
         } icon: {
             Image(systemName: "checkmark.shield.fill").foregroundStyle(.green).font(.title2)
@@ -157,11 +157,11 @@ struct TwoFactorSheet: View {
             .pickerStyle(.radioGroup)
             .onChange(of: turnOff) { error = nil }
             SecureField("Account password", text: $password).textContentType(.password)
-            TextField("Authenticator or recovery code", text: $code).font(.body.monospaced())
+            TextField("Authenticator or recovery code", text: $code).font(.passMono(.body))
         } footer: {
             Text(turnOff ? "Sign-in will go back to codes sent to your email."
                          : "Your current recovery codes stop working and you get ten new ones.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.pass(.callout)).foregroundStyle(.secondary)
         } }
         .formStyle(.grouped)
         .scrollDisabled(true)

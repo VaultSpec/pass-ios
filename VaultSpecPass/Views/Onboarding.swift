@@ -24,7 +24,7 @@ struct WelcomeView: View {
                             SignInView()
                         } label: {
                             Text("Sign In")
-                                .font(.body.weight(.semibold))
+                                .font(.pass(.body, weight: .semibold))
                                 .foregroundStyle(p.onAccent)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: ControlSize.large)
@@ -36,7 +36,7 @@ struct WelcomeView: View {
                             SignUpView()
                         } label: {
                             Text("Create Account")
-                                .font(.body.weight(.semibold))
+                                .font(.pass(.body, weight: .semibold))
                                 .foregroundStyle(p.text)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: ControlSize.large)
@@ -45,7 +45,7 @@ struct WelcomeView: View {
                         .buttonStyle(.plain)
 
                         Text("Use your VaultSpec account, the same one as VaultSpec Authenticator.")
-                            .font(.footnote).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                            .font(.pass(.footnote)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -89,7 +89,7 @@ struct CreateAccountView: View {
                 VStack(spacing: 10) {
                     Text("Create Your Account").font(.passTitle(.title)).foregroundStyle(p.text)
                     Text("One VaultSpec account for Pass, Authenticator and what comes next. Your keys are made on this device; your password never leaves it.")
-                        .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .font(.pass(.callout)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(spacing: 12) {
@@ -102,7 +102,7 @@ struct CreateAccountView: View {
                     }
                     .pickerStyle(.segmented)
                     if let check {
-                        Text(check.note).font(.footnote)
+                        Text(check.note).font(.pass(.footnote))
                             .foregroundStyle(check.available ? p.muted : Color.red)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -115,7 +115,7 @@ struct CreateAccountView: View {
                 }
                 StrengthMeter(password: password).padding(.horizontal, 6)
                 Text("At least \(PassStore.minimumPasswordLength) characters. A few unrelated words make a strong, memorable password.")
-                    .font(.footnote).foregroundStyle(p.muted).frame(maxWidth: .infinity, alignment: .leading)
+                    .font(.pass(.footnote)).foregroundStyle(p.muted).frame(maxWidth: .infinity, alignment: .leading)
                 ErrorText(message: error)
                 PrimaryButton(title: "Continue", working: working, workingTitle: "Making your keys…", action: submit)
                     .disabled(!ready)
@@ -168,7 +168,7 @@ struct EmailSignUpView: View {
                 VStack(spacing: 10) {
                     Text("Create Your Account").font(.passTitle(.title)).foregroundStyle(p.text)
                     Text("One VaultSpec account for Pass and Authenticator. Its password also unlocks your vault, which is encrypted on this device.")
-                        .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .font(.pass(.callout)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(spacing: 12) {
@@ -184,7 +184,7 @@ struct EmailSignUpView: View {
                 }
                 StrengthMeter(password: password).padding(.horizontal, 6)
                 Text("At least \(PassStore.minimumPasswordLength) characters. A few unrelated words make a strong, memorable password.")
-                    .font(.footnote).foregroundStyle(p.muted).frame(maxWidth: .infinity, alignment: .leading)
+                    .font(.pass(.footnote)).foregroundStyle(p.muted).frame(maxWidth: .infinity, alignment: .leading)
                 ErrorText(message: error)
                 PrimaryButton(title: "Continue", working: working, workingTitle: "Creating your account…", action: submit)
                     .disabled(email.isEmpty || password.isEmpty)
@@ -231,13 +231,13 @@ struct RecoveryKitView: View {
                     Text(forAccount
                          ? "If you forget your password, this key is the only way back into your VaultSpec account and your vault. VaultSpec never sees it and can't recover your account for you."
                          : "Your vault is encrypted with your password. If it's ever reset and you've forgotten the old one, this key is the only way back in. VaultSpec can't recover your vault for you.")
-                        .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .font(.pass(.callout)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 VStack(spacing: 14) {
                     Text(key)
-                        .font(.system(.title3, design: .monospaced).weight(.semibold))
+                        .font(.passMono(.title3, weight: .semibold))
                         .multilineTextAlignment(.center)
                         .textSelection(.enabled)
                         .privacySensitive()
@@ -266,7 +266,7 @@ struct RecoveryKitView: View {
                 }
 
                 Toggle("I've stored my recovery key somewhere safe, away from this device.", isOn: $saved)
-                    .font(.callout)
+                    .font(.pass(.callout))
                     .foregroundStyle(p.text)
                     .padding(16)
                     .passCard(radius: Radius.medium)
@@ -313,7 +313,7 @@ struct ApproveSignInView: View {
                             .font(.passTitle(.title)).foregroundStyle(p.text).multilineTextAlignment(.center)
                         Text(ended ? (problem ?? "The request expired before it was approved.")
                              : "Open the notification from VaultSpec Authenticator and tap this number to sign in as \(approval.email).")
-                            .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                            .font(.pass(.callout)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if ended {
@@ -322,7 +322,7 @@ struct ApproveSignInView: View {
                         }
                     } else {
                         Text("\(approval.number)")
-                            .font(.system(size: 72, weight: .bold, design: .rounded).monospacedDigit())
+                            .font(.pass(size: 72, weight: .bold).monospacedDigit())
                             .foregroundStyle(p.text)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 18)
@@ -331,7 +331,7 @@ struct ApproveSignInView: View {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
                             Text("Waiting for your phone · \(left / 60):\(String(format: "%02d", left % 60))")
-                                .font(.footnote.monospacedDigit()).foregroundStyle(p.muted)
+                                .font(.pass(.footnote).monospacedDigit()).foregroundStyle(p.muted)
                         }
                     }
                     ErrorText(message: error)
@@ -340,7 +340,7 @@ struct ApproveSignInView: View {
                         Button("Cancel", role: .cancel) { store.cancelSignUp() }.foregroundStyle(p.muted)
                     }
                     .buttonStyle(.plain)
-                    .font(.callout)
+                    .font(.pass(.callout))
                     .foregroundStyle(p.link)
                     .disabled(working)
                 }
@@ -408,12 +408,12 @@ struct VerifyEmailView: View {
                          ? "Enter one of the recovery codes you saved when you set up your authenticator app. Each code works once."
                          : totp ? "Open the authenticator app you set up for \(email) and enter its 6-digit code."
                          : "Enter the 6-digit code we sent to \(email).")
-                        .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .font(.pass(.callout)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if usingRecovery {
                     TextField("xxxxx-xxxxx", text: $code)
-                        .font(.system(size: 24, weight: .semibold, design: .monospaced))
+                        .font(.passMono(size: 24, weight: .semibold))
                         .multilineTextAlignment(.center)
                         .keyboardType(.asciiCapable)
                         .textInputAutocapitalization(.never)
@@ -426,7 +426,7 @@ struct VerifyEmailView: View {
                         .onSubmit { submit(code) }
                 } else {
                     TextField("000000", text: $code)
-                        .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
+                        .font(.pass(size: 34, weight: .semibold).monospacedDigit())
                         .multilineTextAlignment(.center)
                         .keyboardType(.numberPad)
                         .textContentType(.oneTimeCode)
@@ -441,7 +441,7 @@ struct VerifyEmailView: View {
                         }
                 }
                 ErrorText(message: error)
-                if let notice { Text(notice).font(.footnote).foregroundStyle(p.muted) }
+                if let notice { Text(notice).font(.pass(.footnote)).foregroundStyle(p.muted) }
                 PrimaryButton(title: usingRecovery ? "Sign In" : "Verify", working: working) { submit(code) }.disabled(!ready)
                 HStack(spacing: 20) {
                     if usingRecovery {
@@ -459,11 +459,11 @@ struct VerifyEmailView: View {
                     Button("Cancel", role: .cancel) { store.cancelSignUp() }.foregroundStyle(p.muted)
                 }
                 .buttonStyle(.plain)
-                .font(.callout)
+                .font(.pass(.callout))
                 .foregroundStyle(p.link)
                 if usingRecovery {
                     Text("Lost your app and your recovery codes? Your data is encrypted, so we can't restore access for you.")
-                        .font(.footnote).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .font(.pass(.footnote)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -512,7 +512,7 @@ struct SignInView: View {
                     LogoBadge(size: 64)
                     Text("Sign In").font(.passTitle(.title)).foregroundStyle(p.text)
                     Text("Use your VaultSpec account, the same one as VaultSpec Authenticator.")
-                        .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .font(.pass(.callout)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(spacing: 12) {
@@ -566,7 +566,7 @@ struct LockView: View {
                 VStack(spacing: 14) {
                     LogoBadge(size: 88)
                     Text("VaultSpec Pass").font(.passTitle(.largeTitle)).foregroundStyle(p.text)
-                    Text(store.email).font(.callout).foregroundStyle(p.muted)
+                    Text(store.email).font(.pass(.callout)).foregroundStyle(p.muted)
                 }
                 .frame(maxWidth: .infinity)
 
@@ -596,10 +596,10 @@ struct LockView: View {
                         .disabled(password.isEmpty)
                     if store.usesSecondPassword {
                         Button("Forgot Your Second Password?") { showingHelp = true }
-                            .buttonStyle(.plain).font(.footnote).foregroundStyle(p.muted)
+                            .buttonStyle(.plain).font(.pass(.footnote)).foregroundStyle(p.muted)
                     }
                     Button("Not you? Sign out") { confirmingSignOut = true }
-                        .buttonStyle(.plain).font(.footnote).foregroundStyle(p.muted)
+                        .buttonStyle(.plain).font(.pass(.footnote)).foregroundStyle(p.muted)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -662,7 +662,7 @@ struct UnlockPasswordView: View {
                     Text(previous
                          ? "Your account password was changed by email, but your vault is still sealed with the old one. Enter it once and Pass will switch to your new password."
                          : "Extra security is on: a second password, separate from your account password, unlocks your vault.")
-                        .font(.callout).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .font(.pass(.callout)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 PassField(title: previous ? "Previous account password" : "Second password", text: $password, secure: true,

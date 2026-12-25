@@ -164,7 +164,7 @@ struct TourOverlay: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text("\(i + 1) of \(steps.count)")
-                        .font(.footnote.weight(.medium).monospacedDigit())
+                        .font(.pass(.footnote, weight: .medium).monospacedDigit())
                         .foregroundStyle(p.muted)
                     Spacer()
                     Button(action: onDone) {
@@ -184,7 +184,7 @@ struct TourOverlay: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($cardFocused)
                 Text(step.text)
-                    .font(.subheadline)
+                    .font(.pass(.subheadline))
                     .foregroundStyle(p.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, Space.sm)

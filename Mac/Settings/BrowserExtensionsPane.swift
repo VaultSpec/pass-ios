@@ -15,7 +15,7 @@ struct BrowserExtensionsPane: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Connect browser extensions")
                         Text("Unlock the VaultSpec Pass extension with Touch ID or your Mac password, and lock it when Pass locks.")
-                            .font(.callout).foregroundStyle(.secondary)
+                            .font(.pass(.callout)).foregroundStyle(.secondary)
                     }
                 }
                 if browser.enabled {
@@ -29,7 +29,7 @@ struct BrowserExtensionsPane: View {
                 }
             } footer: {
                 Text("In the extension, choose Connect to VaultSpec Pass. Pass shows a code: connect only if the browser shows the same one. Each unlock asks you again.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.pass(.callout)).foregroundStyle(.secondary)
             }
 
             if browser.enabled {
@@ -44,7 +44,7 @@ struct BrowserExtensionsPane: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(pairing.browser)
                                 Text("\(pairing.code) · connected \(pairing.paired.formatted(date: .abbreviated, time: .omitted))")
-                                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                                    .font(.pass(.callout).monospacedDigit()).foregroundStyle(.secondary)
                             }
                         }
                     }

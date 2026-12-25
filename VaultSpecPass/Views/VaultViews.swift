@@ -76,8 +76,8 @@ struct VaultPickerSheet: View {
                                 .frame(width: 44, height: 44)
                                 .background(PassColors.current(scheme).well, in: Circle())
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Manage Vaults").font(.body.weight(.semibold)).foregroundStyle(PassColors.current(scheme).text)
-                                Text("Create, rename or delete vaults").font(.caption).foregroundStyle(PassColors.current(scheme).muted)
+                                Text("Manage Vaults").font(.pass(.body, weight: .semibold)).foregroundStyle(PassColors.current(scheme).text)
+                                Text("Create, rename or delete vaults").font(.pass(.caption)).foregroundStyle(PassColors.current(scheme).muted)
                             }
                             Spacer()
                         }
@@ -106,8 +106,8 @@ struct VaultPickerSheet: View {
             HStack(spacing: Space.md) {
                 VaultBadge(vault: vault)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(vault?.name ?? "All Vaults").font(.body.weight(.semibold)).foregroundStyle(p.text).lineLimit(1)
-                    Text(subtitle).font(.caption).foregroundStyle(p.muted)
+                    Text(vault?.name ?? "All Vaults").font(.pass(.body, weight: .semibold)).foregroundStyle(p.text).lineLimit(1)
+                    Text(subtitle).font(.pass(.caption)).foregroundStyle(p.muted)
                 }
                 Spacer()
                 if selected { Image(systemName: "checkmark").foregroundStyle(p.text) }
@@ -128,8 +128,8 @@ struct VaultGroupHeader: View {
     var body: some View {
         let p = PassColors.current(scheme)
         VStack(alignment: .leading, spacing: 2) {
-            Text(group.title).font(.subheadline.weight(.semibold)).foregroundStyle(p.muted)
-            Text(group.access).font(.caption).foregroundStyle(p.muted)
+            Text(group.title).font(.pass(.subheadline, weight: .semibold)).foregroundStyle(p.muted)
+            Text(group.access).font(.pass(.caption)).foregroundStyle(p.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, Space.lg)
@@ -161,13 +161,13 @@ struct VaultsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.lg) {
                     Text("Each vault has its own key. Items in one vault can't be read with another's.")
-                        .font(.subheadline)
+                        .font(.pass(.subheadline))
                         .foregroundStyle(p.muted)
 
                     let groups = store.vaultGroups
                     ForEach(groups) { group in
                         if groups.count > 1 { VaultGroupHeader(group: group) }
-                        else { Text("Your vaults").font(.subheadline.weight(.semibold)).foregroundStyle(p.muted).padding(.leading, Space.lg) }
+                        else { Text("Your vaults").font(.pass(.subheadline, weight: .semibold)).foregroundStyle(p.muted).padding(.leading, Space.lg) }
                         FormCard {
                             ForEach(Array(group.vaults.enumerated()), id: \.element.id) { index, v in
                                 if index > 0 { Divider().padding(.leading, Space.lg) }
@@ -177,9 +177,9 @@ struct VaultsView: View {
                                     HStack(spacing: Space.md) {
                                         VaultBadge(vault: v)
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(v.name).font(.body.weight(.semibold)).foregroundStyle(p.text).lineLimit(1)
+                                            Text(v.name).font(.pass(.body, weight: .semibold)).foregroundStyle(p.text).lineLimit(1)
                                             Text("\(v.roleLabel) · \(countLabel(store.items.filter { $0.vaultID == v.id }.count))")
-                                                .font(.caption).foregroundStyle(p.muted)
+                                                .font(.pass(.caption)).foregroundStyle(p.muted)
                                         }
                                         Spacer()
                                         if v.canRename { Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(p.faint) }
@@ -193,9 +193,9 @@ struct VaultsView: View {
                                     if !v.isPrivateWork { Button { sharing = v } label: {
                                         HStack(spacing: 4) {
                                             Image(systemName: "person.2.fill")
-                                            if v.invitesReady > 0 { Text("\(v.invitesReady)").font(.caption.weight(.bold)) }
+                                            if v.invitesReady > 0 { Text("\(v.invitesReady)").font(.pass(.caption, weight: .bold)) }
                                         }
-                                        .font(.subheadline)
+                                        .font(.pass(.subheadline))
                                         .foregroundStyle(v.invitesReady > 0 ? p.link : p.muted)
                                         .padding(.horizontal, Space.md)
                                         .frame(minWidth: 44, minHeight: 44)
@@ -213,18 +213,18 @@ struct VaultsView: View {
                     }
 
                     if let usage {
-                        Text("File storage").font(.subheadline.weight(.semibold)).foregroundStyle(p.muted).padding(.leading, Space.lg)
+                        Text("File storage").font(.pass(.subheadline, weight: .semibold)).foregroundStyle(p.muted).padding(.leading, Space.lg)
                         FormCard {
                             VStack(alignment: .leading, spacing: Space.sm) {
                                 HStack {
                                     Text("\(formatBytes(usage.used)) of \(formatBytes(usage.limit))").foregroundStyle(p.text)
                                     Spacer()
-                                    Text("Up to \(formatBytes(usage.max_file_size)) a file").font(.caption).foregroundStyle(p.muted)
+                                    Text("Up to \(formatBytes(usage.max_file_size)) a file").font(.pass(.caption)).foregroundStyle(p.muted)
                                 }
                                 ProgressView(value: min(1, Double(usage.used) / Double(max(usage.limit, 1))))
                                     .tint(p.ink)
                                 Text("Files in the vaults you own. They're encrypted on your device before upload.")
-                                    .font(.caption).foregroundStyle(p.muted)
+                                    .font(.pass(.caption)).foregroundStyle(p.muted)
                             }
                             .padding(Space.lg)
                         }
@@ -273,7 +273,7 @@ struct VaultEditSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.lg) {
                     PassField(title: "Name", text: $name)
-                    Text("Icon").font(.caption.weight(.semibold)).foregroundStyle(p.muted).padding(.leading, Space.lg)
+                    Text("Icon").font(.pass(.caption, weight: .semibold)).foregroundStyle(p.muted).padding(.leading, Space.lg)
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(52), spacing: Space.sm), count: 6), spacing: Space.sm) {
                         ForEach(VaultIcon.all, id: \.name) { option in
                             let on = option.name == icon
@@ -290,7 +290,7 @@ struct VaultEditSheet: View {
                     }
                     if let org {
                         Text("It belongs to \(org.name): its owners can open it, and only people in the organisation can be added.")
-                            .font(.footnote).foregroundStyle(p.muted)
+                            .font(.pass(.footnote)).foregroundStyle(p.muted)
                     }
                     ErrorText(message: error)
                     PrimaryButton(title: vault == nil ? "Create Vault" : "Save", working: working,
@@ -359,14 +359,14 @@ struct MoveItemSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text("It's re-encrypted with the other vault's key. Its files go with it.")
-                        .font(.footnote).foregroundStyle(p.muted).padding(.horizontal, Space.lg).padding(.bottom, Space.sm)
+                        .font(.pass(.footnote)).foregroundStyle(p.muted).padding(.horizontal, Space.lg).padding(.bottom, Space.sm)
                     ForEach(store.vaults.filter { $0.canEdit && $0.id != item.vaultID }) { v in
                         Button { move(to: v) } label: {
                             HStack(spacing: Space.md) {
                                 VaultBadge(vault: v)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(v.name).font(.body.weight(.semibold)).foregroundStyle(p.text)
-                                    Text(store.org(of: v).map { "\($0.name) · \(v.roleLabel)" } ?? v.roleLabel).font(.caption).foregroundStyle(p.muted)
+                                    Text(v.name).font(.pass(.body, weight: .semibold)).foregroundStyle(p.text)
+                                    Text(store.org(of: v).map { "\($0.name) · \(v.roleLabel)" } ?? v.roleLabel).font(.pass(.caption)).foregroundStyle(p.muted)
                                 }
                                 Spacer()
                                 if working == v.id { ProgressView() }
@@ -437,7 +437,7 @@ struct AttachmentRow<Trailing: View>: View {
             .background(p.well, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).foregroundStyle(p.text).lineLimit(1).truncationMode(.middle)
-                Text(detail).font(.caption).foregroundStyle(p.muted)
+                Text(detail).font(.pass(.caption)).foregroundStyle(p.muted)
             }
             Spacer(minLength: 0)
             trailing

@@ -12,20 +12,27 @@ struct VaultSpecPassApp: App {
     }()
 
     init() {
-        // Screen titles in Source Serif 4, as in Mail and the web app
+        // IBM Plex Sans in the parts SwiftUI draws with UIKit: screen titles, bar buttons and segmented pickers
         PassFont.register()
+        func plex(_ weight: String, _ size: CGFloat, _ style: UIFont.TextStyle) -> UIFont? {
+            UIFont(name: "IBMPlexSans-\(weight)", size: size).map { UIFontMetrics(forTextStyle: style).scaledFont(for: $0) }
+        }
         let bar = UINavigationBar.appearance()
-        if let large = UIFont(name: "SourceSerif4Roman-SemiBold", size: 34) ?? UIFont(name: PassFont.serif, size: 34) {
-            bar.largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: large)]
+        if let large = plex("Bold", 34, .largeTitle) { bar.largeTitleTextAttributes = [.font: large] }
+        if let inline = plex("SemiBold", 17, .headline) { bar.titleTextAttributes = [.font: inline] }
+        if let button = plex("Regular", 17, .body) {
+            UIBarButtonItem.appearance().setTitleTextAttributes([.font: button], for: .normal)
+            UIBarButtonItem.appearance().setTitleTextAttributes([.font: button], for: .highlighted)
         }
-        if let inline = UIFont(name: "SourceSerif4Roman-SemiBold", size: 18) ?? UIFont(name: PassFont.serif, size: 18) {
-            bar.titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: inline)]
-        }
+        let segments = UISegmentedControl.appearance()
+        if let normal = plex("Medium", 14, .subheadline) { segments.setTitleTextAttributes([.font: normal], for: .normal) }
+        if let selected = plex("SemiBold", 14, .subheadline) { segments.setTitleTextAttributes([.font: selected], for: .selected) }
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
+                .font(.pass(.body))
                 .environment(store)
                 .preferredColorScheme(colorScheme)
         }

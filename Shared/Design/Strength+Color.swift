@@ -24,7 +24,7 @@ struct StrengthMeter: View {
                     .frame(height: 5)
             }
             Text(password.isEmpty ? " " : strength.label)
-                .font(.caption.weight(.semibold))
+                .font(.pass(.caption, weight: .semibold))
                 .foregroundStyle(strength.color)
                 .frame(width: 52, alignment: .trailing)
         }

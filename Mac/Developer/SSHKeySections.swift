@@ -85,7 +85,7 @@ struct SSHKeySections: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(event.client) · \(event.keyName)")
                             Text("\(event.purpose) · \(event.date.formatted(date: .abbreviated, time: .shortened))")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.pass(.caption)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -113,7 +113,7 @@ struct SSHKeySections: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(key.title)
                     Text(key.problem ?? "\(key.type) · \(key.fingerprint)")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        .font(.pass(.caption)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
                 if !agent.settings.offers(item: key.id, vault: key.vaultID) { Text("Off").foregroundStyle(.secondary) }
@@ -160,16 +160,16 @@ private struct SSHHostSheet: View {
         let file = SSHPublicKeyFile.name(title: key.title, publicKey: key.publicKey)
         let snippet = SSHPublicKeyFile.snippet(host: host, file: file, socket: SSHAgentService.displayPath)
         VStack(alignment: .leading, spacing: 14) {
-            Text("Use “\(key.title)” for a host").font(.headline)
+            Text("Use “\(key.title)” for a host").font(.pass(.headline, weight: .semibold))
             TextField("Host", text: $host)
             Text(snippet ?? "Enter a host name.")
-                .font(.callout.monospaced()).textSelection(.enabled)
+                .font(.passMono(.callout)).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
                 .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
             Text("Saves the public key to ~/.ssh/vaultspec and copies these lines. Paste them above “Host *” in ~/.ssh/config.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if let message { Text(message).font(.callout) }
+                .font(.pass(.callout)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let message { Text(message).font(.pass(.callout)) }
             HStack {
                 Spacer()
                 Button("Done", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)

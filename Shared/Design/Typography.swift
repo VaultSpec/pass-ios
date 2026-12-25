@@ -1,16 +1,16 @@
 import SwiftUI
 import CoreText
 
-/// The VaultSpec family's typefaces, as in Mail (SIL Open Font Licence, AppResources/fonts): Public Sans for item
-/// details and the editor, Source Serif 4 for titles. Values that must line up (codes, keys, card numbers) stay
-/// monospaced.
+/// The VaultSpec family's typefaces, as in every VaultSpec app (SIL Open Font Licence, AppResources/fonts): IBM Plex
+/// Sans for all text, titles in its heavier weights, and IBM Plex Mono for values that must line up (codes, passwords,
+/// keys, card numbers).
 enum PassFont {
-    static let family = "Public Sans"
-    static let serif = "Source Serif 4"
+    static let family = "IBM Plex Sans"
+    static let mono = "IBM Plex Mono"
 
     private static let registered: Bool = {
         var any = false
-        for name in ["PublicSans-Variable", "SourceSerif4-Variable"] {
+        for name in ["IBMPlexSans-Variable", "IBMPlexMono-Regular", "IBMPlexMono-Bold"] {
             guard let url = AppBundle.resources.url(forResource: name, withExtension: "ttf") else { continue }
             // Fails harmlessly if another part of the process registered it first.
             any = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil) || any
@@ -18,7 +18,7 @@ enum PassFont {
         return any
     }()
 
-    /// Registers the font with this process once. Without it (a target that doesn't ship the font) text falls back
+    /// Registers the fonts with this process once. Without them (a target that doesn't ship the fonts) text falls back
     /// to the system font.
     static func register() { _ = registered }
 
@@ -55,15 +55,30 @@ enum PassFont {
 }
 
 extension Font {
-    /// The Pass typeface at a text style's size, following Dynamic Type.
+    /// IBM Plex Sans at a text style's size, following Dynamic Type.
     static func pass(_ style: Font.TextStyle, weight: Font.Weight = .regular) -> Font {
-        PassFont.register()
-        return .custom(PassFont.family, size: PassFont.size(style), relativeTo: style).weight(weight)
+        pass(size: PassFont.size(style), weight: weight, relativeTo: style)
     }
 
-    /// A title in Source Serif 4, set like a letterhead: semibold, following Dynamic Type.
-    static func passTitle(_ style: Font.TextStyle = .title2, weight: Font.Weight = .semibold) -> Font {
+    /// IBM Plex Sans at `size`, following Dynamic Type like `style`.
+    static func pass(size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
         PassFont.register()
-        return .custom(PassFont.serif, size: PassFont.size(style), relativeTo: style).weight(weight)
+        return .custom(PassFont.family, size: size, relativeTo: style).weight(weight)
+    }
+
+    /// A title: IBM Plex Sans, semibold, following Dynamic Type.
+    static func passTitle(_ style: Font.TextStyle = .title2, weight: Font.Weight = .semibold) -> Font {
+        pass(style, weight: weight)
+    }
+
+    /// IBM Plex Mono at a text style's size, for codes, passwords and keys: every character the same width.
+    static func passMono(_ style: Font.TextStyle, weight: Font.Weight = .regular) -> Font {
+        passMono(size: PassFont.size(style), weight: weight, relativeTo: style)
+    }
+
+    /// IBM Plex Mono at `size`, following Dynamic Type like `style`.
+    static func passMono(size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
+        PassFont.register()
+        return .custom(PassFont.mono, size: size, relativeTo: style).weight(weight)
     }
 }

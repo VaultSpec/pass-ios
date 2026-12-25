@@ -67,13 +67,13 @@ struct SharingView: View {
             Section {
                 LabeledContent(vault.name, value: vault.isOwner ? "You're the owner" : "You're “\(Sharing.roleName(vault.role))”")
                 if !vault.isDirect {
-                    Text("Through \(vault.through.formatted(.list(type: .and))).").font(.callout).foregroundStyle(.secondary)
+                    Text("Through \(vault.through.formatted(.list(type: .and))).").font(.pass(.callout)).foregroundStyle(.secondary)
                 }
                 if vault.role == "viewer" {
-                    Text("You can view and copy, not change anything.").font(.callout).foregroundStyle(.secondary)
+                    Text("You can view and copy, not change anything.").font(.pass(.callout)).foregroundStyle(.secondary)
                 }
                 if let org = store.org(of: vault) {
-                    Text("Belongs to \(org.name). Its owners can open it.").font(.callout).foregroundStyle(.secondary)
+                    Text("Belongs to \(org.name). Its owners can open it.").font(.pass(.callout)).foregroundStyle(.secondary)
                 }
                 if let mine, let by = mine.by, by.fingerprint != store.myFingerprint {
                     if mine.status == .failed {
@@ -84,7 +84,7 @@ struct SharingView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(mine.status == .verified ? "Shared with you by \(by.email), signed with their key."
                                  : "Shared with you by \(by.email). Their app didn't sign it, so it can't be checked yet.")
-                            Text(by.fingerprint).font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(by.fingerprint).font(.passMono(.callout)).foregroundStyle(.secondary).textSelection(.enabled)
                         }
                     }
                 }
@@ -193,10 +193,10 @@ struct SharingView: View {
                 Text(m.isMe ? "\(m.email) (you)" : m.email).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
                 grantLine(m.grant, by: m.addedByEmail)
                 if m.person?.keyStatus == .changed {
-                    Text("Key changed since you last shared with them").font(.caption).foregroundStyle(.orange)
+                    Text("Key changed since you last shared with them").font(.pass(.caption)).foregroundStyle(.orange)
                 }
                 if let person = m.person, !m.isMe {
-                    Text(person.fingerprint).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(person.fingerprint).font(.passMono(.caption)).foregroundStyle(.secondary).textSelection(.enabled)
                 }
             }
             Spacer(minLength: 8)
@@ -222,9 +222,9 @@ struct SharingView: View {
         let by = email.map { " by \($0)" } ?? ""
         switch grant {
         case .owner: EmptyView()
-        case .verified: Label("Added\(by) · signed", systemImage: "checkmark.seal.fill").font(.caption).foregroundStyle(.secondary)
-        case .failed: Label("Added\(by) · signature doesn't match", systemImage: "exclamationmark.shield.fill").font(.caption).foregroundStyle(.red)
-        case .unverified: Text("Added\(by) · not signed").font(.caption).foregroundStyle(.secondary)
+        case .verified: Label("Added\(by) · signed", systemImage: "checkmark.seal.fill").font(.pass(.caption)).foregroundStyle(.secondary)
+        case .failed: Label("Added\(by) · signature doesn't match", systemImage: "exclamationmark.shield.fill").font(.pass(.caption)).foregroundStyle(.red)
+        case .unverified: Text("Added\(by) · not signed").font(.pass(.caption)).foregroundStyle(.secondary)
         }
     }
 
@@ -233,7 +233,7 @@ struct SharingView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(invite.email).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
                 Text("\(Sharing.roleName(invite.role)) · \(invite.user_id != nil ? "Has set up Pass, ready to share" : "Waiting for them to set up Pass")")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.pass(.caption)).foregroundStyle(.secondary)
             }
             Spacer()
             if busy == invite.id { ProgressView().controlSize(.small) }
@@ -509,8 +509,8 @@ private struct ConfirmPersonView: View {
                 }
             }
             Section("Fingerprints") {
-                LabeledContent("Theirs") { Text(person.fingerprint).font(.body.monospaced()).textSelection(.enabled) }
-                LabeledContent("Yours") { Text(store.myFingerprint).font(.body.monospaced()).textSelection(.enabled) }
+                LabeledContent("Theirs") { Text(person.fingerprint).font(.passMono(.body)).textSelection(.enabled) }
+                LabeledContent("Yours") { Text(store.myFingerprint).font(.passMono(.body)).textSelection(.enabled) }
             }
             Section {
                 RolePicker(role: $role)

@@ -48,8 +48,8 @@ private struct Header: View {
         HStack {
             RoundAction(symbol: "xmark", label: "Cancel", bordered: true) { model.cancel() }
             VStack(spacing: 2) {
-                Text(title).font(.headline).foregroundStyle(p.text).lineLimit(1)
-                if let subtitle { Text(subtitle).font(.caption).foregroundStyle(p.muted).lineLimit(1) }
+                Text(title).font(.pass(.headline, weight: .semibold)).foregroundStyle(p.text).lineLimit(1)
+                if let subtitle { Text(subtitle).font(.pass(.caption)).foregroundStyle(p.muted).lineLimit(1) }
             }
             .frame(maxWidth: .infinity)
             Color.clear.frame(width: ControlSize.medium, height: ControlSize.medium)
@@ -73,8 +73,8 @@ private struct MessageView: View {
             Spacer()
             VStack(spacing: Space.md) {
                 Image(systemName: symbol).font(.system(size: 40, weight: .semibold)).foregroundStyle(p.accentText)
-                Text(title).font(.title3.weight(.semibold)).foregroundStyle(p.text).multilineTextAlignment(.center)
-                Text(text).font(.subheadline).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                Text(title).font(.pass(.title3, weight: .semibold)).foregroundStyle(p.text).multilineTextAlignment(.center)
+                Text(text).font(.pass(.subheadline)).foregroundStyle(p.muted).multilineTextAlignment(.center)
             }
             .frame(maxWidth: 360)
             .padding(Space.xl)
@@ -102,7 +102,7 @@ private struct UnlockView: View {
                 Spacer()
                 VStack(spacing: Space.lg) {
                     LogoBadge(size: 76)
-                    Text("Unlock to fill").font(.title3.weight(.semibold)).foregroundStyle(p.text)
+                    Text("Unlock to fill").font(.pass(.title3, weight: .semibold)).foregroundStyle(p.text)
                     ErrorText(message: error)
                     PrimaryButton(title: "Unlock with \(store.biometryName ?? "Face ID")", working: working,
                                   workingTitle: "Unlocking…", action: unlock)
@@ -200,7 +200,7 @@ private struct PickerView: View {
                     if passkeys.isEmpty && shown.isEmpty && others.isEmpty {
                         Text(search.isEmpty ? (isCodes ? "No one-time codes in your vault yet." : "No logins in your vault yet.")
                              : "Nothing matches “\(search)”.")
-                            .font(.subheadline).foregroundStyle(p.muted)
+                            .font(.pass(.subheadline)).foregroundStyle(p.muted)
                             .frame(maxWidth: .infinity).padding(.top, Space.xxl)
                     }
                 }
@@ -213,7 +213,7 @@ private struct PickerView: View {
     }
 
     private func section(_ title: String) -> some View {
-        Text(title).font(.caption.weight(.semibold)).foregroundStyle(PassColors.current(scheme).muted)
+        Text(title).font(.pass(.caption, weight: .semibold)).foregroundStyle(PassColors.current(scheme).muted)
             .padding(.leading, Space.sm).padding(.top, Space.sm)
     }
 
@@ -240,9 +240,9 @@ private struct PickerView: View {
             HStack(spacing: 14) {
                 ItemIcon(payload: item.payload, size: 42)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.payload.displayTitle).font(.body.weight(.semibold)).foregroundStyle(p.text).lineLimit(1)
+                    Text(item.payload.displayTitle).font(.pass(.body, weight: .semibold)).foregroundStyle(p.text).lineLimit(1)
                     Text(subtitle)
-                        .font(monospaced ? .system(.callout, design: .monospaced).weight(.semibold) : .caption)
+                        .font(monospaced ? .passMono(.callout, weight: .semibold) : .pass(.caption))
                         .foregroundStyle(monospaced ? p.accentText : p.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -298,8 +298,8 @@ private struct TextPickerView: View {
                                 HStack(spacing: 14) {
                                     ItemIcon(payload: item.payload, size: 42)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.payload.displayTitle).font(.body.weight(.semibold)).foregroundStyle(p.text).lineLimit(1)
-                                        Text(Self.subtitle(item.payload)).font(.caption).foregroundStyle(p.muted).lineLimit(1)
+                                        Text(item.payload.displayTitle).font(.pass(.body, weight: .semibold)).foregroundStyle(p.text).lineLimit(1)
+                                        Text(Self.subtitle(item.payload)).font(.pass(.caption)).foregroundStyle(p.muted).lineLimit(1)
                                     }
                                     Spacer(minLength: 0)
                                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(p.muted)
@@ -312,7 +312,7 @@ private struct TextPickerView: View {
                         }
                         if items.isEmpty {
                             Text(search.isEmpty ? "Add a card, identity, Aadhaar or PAN in VaultSpec Pass to fill it here." : "Nothing matches “\(search)”.")
-                                .font(.subheadline).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                                .font(.pass(.subheadline)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                                 .frame(maxWidth: .infinity).padding(.top, Space.xxl)
                         }
                     }
@@ -385,8 +385,8 @@ private struct FieldList: View {
             HStack {
                 RoundAction(symbol: "chevron.left", label: "Back", bordered: true, action: back)
                 VStack(spacing: 2) {
-                    Text(item.payload.displayTitle).font(.headline).foregroundStyle(p.text).lineLimit(1)
-                    Text("Choose what to fill").font(.caption).foregroundStyle(p.muted).lineLimit(1)
+                    Text(item.payload.displayTitle).font(.pass(.headline, weight: .semibold)).foregroundStyle(p.text).lineLimit(1)
+                    Text("Choose what to fill").font(.pass(.caption)).foregroundStyle(p.muted).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity)
                 RoundAction(symbol: "xmark", label: "Cancel", bordered: true) { model.cancel() }
@@ -399,9 +399,9 @@ private struct FieldList: View {
                         Button { model.insert(e.value, from: e.concealed ? item : nil) } label: {
                             HStack(spacing: Space.md) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(e.label).font(.caption.weight(.semibold)).foregroundStyle(p.muted)
+                                    Text(e.label).font(.pass(.caption, weight: .semibold)).foregroundStyle(p.muted)
                                     Text(e.concealed ? String(repeating: "•", count: min(12, max(4, e.value.count))) : e.value)
-                                        .font(.body).foregroundStyle(p.text).lineLimit(2)
+                                        .font(.pass(.body)).foregroundStyle(p.text).lineLimit(2)
                                 }
                                 Spacer(minLength: 0)
                                 Image(systemName: "text.insert").foregroundStyle(p.accentText)
@@ -447,13 +447,13 @@ private struct RegisterPasskeyView: View {
                 VStack(spacing: Space.lg) {
                     VStack(spacing: Space.md) {
                         ServiceIcon(queries: [rp], size: 64) { ServiceMonogram(name: rp, size: 64) }
-                        Text(rp).font(.title2.weight(.bold)).foregroundStyle(p.text).multilineTextAlignment(.center)
-                        if !user.isEmpty { Text(user).font(.callout).foregroundStyle(p.muted) }
+                        Text(rp).font(.pass(.title2, weight: .bold)).foregroundStyle(p.text).multilineTextAlignment(.center)
+                        if !user.isEmpty { Text(user).font(.pass(.callout)).foregroundStyle(p.muted) }
                     }
                     .padding(.top, Space.lg)
 
                     Text("Save a passkey for this account in VaultSpec Pass. It syncs to your other devices, encrypted like everything else in your vault.")
-                        .font(.subheadline).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .font(.pass(.subheadline)).foregroundStyle(p.muted).multilineTextAlignment(.center)
 
                     if vaults.count > 1 {
                         FormCard {
@@ -520,11 +520,11 @@ private struct ConfiguredView: View {
         VStack(spacing: Space.lg) {
             Spacer()
             LogoBadge(size: 80)
-            Text("VaultSpec Pass is ready").font(.title2.weight(.bold)).foregroundStyle(p.text)
+            Text("VaultSpec Pass is ready").font(.pass(.title2, weight: .bold)).foregroundStyle(p.text)
             Text(store.biometricsEnabled
                  ? "Passwords, passkeys and one-time codes from your vault now appear when you sign in. For cards, addresses, Aadhaar and PAN, tap a field, then AutoFill ▸ VaultSpec Pass."
                  : "To fill from your vault, open VaultSpec Pass and turn on Unlock with \(store.biometryName ?? "Face ID") in Settings.")
-                .font(.subheadline).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                .font(.pass(.subheadline)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                 .frame(maxWidth: 360)
             PrimaryButton(title: "Done") { model.finishConfiguration() }.frame(maxWidth: 280)
             Spacer()

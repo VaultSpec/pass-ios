@@ -49,9 +49,9 @@ struct SettingsView: View {
                             .frame(width: 56, height: 56)
                             .background(p.ink, in: Circle())
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(store.email).font(.body.weight(.semibold)).foregroundStyle(p.text)
+                            Text(store.email).font(.pass(.body, weight: .semibold)).foregroundStyle(p.text)
                             Text("\(store.vaults.count) vault\(store.vaults.count == 1 ? "" : "s") · \(store.items.count) item\(store.items.count == 1 ? "" : "s")")
-                                .font(.caption).foregroundStyle(p.muted)
+                                .font(.pass(.caption)).foregroundStyle(p.muted)
                         }
                         Spacer()
                     }
@@ -80,7 +80,7 @@ struct SettingsView: View {
                             ASSettingsHelper.openCredentialProviderAppSettings { _ in }
                         }
                         Text(autoFillHint)
-                            .font(.footnote).foregroundStyle(p.muted)
+                            .font(.pass(.footnote)).foregroundStyle(p.muted)
                             .padding(.horizontal, Space.lg).padding(.bottom, Space.lg)
                     }
 
@@ -102,7 +102,7 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: Space.md) {
                             HStack(spacing: Space.md) {
                                 settingsIcon("timer")
-                                Text("Lock after leaving the app").font(.body).foregroundStyle(p.text)
+                                Text("Lock after leaving the app").font(.pass(.body)).foregroundStyle(p.text)
                             }
                             let most = store.rules.autoLock.map { $0 * 60 }
                             SegmentedPills(
@@ -110,7 +110,7 @@ struct SettingsView: View {
                                 selection: Binding(get: { OrgRules.within(autoLock, most) }, set: { autoLock = $0 })
                             )
                             if let most {
-                                Text("Your organisation asks for \(AutoLock.label(most)) at most.").font(.footnote).foregroundStyle(p.muted)
+                                Text("Your organisation asks for \(AutoLock.label(most)) at most.").font(.pass(.footnote)).foregroundStyle(p.muted)
                             }
                         }
                         .padding(Space.lg)
@@ -132,9 +132,9 @@ struct SettingsView: View {
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("Key fingerprint").font(.body.weight(.semibold)).foregroundStyle(p.text)
+                                    Text("Key fingerprint").font(.pass(.body, weight: .semibold)).foregroundStyle(p.text)
                                     Text(store.fingerprint)
-                                        .font(.caption.monospaced())
+                                        .font(.passMono(.caption))
                                         .foregroundStyle(p.muted)
                                         .multilineTextAlignment(.leading)
                                 }
@@ -145,7 +145,7 @@ struct SettingsView: View {
                         .buttonStyle(.plain)
                         Divider().overlay(p.outline)
                         Text("Items are encrypted with AES-256-GCM on this device. Vault keys use X-Wing (ML-KEM-768 + X25519).")
-                            .font(.caption)
+                            .font(.pass(.caption))
                             .foregroundStyle(p.muted)
                             .padding(Space.lg)
                     }
@@ -155,7 +155,7 @@ struct SettingsView: View {
                             Task { await store.sync() }
                         }
                         if let error = store.lastSyncError {
-                            Text(error).font(.caption).foregroundStyle(Warning).padding(.horizontal, Space.lg).padding(.bottom, Space.md)
+                            Text(error).font(.pass(.caption)).foregroundStyle(Warning).padding(.horizontal, Space.lg).padding(.bottom, Space.md)
                         }
                     }
 
@@ -233,7 +233,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: Space.sm) {
             if let title {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.pass(.subheadline, weight: .semibold))
                     .foregroundStyle(p.muted)
                     .padding(.leading, Space.lg)
             }
@@ -273,7 +273,7 @@ struct SettingsView: View {
                 settingsIcon(symbol)
                 Text(title).foregroundStyle(p.text)
                 Spacer()
-                if let detail { Text(detail).font(.callout).foregroundStyle(p.muted) }
+                if let detail { Text(detail).font(.pass(.callout)).foregroundStyle(p.muted) }
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(p.muted)
             }
             .padding(Space.lg)
@@ -323,7 +323,7 @@ struct SegmentedPills<T: Hashable>: View {
                     selection = value
                 } label: {
                     Text(label)
-                        .font(.caption.weight(.semibold))
+                        .font(.pass(.caption, weight: .semibold))
                         .foregroundStyle(selection == value ? p.onInk : p.text)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
@@ -409,7 +409,7 @@ private struct ChangePasswordView: View {
             Text(store.usesSecondPassword
                  ? "The password of your VaultSpec account, also used by VaultSpec Authenticator. Your vault keeps unlocking with your second password. Other devices are signed out."
                  : "The password of your VaultSpec account, also used by VaultSpec Authenticator. It unlocks your vault too, so the vault is re-sealed with the new one (not re-encrypted). Other devices are signed out.")
-                .font(.footnote)
+                .font(.pass(.footnote))
                 .foregroundStyle(PassColors.current(scheme).muted)
             if let error { ErrorText(message: error) }
             PrimaryButton(title: "Save", working: working, enabled: !current.isEmpty && !new.isEmpty) {
@@ -445,7 +445,7 @@ private struct ExtraSecurityView: View {
         let p = PassColors.current(scheme)
         FormPage(title: "Extra Security", onClose: { dismiss() }) {
             Text("With a second password, your account password signs you in but can't open your vault. Even someone with your account password, or VaultSpec's servers, can't read it. If you forget the second password, only your recovery key gets you back in.")
-                .font(.footnote).foregroundStyle(p.muted)
+                .font(.pass(.footnote)).foregroundStyle(p.muted)
             if store.usesSecondPassword {
                 Picker("Action", selection: $mode) {
                     Text("Change").tag(Mode.change)
@@ -483,10 +483,10 @@ private struct ExtraSecurityView: View {
             }
             if mode == .forgot {
                 Text("Your vault is open on this device, so you can set a new second password with your account password. If you're signed out everywhere, only your recovery key can open your vault: we can't reset a second password.")
-                    .font(.footnote).foregroundStyle(p.muted)
+                    .font(.pass(.footnote)).foregroundStyle(p.muted)
             }
             if mode == .remove {
-                Text("Your account password will unlock your vault again.").font(.footnote).foregroundStyle(p.muted)
+                Text("Your account password will unlock your vault again.").font(.pass(.footnote)).foregroundStyle(p.muted)
             } else {
                 StrengthMeter(password: new)
             }
@@ -508,7 +508,7 @@ private struct ExtraSecurityView: View {
                     } catch { self.error = error.localizedDescription }
                 }
             }
-            Text("Other devices are signed out.").font(.caption).foregroundStyle(p.muted)
+            Text("Other devices are signed out.").font(.pass(.caption)).foregroundStyle(p.muted)
         }
         .onAppear { mode = store.usesSecondPassword ? .change : .add }
     }
@@ -528,7 +528,7 @@ private struct DeleteAccountView: View {
                 FormRow(label: store.usesSecondPassword ? "Second password" : "Account password", text: $password, secret: true)
             }
             Text("Deletes your Pass vaults and everything in them. Your VaultSpec account and Authenticator backups stay. This can't be undone.")
-                .font(.footnote)
+                .font(.pass(.footnote))
                 .foregroundStyle(PassColors.current(scheme).muted)
             if let error { ErrorText(message: error) }
             PrimaryButton(title: "Delete Pass Data", working: working, enabled: !password.isEmpty, color: Danger) {

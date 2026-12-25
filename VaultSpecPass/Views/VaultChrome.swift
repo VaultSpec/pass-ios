@@ -287,7 +287,7 @@ struct BottomBar: View {
         return Button { tab = t } label: {
             VStack(spacing: 4) {
                 Image(systemName: t.line).font(.system(size: 21, weight: .medium)).frame(height: 24)
-                Text(t.label).font(.caption.weight(selected ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(t.label).font(.pass(.caption, weight: selected ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(selected ? p.link : p.muted)
             .padding(.top, 6)
@@ -333,7 +333,7 @@ struct FilterChips: View {
         return Button { filter = clear ? .all : value } label: {
             HStack(spacing: 6) {
                 symbol?.view(size: 14)
-                Text(label).font(.footnote.weight(.semibold))
+                Text(label).font(.pass(.footnote, weight: .semibold))
                 if clear { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
             }
             .foregroundStyle(selected ? p.onInk : p.text)
@@ -396,8 +396,8 @@ struct VaultSidebar: View {
             HStack(spacing: Space.md) {
                 LogoCircle(size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("VaultSpec Pass").font(.title3.weight(.semibold)).foregroundStyle(p.text)
-                    Text(store.email).font(.caption).foregroundStyle(p.muted).lineLimit(1)
+                    Text("VaultSpec Pass").font(.pass(.title3, weight: .semibold)).foregroundStyle(p.text)
+                    Text(store.email).font(.pass(.caption)).foregroundStyle(p.muted).lineLimit(1)
                 }
             }
             .padding(.bottom, Space.lg)
@@ -423,11 +423,11 @@ struct VaultSidebar: View {
 
                     HStack {
                         Text("Vaults")
-                            .font(.subheadline.weight(.semibold))
+                            .font(.pass(.subheadline, weight: .semibold))
                             .foregroundStyle(p.muted)
                         Spacer()
                         Button("Manage", action: onManageVaults)
-                            .font(.caption.weight(.semibold))
+                            .font(.pass(.caption, weight: .semibold))
                             .foregroundStyle(p.text)
                     }
                     .padding(.leading, Space.lg)
@@ -441,7 +441,7 @@ struct VaultSidebar: View {
                     }
                     ForEach(store.vaultGroups) { group in
                         if let org = group.org {
-                            Text(org.name).font(.caption.weight(.semibold)).foregroundStyle(p.muted).lineLimit(1)
+                            Text(org.name).font(.pass(.caption, weight: .semibold)).foregroundStyle(p.muted).lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.leading, Space.lg)
                                 .padding(.top, Space.md)
@@ -458,7 +458,7 @@ struct VaultSidebar: View {
                     }
 
                     Text("Categories")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.pass(.subheadline, weight: .semibold))
                         .foregroundStyle(p.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.leading, Space.lg)
@@ -515,13 +515,13 @@ struct SidebarItem: View {
                     .foregroundStyle(selected ? p.onInk : (tint ?? p.text))
                     .frame(width: 18)
                 Text(label)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.pass(.subheadline, weight: .semibold))
                     .foregroundStyle(selected ? p.onInk : p.text)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let count {
                     Text("\(count)")
-                        .font(.caption.weight(.medium).monospacedDigit())
+                        .font(.pass(.caption, weight: .medium).monospacedDigit())
                         .foregroundStyle(selected ? p.onInk : p.muted)
                 }
             }
@@ -555,7 +555,7 @@ struct SearchPill: View {
                 .foregroundStyle(p.text)
             if !text.isEmpty {
                 Text("\(results)")
-                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .font(.pass(.caption, weight: .semibold).monospacedDigit())
                     .foregroundStyle(p.muted)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -593,18 +593,18 @@ struct SectionTitle: View {
         let p = PassColors.current(scheme)
         HStack {
             Text(title)
-                .font(.subheadline.weight(.semibold))
+                .font(.pass(.subheadline, weight: .semibold))
                 .foregroundStyle(p.muted)
             Spacer()
             if let action {
                 if let onAction {
                     Button(action, action: onAction)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.pass(.subheadline, weight: .semibold))
                         .foregroundStyle(p.link)
                         .buttonStyle(.plain)
                 } else {
                     Text(action)
-                        .font(.subheadline.weight(.medium).monospacedDigit())
+                        .font(.pass(.subheadline, weight: .medium).monospacedDigit())
                         .foregroundStyle(p.muted)
                 }
             }
@@ -624,9 +624,9 @@ struct EmptyState: View {
             Image(systemName: symbol)
                 .font(.system(size: 36, weight: .medium))
                 .foregroundStyle(p.muted)
-            Text(title).font(.title3.weight(.semibold)).foregroundStyle(p.text)
+            Text(title).font(.pass(.title3, weight: .semibold)).foregroundStyle(p.text)
             Text(message)
-                .font(.callout)
+                .font(.pass(.callout))
                 .foregroundStyle(p.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -732,11 +732,11 @@ struct FormRow<Trailing: View>: View {
                     } else if multiline {
                         TextField("", text: $text, axis: .vertical)
                             .lineLimit(2...8)
-                            .font(monospace || (secret && reveal) ? .body.monospaced() : .pass(.body))
+                            .font(monospace || (secret && reveal) ? .passMono(.body) : .pass(.body))
                     } else {
                         TextField("", text: $text, prompt: Text("").foregroundStyle(p.faint))
                             .keyboardType(keyboard)
-                            .font(monospace || (secret && reveal) ? .body.monospaced() : .pass(.body))
+                            .font(monospace || (secret && reveal) ? .passMono(.body) : .pass(.body))
                     }
                 }
                 .focused($focused)
@@ -788,7 +788,7 @@ struct FormAddRow: View {
                     .frame(width: 28, height: 28)
                     .background(p.ink, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 Text(label)
-                    .font(.body.weight(.semibold))
+                    .font(.pass(.body, weight: .semibold))
                     .foregroundStyle(p.text)
                 Spacer()
             }

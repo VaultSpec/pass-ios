@@ -23,7 +23,7 @@ struct OrgLogo: View {
     var body: some View {
         Group {
             if let image { image.resizable().scaledToFit() } else {
-                Text(name.prefix(1).uppercased()).font(.system(size: size * 0.45, weight: .bold))
+                Text(name.prefix(1).uppercased()).font(.pass(size: size * 0.45, weight: .bold))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.quaternary)
             }
@@ -47,7 +47,7 @@ struct OrgNotices: View {
         ForEach(store.orgInvites) { invite in
             HStack(spacing: 10) {
                 OrgLogo(name: invite.org_name, logo: invite.logo, size: 28)
-                Text("**\(Text(verbatim: invite.org_name))** invited you").font(.callout).lineLimit(2)
+                Text("**\(Text(verbatim: invite.org_name))** invited you").font(.pass(.callout)).lineLimit(2)
                 Spacer(minLength: 4)
                 Button("View") { onView(invite) }
                     .buttonStyle(.borderedProminent).controlSize(.small)
@@ -56,7 +56,7 @@ struct OrgNotices: View {
         }
         ForEach(store.orgs.filter { !$0.isActive || $0.problem != nil || !$0.withheld.isEmpty || $0.isReadOnly || $0.deletionNotice != nil }) { org in
             Label {
-                Text(text(org)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(text(org)).font(.pass(.callout)).fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: org.problem == nil ? "building.2" : "exclamationmark.triangle.fill")
                     .foregroundStyle(org.problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
@@ -92,15 +92,15 @@ struct JoinOrgView: View {
                     HStack(spacing: 12) {
                         OrgLogo(name: invite.org_name, logo: invite.logo, size: 44)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(invite.org_name).font(.headline)
-                            Text("Invited by \(invite.invited_by) as \(Orgs.roleName(invite.role))").font(.caption).foregroundStyle(.secondary)
+                            Text(invite.org_name).font(.pass(.headline, weight: .semibold))
+                            Text("Invited by \(invite.invited_by) as \(Orgs.roleName(invite.role))").font(.pass(.caption)).foregroundStyle(.secondary)
                         }
                     }
                 }
                 if accepted {
                     Section {
                         Text("Someone at \(invite.org_name) now confirms you. They may ask you to read out your fingerprint:")
-                        Text(store.myFingerprint).font(.callout.monospaced()).textSelection(.enabled)
+                        Text(store.myFingerprint).font(.passMono(.callout)).textSelection(.enabled)
                     } footer: {
                         Text("Your work vaults appear here once they have. We'll email you too.")
                     }
@@ -184,13 +184,13 @@ struct WorkVaultHint: View {
         if let suggestion {
             HStack(spacing: 12) {
                 Image(systemName: "building.2").foregroundStyle(.secondary)
-                Text("This looks like a work login for \(suggestion.org.name).").font(.callout)
+                Text("This looks like a work login for \(suggestion.org.name).").font(.pass(.callout))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Button("Use “\(suggestion.vault.name)”") { vaultID = suggestion.vault.id }.buttonStyle(.bordered).controlSize(.small)
             }
         } else if let chosen {
-            Text("\(chosen.name)'s owners can open this vault.").font(.caption).foregroundStyle(.secondary)
+            Text("\(chosen.name)'s owners can open this vault.").font(.pass(.caption)).foregroundStyle(.secondary)
         }
     }
 }

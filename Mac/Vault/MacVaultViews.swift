@@ -54,9 +54,9 @@ struct MacVaultEditor: View {
             }
             Text(org.map { "It belongs to \($0.name): its owners can open it, and only people in the organisation can be added." }
                  ?? "Each vault has its own key. Items in one vault can't be read with another's.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.pass(.callout)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout)
+                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.pass(.callout))
             }
             HStack {
                 if let vault, vault.canDelete {

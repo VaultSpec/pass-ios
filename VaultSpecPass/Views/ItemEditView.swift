@@ -209,7 +209,7 @@ struct ItemEditView: View {
                                 }
                             }
                             if let problem = EnvironmentCheck.problem(variables) {
-                                Text(problem).font(.footnote).foregroundStyle(.red)
+                                Text(problem).font(.pass(.footnote)).foregroundStyle(.red)
                                     .padding(.horizontal, Space.lg).padding(.bottom, Space.sm)
                             }
                             FormAddRow(label: "Add Variable") {
@@ -252,7 +252,7 @@ struct ItemEditView: View {
                                         .frame(width: 28, height: 28)
                                         .background(p.ink, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                                     Text("Add Field")
-                                        .font(.body.weight(.semibold))
+                                        .font(.pass(.body, weight: .semibold))
                                         .foregroundStyle(p.text)
                                     Spacer()
                                 }
@@ -429,7 +429,7 @@ struct ItemEditView: View {
         let p = PassColors.current(scheme)
         VStack(alignment: .leading, spacing: Space.sm) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
+                .font(.pass(.subheadline, weight: .semibold))
                 .foregroundStyle(p.muted)
                 .padding(.leading, Space.lg)
             FormCard { content() }
@@ -469,7 +469,7 @@ struct ItemEditView: View {
             }
             if let problem = OneTimeCode.problem(values[spec.key] ?? "") {
                 Text(problem)
-                    .font(.footnote).foregroundStyle(Danger)
+                    .font(.pass(.footnote)).foregroundStyle(Danger)
                     .padding(.horizontal, Space.lg)
                     .padding(.bottom, Space.sm)
             }
@@ -551,7 +551,7 @@ struct ItemEditView: View {
                     RoundAction(symbol: "qrcode.viewfinder", label: "Scan QR Code") { scanTarget = "field:" + id }
                 }
                 if let problem = OneTimeCode.problem(customFields[index].value) {
-                    Text(problem).font(.footnote).foregroundStyle(Danger)
+                    Text(problem).font(.pass(.footnote)).foregroundStyle(Danger)
                         .padding(.horizontal, Space.lg).padding(.bottom, Space.sm)
                 }
             default:
@@ -563,7 +563,7 @@ struct ItemEditView: View {
             Button("Remove", role: .destructive) {
                 customFields.remove(at: index)
             }
-            .font(.caption)
+            .font(.pass(.caption))
             .padding(.horizontal, Space.lg)
             .padding(.bottom, Space.md)
         }
@@ -694,7 +694,7 @@ struct MonthYearPicker: View {
     var body: some View {
         let p = PassColors.current(scheme)
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(p.muted)
+            Text(label).font(.pass(.caption, weight: .semibold)).foregroundStyle(p.muted)
             DatePicker("", selection: date, displayedComponents: [.date])
                 .labelsHidden()
                 .tint(p.link)
@@ -794,9 +794,9 @@ struct GeneratorView: View {
                     RoundAction(symbol: "xmark", label: "Close", bordered: true) { dismiss() }
                 }
                 VStack(spacing: 2) {
-                    Text("Generator").font(.title3.weight(.semibold)).foregroundStyle(p.text)
+                    Text("Generator").font(.pass(.title3, weight: .semibold)).foregroundStyle(p.text)
                     Text(onUse != nil ? "Fill a field" : "Passwords, usernames and PINs")
-                        .font(.caption).foregroundStyle(p.muted)
+                        .font(.pass(.caption)).foregroundStyle(p.muted)
                 }
                 .frame(maxWidth: .infinity)
                 if !embedded || onUse != nil {
@@ -825,7 +825,7 @@ struct GeneratorView: View {
                         VStack(spacing: Space.sm) {
                             if mode == .password { StrengthMeter(password: value) }
                             Text(caption)
-                                .font(.caption).foregroundStyle(p.muted)
+                                .font(.pass(.caption)).foregroundStyle(p.muted)
                                 .multilineTextAlignment(.center)
                         }
                         .padding(.horizontal, Space.xl)
@@ -853,7 +853,7 @@ struct GeneratorView: View {
 
                     VStack(alignment: .leading, spacing: Space.sm) {
                         Text("Options")
-                            .font(.subheadline.weight(.semibold))
+                            .font(.pass(.subheadline, weight: .semibold))
                             .foregroundStyle(p.muted)
                             .padding(.leading, Space.lg)
                         FormCard {
@@ -885,7 +885,7 @@ struct GeneratorView: View {
                                      count: max(1, min(digits.count, 8))), spacing: Space.sm) {
                 ForEach(digits.indices, id: \.self) { i in
                     Text(String(digits[i]))
-                        .font(.system(.title, design: .monospaced).weight(.semibold))
+                        .font(.passMono(.title, weight: .semibold))
                         .foregroundStyle(p.text)
                         .contentTransition(.numericText())
                         .frame(maxWidth: .infinity)
@@ -898,7 +898,7 @@ struct GeneratorView: View {
             .accessibilityLabel(digits.map(String.init).joined(separator: " "))
         case .username:
             Text(value)
-                .font(.system(.title2, design: .rounded).weight(.semibold))
+                .font(.pass(.title2, weight: .semibold))
                 .foregroundStyle(p.text)
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
@@ -906,7 +906,7 @@ struct GeneratorView: View {
                 .contentTransition(.opacity)
         case .password:
             Text(value)
-                .font(.system(.title3, design: .monospaced).weight(.semibold))
+                .font(.passMono(.title3, weight: .semibold))
                 .foregroundStyle(p.text)
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
@@ -982,7 +982,7 @@ struct GeneratorView: View {
                 value.wrappedValue = max(range.lowerBound, value.wrappedValue - 1)
             }
             Text("\(value.wrappedValue)")
-                .font(.title3.weight(.semibold).monospacedDigit())
+                .font(.pass(.title3, weight: .semibold).monospacedDigit())
                 .foregroundStyle(p.link)
                 .frame(width: 36)
             RoundAction(symbol: "plus", label: "More", bordered: true) {

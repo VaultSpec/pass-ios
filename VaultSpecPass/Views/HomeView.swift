@@ -342,8 +342,8 @@ private struct ItemListPane: View {
                         HStack(spacing: Space.md) {
                             Image(systemName: "icloud.slash").foregroundStyle(Warning)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Working offline").font(.subheadline.weight(.semibold)).foregroundStyle(p.text)
-                                Text(error).font(.caption).foregroundStyle(p.muted)
+                                Text("Working offline").font(.pass(.subheadline, weight: .semibold)).foregroundStyle(p.text)
+                                Text(error).font(.pass(.caption)).foregroundStyle(p.muted)
                             }
                             Spacer()
                         }
@@ -450,7 +450,7 @@ struct ItemCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(pl.displayTitle)
-                            .font(.body.weight(.semibold))
+                            .font(.pass(.body, weight: .semibold))
                             .foregroundStyle(p.text)
                             .lineLimit(1)
                         if pl.favorite {
@@ -458,7 +458,7 @@ struct ItemCard: View {
                         }
                     }
                     Text(pl.subtitle.isEmpty ? pl.type.label : pl.subtitle)
-                        .font(.caption)
+                        .font(.pass(.caption))
                         .foregroundStyle(p.muted)
                         .lineLimit(1)
                 }
@@ -524,8 +524,8 @@ struct FilterSheet: View {
                             HStack(spacing: Space.md) {
                                 TypeTile(type: t, size: 44)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(t.plural).font(.body.weight(.semibold)).foregroundStyle(p.text)
-                                    Text("\(count)").font(.caption).foregroundStyle(p.muted)
+                                    Text(t.plural).font(.pass(.body, weight: .semibold)).foregroundStyle(p.text)
+                                    Text("\(count)").font(.pass(.caption)).foregroundStyle(p.muted)
                                 }
                                 Spacer()
                                 if filter == .type(t) {
@@ -550,7 +550,7 @@ struct FilterSheet: View {
             }
             .safeAreaInset(edge: .top) {
                 Text("Show one kind of item.")
-                    .font(.footnote)
+                    .font(.pass(.footnote))
                     .foregroundStyle(p.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Space.lg)
@@ -569,8 +569,8 @@ struct FilterSheet: View {
                     .frame(width: 44, height: 44)
                     .background(p.well, in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.semibold)).foregroundStyle(p.text)
-                    Text(subtitle).font(.caption).foregroundStyle(p.muted)
+                    Text(title).font(.pass(.body, weight: .semibold)).foregroundStyle(p.text)
+                    Text(subtitle).font(.pass(.caption)).foregroundStyle(p.muted)
                 }
                 Spacer()
                 if selected { Image(systemName: "checkmark").foregroundStyle(p.text) }
@@ -601,8 +601,8 @@ struct NewItemSheet: View {
                             Image(systemName: "wand.and.stars").font(.system(size: 18, weight: .semibold)).foregroundStyle(p.link)
                                 .frame(width: 44, height: 44).background(p.well, in: Circle())
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Generator").font(.body.weight(.semibold)).foregroundStyle(p.text)
-                                Text("Make a password, username or PIN").font(.caption).foregroundStyle(p.muted)
+                                Text("Generator").font(.pass(.body, weight: .semibold)).foregroundStyle(p.text)
+                                Text("Make a password, username or PIN").font(.pass(.caption)).foregroundStyle(p.muted)
                             }
                             Spacer()
                         }
@@ -615,7 +615,7 @@ struct NewItemSheet: View {
                     .padding(.horizontal, Space.lg)
                     ForEach(newItemGroups, id: \.0) { group, types in
                         Text(group)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.pass(.subheadline, weight: .semibold))
                             .foregroundStyle(p.muted)
                             .padding(.horizontal, Space.lg)
                         VStack(spacing: 0) {
@@ -627,8 +627,8 @@ struct NewItemSheet: View {
                                     HStack(spacing: Space.md) {
                                         TypeTile(type: type, size: 44)
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(type.label).font(.body.weight(.semibold)).foregroundStyle(p.text)
-                                            Text(type.blurb).font(.caption).foregroundStyle(p.muted).lineLimit(2)
+                                            Text(type.label).font(.pass(.body, weight: .semibold)).foregroundStyle(p.text)
+                                            Text(type.blurb).font(.pass(.caption)).foregroundStyle(p.muted).lineLimit(2)
                                         }
                                         Spacer()
                                     }
@@ -654,7 +654,7 @@ struct NewItemSheet: View {
             }
             .safeAreaInset(edge: .top) {
                 Text("Choose what you're saving. Any item can hold extra fields and sections.")
-                    .font(.footnote)
+                    .font(.pass(.footnote))
                     .foregroundStyle(p.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Space.lg)
@@ -744,7 +744,7 @@ struct ItemDetailView: View {
                             let (name, fields) = section
                             if !name.isEmpty {
                                 Text(name)
-                                    .font(.caption.weight(.semibold))
+                                    .font(.pass(.caption, weight: .semibold))
                                     .foregroundStyle(colors.muted)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.top, 4)
@@ -817,11 +817,11 @@ struct ItemDetailView: View {
                         .background(colors.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(key.userDisplayName.isEmpty ? (key.userName.isEmpty ? "Passkey" : key.userName) : key.userDisplayName)
-                            .font(.body.weight(.semibold)).foregroundStyle(colors.text).lineLimit(1)
+                            .font(.pass(.body, weight: .semibold)).foregroundStyle(colors.text).lineLimit(1)
                         Text([key.rpName.isEmpty || key.rpName == key.rpID ? key.rpID : "\(key.rpName) (\(key.rpID))",
                               key.created.map { "Created \($0.formatted(date: .abbreviated, time: .omitted))" } ?? ""]
                             .filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(colors.muted).lineLimit(1)
+                            .font(.pass(.caption)).foregroundStyle(colors.muted).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     if vault?.canEdit == true {
@@ -853,7 +853,7 @@ struct ItemDetailView: View {
     private func filesSection(_ files: [Attachment]) -> some View {
         let colors = PassColors.current(scheme)
         return VStack(alignment: .leading, spacing: 4) {
-            Text("Files").font(.caption.weight(.semibold)).foregroundStyle(colors.muted)
+            Text("Files").font(.pass(.caption, weight: .semibold)).foregroundStyle(colors.muted)
                 .padding(.horizontal, 18).padding(.top, 14)
             ForEach(files) { file in
                 AttachmentRow(name: file.name, mime: file.mime, detail: formatBytes(file.size), busy: opening == file.id,
@@ -920,7 +920,7 @@ struct ItemDetailView: View {
             if !publicKey.isEmpty {
                 ShareLink(item: publicKey) {
                     Label("Share Public Key", systemImage: "square.and.arrow.up")
-                        .font(.body.weight(.semibold))
+                        .font(.pass(.body, weight: .semibold))
                         .foregroundStyle(PassColors.current(scheme).text)
                         .frame(maxWidth: .infinity)
                         .frame(height: ControlSize.large)
@@ -1003,7 +1003,7 @@ struct ItemDetailView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(label).font(.pass(.caption, weight: .semibold)).foregroundStyle(colors.muted)
                 Text(value)
-                    .font(monospaced ? .body.monospaced() : .pass(.body))
+                    .font(monospaced ? .passMono(.body) : .pass(.body))
                     .foregroundStyle(colors.text)
                     .lineLimit(4)
                     .textSelection(.enabled)

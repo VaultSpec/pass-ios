@@ -50,7 +50,7 @@ enum ApprovalPanel {
                     answer.give(ok)
                 }
             }
-            panel.contentView = NSHostingView(rootView: ApprovalView(request: request, model: model))
+            panel.contentView = NSHostingView(rootView: ApprovalView(request: request, model: model).font(.pass(.body)))
             panel.onEscape = { answer.give(false) }
             panel.present()
 
@@ -153,9 +153,9 @@ private struct ApprovalView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 LogoBadge(size: 22)
-                Text("VaultSpec Pass").font(.callout.weight(.semibold))
+                Text("VaultSpec Pass").font(.pass(.callout, weight: .semibold))
                 Spacer()
-                Text("SSH key request").font(.callout).foregroundStyle(.secondary)
+                Text("SSH key request").font(.pass(.callout)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 18)
             .padding(.top, 14)
@@ -192,8 +192,8 @@ private struct ApprovalView: View {
                     .background(LogoGradient.fill, in: .rect(cornerRadius: 9, style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(request.keyName).font(.body.weight(.medium)).lineLimit(1)
-                    Text("to \(request.action)").font(.callout).foregroundStyle(.secondary)
+                    Text(request.keyName).font(.pass(.body, weight: .medium)).lineLimit(1)
+                    Text("to \(request.action)").font(.pass(.callout)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -206,7 +206,7 @@ private struct ApprovalView: View {
             if request.forwarded {
                 Label("This connection was forwarded. The request may come from another computer.",
                       systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
+                    .font(.pass(.callout))
                     .foregroundStyle(Warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(10)
@@ -247,7 +247,7 @@ private struct ApprovalView: View {
                     }
                         .frame(width: 30, height: 30)
                 } else {
-                    if model.touchIDFailed { Text("Touch ID didn't match").font(.callout).foregroundStyle(.secondary) }
+                    if model.touchIDFailed { Text("Touch ID didn't match").font(.pass(.callout)).foregroundStyle(.secondary) }
                     Button("Allow…", action: model.allowWithPassword)
                         .controlSize(.large)
                         .buttonStyle(.borderedProminent)

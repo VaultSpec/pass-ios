@@ -8,7 +8,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     private lazy var model = AutoFillModel(context: extensionContext)
 
     override func loadView() {
-        view = NSHostingView(rootView: MacAutoFillRoot().environment(model).environment(model.store))
+        view = NSHostingView(rootView: MacAutoFillRoot().font(.pass(.body)).environment(model).environment(model.store))
         preferredContentSize = NSSize(width: 420, height: 480)
     }
 

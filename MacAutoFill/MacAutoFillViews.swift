@@ -105,7 +105,7 @@ private struct MacPicker: View {
         let keys = passkey.map { store.passkeys(for: $0.relyingPartyIdentifier, allowed: $0.allowedCredentials) } ?? []
         VStack(spacing: 0) {
             HStack {
-                Text(codes ? "One-Time Codes" : "Passwords").font(.headline)
+                Text(codes ? "One-Time Codes" : "Passwords").font(.pass(.headline, weight: .semibold))
                 if let host = hosts.first { Text(host).foregroundStyle(.secondary).lineLimit(1) }
                 Spacer()
                 CancelButton()
@@ -143,7 +143,7 @@ private struct MacPicker: View {
                 ItemIcon(payload: item.payload, size: 28)
                 VStack(alignment: .leading) {
                     Text(item.payload.displayTitle).lineLimit(1)
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(subtitle).font(.pass(.caption)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
             }

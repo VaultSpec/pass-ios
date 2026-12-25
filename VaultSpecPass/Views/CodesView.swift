@@ -37,12 +37,12 @@ struct CodeCard: View {
                 Button { onCopy(entry.code.code()) } label: {
                     HStack(spacing: 14) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(payload.displayTitle).font(.body.weight(.semibold)).foregroundStyle(p.text).lineLimit(1)
+                            Text(payload.displayTitle).font(.pass(.body, weight: .semibold)).foregroundStyle(p.text).lineLimit(1)
                             if !entry.subtitle.isEmpty {
-                                Text(entry.subtitle).font(.caption).foregroundStyle(p.muted).lineLimit(1)
+                                Text(entry.subtitle).font(.pass(.caption)).foregroundStyle(p.muted).lineLimit(1)
                             }
                             Text(OneTimeCode.formatted(current))
-                                .font(.system(.title2, design: .monospaced).weight(.semibold))
+                                .font(.passMono(.title2, weight: .semibold))
                                 .foregroundStyle(p.link)
                                 .contentTransition(.numericText())
                         }

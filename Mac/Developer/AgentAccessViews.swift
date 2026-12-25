@@ -34,7 +34,7 @@ struct AgentAccessSections: View {
             Text("Agent Access")
         } footer: {
             Text("Claude Code, Cursor and other coding agents can use only what you share here. Values an agent reads are sent to that agent's model provider, so keep production secrets in vaults you don't share. Locking Pass ends every approval.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.pass(.callout)).foregroundStyle(.secondary)
         }
         .sheet(item: $editing) { AgentGrantEditor(grant: $0).environment(store).environment(control) }
 
@@ -70,7 +70,7 @@ struct AgentAccessSections: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(AgentText.name(grant, store))
                 Text("\(grant.write ? "Read and change" : "Read") · \(AgentText.clients(grant, agents.state)) · \(AgentText.approval(agents.state.approval(grant)))")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.pass(.caption)).foregroundStyle(.secondary)
             }
             Spacer()
             Button("Edit…") { editing = grant }
@@ -149,7 +149,7 @@ struct AgentGrantEditor: View {
                     Text(grant.itemID == nil
                          ? "Includes items you add to this vault later. SSH private keys and one-time code setups are never given to agents."
                          : "A rule for one item replaces its vault's rule for that item. Deleting keys, one-time codes and running commands always ask.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.pass(.callout)).foregroundStyle(.secondary)
                 }
                 Section {
                     Picker("Ask for approval", selection: $grant.approval) {
@@ -170,7 +170,7 @@ struct AgentGrantEditor: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("This is a development vault")
                             Text("Allows “Never while unlocked”. Only for values that don't matter if they leak.")
-                                .font(.callout).foregroundStyle(.secondary)
+                                .font(.pass(.callout)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -187,7 +187,7 @@ struct AgentGrantEditor: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(client.name)
                                     Text(client.verified ? client.detail : "Not a verified app: \(client.detail)")
-                                        .font(.caption).foregroundStyle(client.verified ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+                                        .font(.pass(.caption)).foregroundStyle(client.verified ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
                                         .lineLimit(1).truncationMode(.middle)
                                 }
                             }
@@ -229,7 +229,7 @@ private struct AgentConnectSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Connect \(app.rawValue)").font(.headline)
+            Text("Connect \(app.rawValue)").font(.pass(.headline, weight: .semibold))
             switch Result(catching: { () throws(AgentClientSetup.Failure) in try AgentClientSetup.plan(app, home: .homeDirectory, vsp: vsp) }) {
             case _ where done:
                 Label("Connected. Restart \(app.rawValue) to use it.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
@@ -255,7 +255,7 @@ private struct AgentConnectSheet: View {
     }
 
     private func code(_ text: String) -> some View {
-        Text(text).font(.callout.monospaced()).textSelection(.enabled)
+        Text(text).font(.passMono(.callout)).textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10).background(.quaternary, in: .rect(cornerRadius: 8))
     }
@@ -278,7 +278,7 @@ private struct AgentEventRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(event.client): \(event.action) \(event.item)").lineLimit(1).truncationMode(.middle)
                 Text("\(event.fields.isEmpty ? "" : event.fields.joined(separator: ", ") + " · ")\(event.date.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .font(.pass(.caption)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
         }
     }
