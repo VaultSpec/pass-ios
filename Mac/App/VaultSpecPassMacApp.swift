@@ -88,6 +88,11 @@ final class AppServices {
         requests.passwordHealth = true
     }
 
+    func showTour() {
+        MainWindowOpener.show()
+        requests.tour = true
+    }
+
     private init() {
         store = PassStore()
         #if DEBUG
@@ -108,6 +113,7 @@ final class AppServices {
 @Observable
 final class WindowRequests {
     var passwordHealth = false
+    var tour = false
 }
 
 /// Keeps the app running from the Dock while the window is closed, like other password managers, and locks on quit.

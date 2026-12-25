@@ -176,6 +176,11 @@ struct PassCommands: Commands {
                 MoveToVaultMenu(item: item, browser: browser).environment(store)
             }
         }
+        CommandGroup(replacing: .help) {
+            Button("Tour of Pass") { AppServices.shared.showTour() }
+                .disabled(!unlocked)
+            Link("VaultSpec Pass Help", destination: URL(string: "https://vaultspec.me/docs/")!)
+        }
         CommandMenu("Vault") {
             Button("New Vault…") { browser?.vaultEditor = .init(vault: nil) }
                 .disabled(!unlocked || browser == nil)
