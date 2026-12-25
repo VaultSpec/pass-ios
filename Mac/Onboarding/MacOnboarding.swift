@@ -47,10 +47,10 @@ private struct BrandPanel: View {
                 LogoBadge(size: 56)
                     .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
                 Text("VaultSpec Pass")
-                    .font(.system(size: 34, weight: .bold))
+                    .font(.pass(size: 34, weight: .bold))
                     .foregroundStyle(.white)
                 Text("Passwords, codes, SSH keys and secrets, encrypted on this Mac.")
-                    .font(.title3)
+                    .font(.pass(.title3))
                     .foregroundStyle(.white.opacity(0.75))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -81,8 +81,8 @@ private struct Heading: View {
                     .padding(.bottom, 4)
                     .accessibilityHidden(true)
             }
-            Text(title).font(.system(size: 28, weight: .bold))
-            Text(message).font(.body).foregroundStyle(.secondary)
+            Text(title).font(.pass(size: 28, weight: .bold))
+            Text(message).font(.pass(.body)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -97,7 +97,7 @@ private struct AuthField: ViewModifier {
         let p = PassColors.current(scheme)
         content
             .textFieldStyle(.plain)
-            .font(.body)
+            .font(.pass(.body))
             .padding(.horizontal, 12)
             .frame(minHeight: 40)
             .background(p.surface, in: .rect(cornerRadius: 10, style: .continuous))
@@ -119,7 +119,7 @@ private struct ErrorLine: View {
         if let message {
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
-                .font(.callout)
+                .font(.pass(.callout))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -184,7 +184,7 @@ struct MacWelcomeView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     if let check {
-                        Text(check.note).font(.caption)
+                        Text(check.note).font(.pass(.caption))
                             .foregroundStyle(check.available ? Color.secondary : Color.red)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -202,7 +202,7 @@ struct MacWelcomeView: View {
                         .onSubmit(submit)
                     StrengthMeter(password: password)
                     Text("At least \(PassStore.minimumPasswordLength) characters. A few unrelated words make a strong, memorable password.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.pass(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             ErrorLine(message: error)
@@ -273,7 +273,7 @@ struct MacApproveSignInView: View {
                     .disabled(working)
                 } else {
                     Text("\(approval.number)")
-                        .font(.system(size: 64, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.pass(size: 64, weight: .bold).monospacedDigit())
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 14))
@@ -281,7 +281,7 @@ struct MacApproveSignInView: View {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
                         Text("Waiting for your phone · \(left / 60):\(String(format: "%02d", left % 60))")
-                            .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                            .font(.pass(.callout).monospacedDigit()).foregroundStyle(.secondary)
                     }
                 }
                 ErrorLine(message: error)
@@ -344,7 +344,7 @@ struct MacVerifyEmailView: View {
                         message: "Enter one of the recovery codes you saved when you set up your authenticator app. Each code works once.",
                         symbol: "key")
                 TextField("xxxxx-xxxxx", text: $code)
-                    .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                    .font(.passMono(size: 22, weight: .semibold))
                     .multilineTextAlignment(.center)
                     .autocorrectionDisabled()
                     .focused($focused)
@@ -356,7 +356,7 @@ struct MacVerifyEmailView: View {
                                       : "Enter the 6-digit code we sent to \(email).",
                         symbol: totp ? "lock.shield" : "envelope.badge")
                 TextField("000000", text: $code)
-                    .font(.system(size: 30, weight: .semibold, design: .monospaced))
+                    .font(.passMono(size: 30, weight: .semibold))
                     .multilineTextAlignment(.center)
                     .textContentType(.oneTimeCode)
                     .focused($focused)
@@ -368,7 +368,7 @@ struct MacVerifyEmailView: View {
                     }
             }
             ErrorLine(message: error)
-            if let notice { Text(notice).font(.callout).foregroundStyle(.secondary) }
+            if let notice { Text(notice).font(.pass(.callout)).foregroundStyle(.secondary) }
             WideButton(title: usingRecovery ? "Sign In" : "Verify", working: working, action: submit).disabled(!ready || working)
             HStack(spacing: 20) {
                 if usingRecovery {
@@ -388,7 +388,7 @@ struct MacVerifyEmailView: View {
             .buttonStyle(.link)
             if usingRecovery {
                 Text("Lost your app and your recovery codes? Your data is encrypted, so we can't restore access for you.")
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .font(.pass(.callout)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -434,7 +434,7 @@ struct MacRecoveryKitView: View {
                         : "Your vault is encrypted with your password. If it's ever reset and you've forgotten the old one, this key is the only way back in. VaultSpec can't recover your vault for you.",
                     symbol: "lifepreserver")
             Text(key)
-                .font(.system(.title3, design: .monospaced).weight(.semibold))
+                .font(.passMono(.title3, weight: .semibold))
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
                 .padding(16)
@@ -535,13 +535,13 @@ struct MacLockView: View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
                 Text(String(store.email.prefix(1)).uppercased())
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.pass(size: 22, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 52, height: 52)
                     .background(LogoGradient.fill, in: .circle)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Unlock Your Vault").font(.system(size: 28, weight: .bold))
+                    Text("Unlock Your Vault").font(.pass(size: 28, weight: .bold))
                     Text(store.email).foregroundStyle(.secondary)
                 }
             }

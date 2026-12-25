@@ -26,7 +26,7 @@ struct PassField: View {
         let focused = localFocus || (focus != nil && field != nil && focus?.wrappedValue == field)
         VStack(alignment: .leading, spacing: Space.sm) {
             Text(title)
-                .font(.subheadline.weight(.medium))
+                .font(.pass(.subheadline, weight: .medium))
                 .foregroundStyle(focused ? p.text : p.muted)
                 .padding(.leading, Space.lg)
             HStack(spacing: Space.md) {
@@ -43,7 +43,7 @@ struct PassField: View {
                             .keyboardType(keyboard)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .font(monospace || (secure && reveal) ? .body.monospaced() : .body)
+                            .font(monospace || (secure && reveal) ? .passMono(.body) : .pass(.body))
                     }
                 }
                 .textContentType(content)
@@ -114,7 +114,7 @@ struct PrimaryButton: View {
             HStack(spacing: 10) {
                 if working { ProgressView().tint(content) }
                 Text(working ? (workingTitle ?? title) : title)
-                    .font(.body.weight(.semibold))
+                    .font(.pass(.body, weight: .semibold))
                     .foregroundStyle(active || working ? content : p.faint)
             }
             .frame(maxWidth: .infinity)
@@ -148,7 +148,7 @@ struct SecondaryButton: View {
         Button(action: action) {
             HStack(spacing: Space.sm) {
                 if let symbol { Image(systemName: symbol) }
-                Text(title).font(.body.weight(.semibold))
+                Text(title).font(.pass(.body, weight: .semibold))
             }
             .foregroundStyle(p.text)
             .frame(maxWidth: .infinity)
@@ -166,7 +166,7 @@ struct ErrorText: View {
     var body: some View {
         if let message {
             Label(message, systemImage: "exclamationmark.triangle.fill")
-                .font(.footnote)
+                .font(.pass(.footnote))
                 .foregroundStyle(Danger)
                 .transition(.opacity)
         }

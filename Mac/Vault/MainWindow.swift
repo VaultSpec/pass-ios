@@ -135,7 +135,7 @@ struct MainWindow: View {
         .overlay(alignment: .bottom) {
             if let toast = browser.toast {
                 Label(toast, systemImage: "checkmark.circle.fill")
-                    .font(.callout.weight(.medium))
+                    .font(.pass(.callout, weight: .medium))
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .glassEffect(.regular, in: .capsule)
                     .padding(.bottom, 18)
@@ -164,7 +164,7 @@ struct SidebarBrand: View {
     var body: some View {
         HStack(spacing: 10) {
             LogoBadge(size: 28)
-            Text("VaultSpec Pass").font(.headline).lineLimit(1).fixedSize()
+            Text("VaultSpec Pass").font(.pass(.headline, weight: .semibold)).lineLimit(1).fixedSize()
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 18)
@@ -282,7 +282,7 @@ private struct SyncFooter: View {
             }
             Spacer(minLength: 0)
         }
-        .font(.caption)
+        .font(.pass(.caption))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -373,14 +373,14 @@ private struct ItemRow: View {
         HStack(spacing: 10) {
             ItemIcon(payload: p, size: 32)
             VStack(alignment: .leading, spacing: 1) {
-                Text(p.displayTitle).font(.body.weight(.medium)).lineLimit(1)
+                Text(p.displayTitle).font(.pass(.body, weight: .medium)).lineLimit(1)
                 if !p.subtitle.isEmpty {
-                    Text(p.subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    Text(p.subtitle).font(.pass(.callout)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
             if p.favorite {
-                Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow).accessibilityLabel("Favorite")
+                Image(systemName: "star.fill").font(.pass(.caption)).foregroundStyle(.yellow).accessibilityLabel("Favorite")
             }
         }
         .padding(.vertical, 3)
@@ -400,7 +400,7 @@ private struct NewItemPicker: View {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(newItemGroups, id: \.0) { group in
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(group.0).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(group.0).font(.pass(.subheadline, weight: .semibold)).foregroundStyle(.secondary)
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
                                 ForEach(group.1) { type in
                                     Button { choose(type) } label: {

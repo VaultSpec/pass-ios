@@ -97,7 +97,7 @@ private struct GeneralPane: View {
                 ForEach(MacPrefs.clipboardChoices, id: \.self) { Text(MacPrefs.clipboardLabel($0)).tag($0) }
             }
             Text("Copied passwords and codes are marked so clipboard history apps skip them, and are cleared after this time unless you've copied something else since.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.pass(.callout)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             UpdatesSection()
         }
@@ -114,7 +114,7 @@ private struct QuickAccessSection: View {
             Toggle(isOn: $quickAccess.enabled) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Quick Access with ⌥⌘\\")
-                    Text("Search your vault and copy from any app.").font(.callout).foregroundStyle(.secondary)
+                    Text("Search your vault and copy from any app.").font(.pass(.callout)).foregroundStyle(.secondary)
                 }
             }
             if quickAccess.unavailable {
@@ -135,7 +135,7 @@ struct LoginItemSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Open at login")
                     Text("Pass starts in the background, so the SSH agent is ready without opening the window.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.pass(.callout)).foregroundStyle(.secondary)
                 }
             }
             if loginItem.needsApproval {
@@ -174,13 +174,13 @@ private struct SecurityPane: View {
                 Toggle("Remind me when credentials are about to expire", isOn: Binding(get: { reminder.enabled }, set: { on in
                     Task { await reminder.set(on) }
                 }))
-                if let error = reminder.error { Text(error).foregroundStyle(.red).font(.callout) }
+                if let error = reminder.error { Text(error).foregroundStyle(.red).font(.pass(.callout)) }
                 LabeledContent("Weak, reused and breached passwords") {
                     Button("Password Health…") { AppServices.shared.showPasswordHealth() }.disabled(store.phase != .unlocked)
                 }
             } footer: {
                 Text("Reminders come once a day while Pass is unlocked, and say how many, never which.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.pass(.callout)).foregroundStyle(.secondary)
             }
             Section {
                 let most = store.rules.autoLock
@@ -190,7 +190,7 @@ private struct SecurityPane: View {
                 Toggle("Lock when the Mac sleeps, the screen locks or the screen saver starts", isOn: $lockOnSleep)
             } footer: {
                 Text(store.rules.autoLock.map { "Your organisation asks for \(MacPrefs.autoLockLabel($0)) at most. " } ?? "")
-                    + Text("Pass also locks when you quit it.").font(.callout).foregroundStyle(.secondary)
+                    + Text("Pass also locks when you quit it.").font(.pass(.callout)).foregroundStyle(.secondary)
             }
             if let name = store.biometryName {
                 Section {
@@ -202,12 +202,12 @@ private struct SecurityPane: View {
                         }
                     ))
                     .disabled(store.phase != .unlocked)
-                    if let error { Text(error).foregroundStyle(.red).font(.callout) }
+                    if let error { Text(error).foregroundStyle(.red).font(.pass(.callout)) }
                 } footer: {
                     Text(store.phase == .unlocked
                          ? "Your account key is kept in this Mac's keychain, readable only after \(name)."
                          : "Unlock Pass to change this.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.pass(.callout)).foregroundStyle(.secondary)
                 }
             }
         }
@@ -227,7 +227,7 @@ private struct AccountPane: View {
                 LabeledContent("Email", value: store.email.isEmpty ? "Not signed in" : store.email)
                 if !store.fingerprint.isEmpty {
                     LabeledContent("Key fingerprint") {
-                        Text(store.fingerprint).font(.body.monospaced()).textSelection(.enabled)
+                        Text(store.fingerprint).font(.passMono(.body)).textSelection(.enabled)
                     }
                 }
                 LabeledContent("Vaults", value: "\(store.vaults.count)")
@@ -264,7 +264,7 @@ private struct AccountPane: View {
                 Link("Privacy Policy", destination: PrivacyPolicy.url)
             } footer: {
                 Text("Unlock Pass to change passwords or delete data.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.pass(.callout)).foregroundStyle(.secondary)
                     .opacity(store.phase == .unlocked ? 0 : 1)
             }
         }
@@ -310,7 +310,7 @@ private struct AutoFillSection: View {
                     }
                 }
             } footer: {
-                Text("Fills in Safari and apps that support AutoFill, after Touch ID.").font(.callout).foregroundStyle(.secondary)
+                Text("Fills in Safari and apps that support AutoFill, after Touch ID.").font(.pass(.callout)).foregroundStyle(.secondary)
             }
             .task { on = await ASCredentialIdentityStore.shared.state().isEnabled }
         }

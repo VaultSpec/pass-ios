@@ -12,7 +12,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let host = UIHostingController(rootView: AutoFillRoot().environment(model).environment(model.store))
+        let host = UIHostingController(rootView: AutoFillRoot().font(.pass(.body)).environment(model).environment(model.store))
         addChild(host)
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]

@@ -24,7 +24,7 @@ private struct Note: View {
     @Environment(\.colorScheme) private var scheme
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.footnote).foregroundStyle(PassColors.current(scheme).muted)
+        Text(text).font(.pass(.footnote)).foregroundStyle(PassColors.current(scheme).muted)
             .frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
     }
 }
@@ -116,7 +116,7 @@ struct ShareItemView: View {
                 VStack(alignment: .leading, spacing: Space.sm) {
                     if codes { Note("They'll be able to make codes for this account from now on.") }
                     Note("They get a copy as it is now. Later changes aren't shared\(leftOut).")
-                    if let error { Text(error).font(.callout).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading) }
+                    if let error { Text(error).font(.pass(.callout)).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading) }
                 }
             }
         }
@@ -134,7 +134,7 @@ struct ShareItemView: View {
     private func ready(_ link: ItemLink) -> some View {
         Form {
             Section {
-                Text(link.url ?? "").font(.callout.monospaced()).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                Text(link.url ?? "").font(.passMono(.callout)).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
                 Button { copy(link) } label: { Label(copied ? "Copied" : "Copy Link", systemImage: copied ? "checkmark" : "doc.on.doc") }
                 if let url = link.url.flatMap(URL.init(string:)) {
                     ShareLink(item: url) { Label("Send…", systemImage: "square.and.arrow.up") }

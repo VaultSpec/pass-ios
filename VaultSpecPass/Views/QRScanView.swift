@@ -25,7 +25,7 @@ struct QRScanSheet: View {
         VStack(spacing: 0) {
             HStack {
                 RoundAction(symbol: "xmark", label: "Close", bordered: true) { dismiss() }
-                Text("Scan QR Code").font(.title3.weight(.semibold)).foregroundStyle(p.text).frame(maxWidth: .infinity)
+                Text("Scan QR Code").font(.pass(.title3, weight: .semibold)).foregroundStyle(p.text).frame(maxWidth: .infinity)
                 Color.clear.frame(width: ControlSize.medium, height: ControlSize.medium)
             }
             .padding(.horizontal, Space.lg)
@@ -44,7 +44,7 @@ struct QRScanSheet: View {
                             VStack(spacing: Space.sm) {
                                 Image(systemName: "camera.fill").font(.title).foregroundStyle(p.muted)
                                 Text("The camera isn't available here. Choose a screenshot of the QR code, or copy it and paste.")
-                                    .font(.subheadline).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                                    .font(.pass(.subheadline)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                             }
                             .padding(Space.xl)
                         }
@@ -64,7 +64,7 @@ struct QRScanSheet: View {
                     if reading { ProgressView() }
                     ErrorText(message: error)
                     Text("Use the QR code a site shows when you turn on two-factor authentication. The image stays on this device.")
-                        .font(.footnote).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .font(.pass(.footnote)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, Space.lg)
                 .padding(.bottom, Space.xxl)
@@ -122,7 +122,7 @@ private struct PickerLabel: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         Label("Choose Photo", systemImage: "photo")
-            .font(.body.weight(.semibold))
+            .font(.pass(.body, weight: .semibold))
             .foregroundStyle(PassColors.current(scheme).text)
             .frame(maxWidth: .infinity)
             .frame(height: ControlSize.large)

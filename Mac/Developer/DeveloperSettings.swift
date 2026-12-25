@@ -20,7 +20,7 @@ struct DeveloperPane: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Use the SSH agent")
                         Text("ssh, git and other tools use the SSH keys in your vault. Private keys never leave Pass.")
-                            .font(.callout).foregroundStyle(.secondary)
+                            .font(.pass(.callout)).foregroundStyle(.secondary)
                     }
                 }
                 if agent.enabled {
@@ -32,7 +32,7 @@ struct DeveloperPane: View {
                         }
                     }
                     LabeledContent("Socket") {
-                        Text(SSHAgentService.displayPath).font(.body.monospaced()).textSelection(.enabled)
+                        Text(SSHAgentService.displayPath).font(.passMono(.body)).textSelection(.enabled)
                     }
                     ApprovalPicker(label: "Ask for approval", choice: agent.settings.approval) { new in
                         Task { await agent.change("change how often SSH keys ask", stricter: new == .everyTime) { if let new { $0.approval = new } } }
@@ -42,7 +42,7 @@ struct DeveloperPane: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Open at login")
                             Text("Keeps the agent available after a restart. Pass opens in the background.")
-                                .font(.callout).foregroundStyle(.secondary)
+                                .font(.pass(.callout)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -50,7 +50,7 @@ struct DeveloperPane: View {
                 Text("SSH Agent")
             } footer: {
                 Text("Approvals use Touch ID, or your Mac password. If Pass is locked when a key is needed, it asks for Touch ID to unlock, or comes forward so you can.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.pass(.callout)).foregroundStyle(.secondary)
             }
 
             Section {
@@ -70,7 +70,7 @@ struct DeveloperPane: View {
                 Text("Setup")
             } footer: {
                 Text("For one terminal session instead: export SSH_AUTH_SOCK=\(SSHAgentService.displayPath)")
-                    .font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    .font(.passMono(.callout)).foregroundStyle(.secondary).textSelection(.enabled)
             }
 
             if agent.enabled {
@@ -102,7 +102,7 @@ struct DeveloperPane: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Allow the vsp command line")
                     Text("Run commands with secrets from Pass: vsp run --env-file .env.vsp -- npm start")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.pass(.callout)).foregroundStyle(.secondary)
                 }
             }
             if control.enabled {
@@ -115,7 +115,7 @@ struct DeveloperPane: View {
                 }
                 LabeledContent("vsp") {
                     if let installedLink {
-                        Text(installedLink).font(.body.monospaced()).textSelection(.enabled)
+                        Text(installedLink).font(.passMono(.body)).textSelection(.enabled)
                     } else {
                         Button("Install vsp") {
                             switch ControlService.install() {
@@ -129,7 +129,7 @@ struct DeveloperPane: View {
                     }
                 }
                 if let installMessage {
-                    Text(installMessage).font(.callout).foregroundStyle(.orange).textSelection(.enabled)
+                    Text(installMessage).font(.pass(.callout)).foregroundStyle(.orange).textSelection(.enabled)
                 }
                 TextField(text: $extraAgents, prompt: Text("e.g. my-agent, devin")) {
                     Text("Also coding agents")
@@ -155,9 +155,9 @@ struct DeveloperPane: View {
                         Image(systemName: event.allowed ? "checkmark.circle" : "xmark.circle")
                             .foregroundStyle(event.allowed ? .green : .red)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(event.command).font(.body.monospaced()).lineLimit(1).truncationMode(.middle)
+                            Text(event.command).font(.passMono(.body)).lineLimit(1).truncationMode(.middle)
                             Text("\(event.terminal) · \(event.date.formatted(date: .omitted, time: .shortened))")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.pass(.caption)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -166,7 +166,7 @@ struct DeveloperPane: View {
             Text("Command Line")
         } footer: {
             Text("Each terminal window is approved with Touch ID for 10 minutes. Coding agents ask for every command, even in a window you approved: Claude Code, Codex, Gemini and other known ones, anything an editor's extensions run (VS Code, Cursor, Windsurf), and the names above. Locking Pass ends every approval. Only the vsp that comes with Pass can connect. Run vsp help to see the commands.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.pass(.callout)).foregroundStyle(.secondary)
         }
     }
 

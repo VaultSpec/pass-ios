@@ -12,14 +12,14 @@ struct EnvVariablesEditor: View {
             ForEach($variables) { $row in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     TextField("NAME", text: $row.variable.key)
-                        .font(.body.monospaced())
+                        .font(.passMono(.body))
                         .labelsHidden()
                         .frame(width: 190)
                     Group {
                         if row.variable.secret {
                             SecureField("value", text: $row.variable.value)
                         } else {
-                            TextField("value", text: $row.variable.value).font(.body.monospaced())
+                            TextField("value", text: $row.variable.value).font(.passMono(.body))
                         }
                     }
                     .labelsHidden()
@@ -35,7 +35,7 @@ struct EnvVariablesEditor: View {
                 }
             }
             if let problem = EnvironmentCheck.problem(variables) {
-                Text(problem).foregroundStyle(.red).font(.callout)
+                Text(problem).foregroundStyle(.red).font(.pass(.callout))
             }
             HStack(spacing: 14) {
                 Button("Add Variable", systemImage: "plus") {
@@ -45,12 +45,12 @@ struct EnvVariablesEditor: View {
                 Spacer()
             }
             .buttonStyle(.borderless)
-            if let importNote { Text(importNote).font(.callout).foregroundStyle(.secondary) }
+            if let importNote { Text(importNote).font(.pass(.callout)).foregroundStyle(.secondary) }
         } header: {
             Text("Variables")
         } footer: {
             Text("vsp run puts these into a command's environment. Hidden values are masked in its output.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.pass(.callout)).foregroundStyle(.secondary)
         }
     }
 
@@ -126,7 +126,7 @@ struct EnvVariablesSection: View {
             Text("Variables")
         } footer: {
             Text("Run a command with these: vsp run --env-file .env.vsp -- npm start")
-                .font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                .font(.passMono(.callout)).foregroundStyle(.secondary).textSelection(.enabled)
         }
     }
 }

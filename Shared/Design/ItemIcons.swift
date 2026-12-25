@@ -428,7 +428,7 @@ struct BankLogo: View {
                     .frame(width: size * 0.5, height: size * 0.5)
             } else {
                 Text(bank.monogram)
-                    .font(.system(size: size * (bank.monogram.count <= 3 ? 0.32 : 0.26), weight: .heavy, design: .rounded))
+                    .font(.pass(size: size * (bank.monogram.count <= 3 ? 0.32 : 0.26), weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)

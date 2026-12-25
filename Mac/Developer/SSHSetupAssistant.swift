@@ -98,11 +98,11 @@ struct SSHSetupAssistant: View {
                 }
                 if keys.count > 5 {
                     Label("Servers usually stop after 6 tries, so with \(keys.count) keys some hosts may refuse you. In Settings ▸ Developer, use “Use for a Host…” on a key to send only that key to a host.", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(.orange).font(.pass(.callout)).fixedSize(horizontal: false, vertical: true)
                 }
                 if turnedOff > 0 {
                     Text("\(turnedOff) more \(turnedOff == 1 ? "key is" : "keys are") turned off for ssh in Settings ▸ Developer.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.pass(.caption)).foregroundStyle(.secondary)
                 }
             } else {
                 Text("Create a new Ed25519 key, the kind GitHub recommends, or add an existing one as an SSH Key item (File ▸ New Item…, then Import).")
@@ -145,7 +145,7 @@ struct SSHSetupAssistant: View {
                             .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if let error = agent.error { Text(error).foregroundStyle(.red).font(.callout) }
+                if let error = agent.error { Text(error).foregroundStyle(.red).font(.pass(.callout)) }
                 Button("Turn On") {
                     if onlyElsewhere.isEmpty || setup.usesPass { turnOn() } else { confirmingSwitch = true }
                 }
@@ -156,7 +156,7 @@ struct SSHSetupAssistant: View {
                     Text("\(onlyElsewhere.count) key\(onlyElsewhere.count == 1 ? "" : "s") in \(setup.otherAgentName ?? "the other agent") won't be offered until you add them to Pass.")
                 }
             }
-            if let error = loginItem.error { Text(error).foregroundStyle(.red).font(.callout) }
+            if let error = loginItem.error { Text(error).foregroundStyle(.red).font(.pass(.callout)) }
             outcome(.ssh)
         }
     }
@@ -169,7 +169,7 @@ struct SSHSetupAssistant: View {
                 ForEach(keys) { key in
                     HStack {
                         Text(key.title).lineLimit(1)
-                        Text(key.fingerprint).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text(key.fingerprint).font(.passMono(.caption)).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Button(copiedID == key.id ? "Copied" : "Copy Public Key") {
@@ -180,7 +180,7 @@ struct SSHSetupAssistant: View {
                 }
             }
             if let gitHubKey {
-                Text("GitHub accepted “\(gitHubKey.title)”.").font(.callout).foregroundStyle(.secondary)
+                Text("GitHub accepted “\(gitHubKey.title)”.").font(.pass(.callout)).foregroundStyle(.secondary)
             }
             HStack {
                 Button("Open GitHub SSH Keys") { openURL(URL(string: "https://github.com/settings/ssh/new")!) }
@@ -256,7 +256,7 @@ struct SSHSetupAssistant: View {
         if let outcome = setup.outcome(for: job) {
             Label(outcome.text, systemImage: outcome.failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .foregroundStyle(outcome.failed ? .red : .green)
-                .font(.callout)
+                .font(.pass(.callout))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
@@ -267,7 +267,7 @@ struct SSHSetupAssistant: View {
 private struct Badge: View {
     let text: String
     var body: some View {
-        Text(text).font(.caption2.weight(.medium)).foregroundStyle(.green)
+        Text(text).font(.pass(.caption2, weight: .medium)).foregroundStyle(.green)
             .padding(.horizontal, 6).padding(.vertical, 1)
             .background(.green.opacity(0.15), in: .capsule)
     }
@@ -287,13 +287,13 @@ private struct SetupStep<Content: View>: View {
                 if done {
                     Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white)
                 } else {
-                    Text("\(number)").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("\(number)").font(.pass(.callout, weight: .semibold)).foregroundStyle(.secondary)
                 }
             }
             .frame(width: 26, height: 26)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.headline)
+                Text(title).font(.pass(.headline, weight: .semibold))
                 content()
             }
             .frame(maxWidth: .infinity, alignment: .leading)

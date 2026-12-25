@@ -29,10 +29,10 @@ private struct SheetForm<Fields: View>: View {
                 .scrollDisabled(true)
                 .fixedSize(horizontal: false, vertical: true)
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout)
+                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.pass(.callout))
             }
             HStack {
-                Text("Other devices are signed out.").font(.caption).foregroundStyle(.secondary)
+                Text("Other devices are signed out.").font(.pass(.caption)).foregroundStyle(.secondary)
                 Spacer()
                 if working { ProgressView().controlSize(.small) }
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)

@@ -276,7 +276,7 @@ struct FieldRow<Accessory: View>: View {
     var body: some View {
         StackedField(label: label, style: style) {
             Text(shown ? (display ?? value) : String(repeating: "•", count: min(14, max(8, value.count))))
-                .font(shown && monospaced ? .body.monospaced() : .pass(.body))
+                .font(shown && monospaced ? .passMono(.body) : .pass(.body))
                 .textSelection(.enabled)
                 .lineLimit(6)
                 .privacySensitive(secret)

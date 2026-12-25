@@ -92,7 +92,7 @@ final class QuickAccess {
         panel.isReleasedWhenClosed = false
         panel.title = "Quick Access"
         panel.closed = { [weak self] in self?.hide() }
-        panel.contentView = NSHostingView(rootView: QuickAccessView(close: { [weak self] in self?.hide() }).environment(store))
+        panel.contentView = NSHostingView(rootView: QuickAccessView(close: { [weak self] in self?.hide() }).font(.pass(.body)).environment(store))
         let mouse = NSEvent.mouseLocation
         if let screen = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame {
             panel.setFrameOrigin(NSPoint(x: screen.midX - 280, y: screen.minY + screen.height * 0.72 - 280))
@@ -145,7 +145,7 @@ private struct QuickAccessView: View {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Search VaultSpec Pass", text: $search)
-                    .textFieldStyle(.plain).font(.title3).focused($focused)
+                    .textFieldStyle(.plain).font(.pass(.title3)).focused($focused)
                     .onKeyPress(.upArrow) { move(-1, results.count) }
                     .onKeyPress(.downArrow) { move(1, results.count) }
                     .onKeyPress(keys: [.return]) { press in
@@ -170,7 +170,7 @@ private struct QuickAccessView: View {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(item.payload.displayTitle).lineLimit(1)
                                     if !item.payload.subtitle.isEmpty {
-                                        Text(item.payload.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        Text(item.payload.subtitle).font(.pass(.caption)).foregroundStyle(.secondary).lineLimit(1)
                                     }
                                 }
                                 Spacer()
@@ -194,7 +194,7 @@ private struct QuickAccessView: View {
             }
             Divider()
             Text("↩ copy password or key    ⇧↩ username    ⌥↩ one-time code    ⌘↩ open")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.pass(.caption)).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16).padding(.vertical, 9)
         }

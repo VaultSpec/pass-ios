@@ -26,7 +26,7 @@ struct PasswordHealthView: View {
                             VStack(alignment: .leading, spacing: Space.sm) {
                                 CardSection(title: "Change these first", rows: problems) { problemRow($0) }
                                 Text("Set the new password on the site first, then save it here.")
-                                    .font(.footnote).foregroundStyle(PassColors.current(scheme).muted).padding(.horizontal, Space.xs)
+                                    .font(.pass(.footnote)).foregroundStyle(PassColors.current(scheme).muted).padding(.horizontal, Space.xs)
                             }
                             .padding(.top, Space.sm)
                         }
@@ -60,15 +60,15 @@ struct PasswordHealthView: View {
                     Circle().trim(from: 0, to: Double(score) / 100).stroke(color, style: .init(lineWidth: 9, lineCap: score > 0 ? .round : .butt))
                         .rotationEffect(.degrees(-90))
                         .animation(.smooth(duration: 0.6), value: score)
-                    Text("\(score)").font(.system(size: 28, weight: .bold).monospacedDigit()).foregroundStyle(p.text)
+                    Text("\(score)").font(.pass(size: 28, weight: .bold).monospacedDigit()).foregroundStyle(p.text)
                 }
                 .frame(width: 92, height: 92)
                 .accessibilityElement()
                 .accessibilityLabel("Score \(score) out of 100")
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(VaultHealth.word(score)).font(.title2.weight(.bold)).foregroundStyle(p.text)
+                    Text(VaultHealth.word(score)).font(.pass(.title2, weight: .bold)).foregroundStyle(p.text)
                     Text(problems.isEmpty ? "All \(checked) passwords are strong and used only once." : "\(problems.count) of your \(checked) passwords should be changed.")
-                        .font(.subheadline).foregroundStyle(p.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.pass(.subheadline)).foregroundStyle(p.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
@@ -85,8 +85,8 @@ struct PasswordHealthView: View {
     private func count(_ n: Int?, _ label: String) -> some View {
         let p = PassColors.current(scheme)
         return VStack(spacing: 2) {
-            Text(n.map(String.init) ?? "–").font(.title3.weight(.bold).monospacedDigit()).foregroundStyle(p.text)
-            Text(label).font(.caption).foregroundStyle(p.muted)
+            Text(n.map(String.init) ?? "–").font(.pass(.title3, weight: .bold).monospacedDigit()).foregroundStyle(p.text)
+            Text(label).font(.pass(.caption)).foregroundStyle(p.muted)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -97,11 +97,11 @@ struct PasswordHealthView: View {
         return VStack(alignment: .leading, spacing: Space.sm) {
             HStack(spacing: Space.md) {
                 Text(store.breached == nil ? "Check for data breaches" : seen == 0 ? "None found in known data breaches" : "\(seen) found in known data breaches")
-                    .font(.body.weight(.semibold)).foregroundStyle(p.text)
+                    .font(.pass(.body, weight: .semibold)).foregroundStyle(p.text)
                 Spacer(minLength: 0)
                 Button(action: run) {
                     Text(progress.map { "\(Int($0 * 100))%" } ?? (store.breached == nil ? "Check" : "Again"))
-                        .font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(p.text)
+                        .font(.pass(.subheadline, weight: .semibold).monospacedDigit()).foregroundStyle(p.text)
                         .padding(.horizontal, 14).frame(height: 34).background(p.raised, in: Capsule())
                         .frame(minHeight: ControlSize.medium)
                 }
@@ -110,8 +110,8 @@ struct PasswordHealthView: View {
                 .accessibilityLabel(progress == nil ? "Check for data breaches" : "Checking")
             }
             Text("Uses Have I Been Pwned. Passwords never leave this device; only the first 5 characters of a hash are sent.")
-                .font(.caption).foregroundStyle(p.muted).fixedSize(horizontal: false, vertical: true)
-            if let error { Text(error).font(.caption).foregroundStyle(alert) }
+                .font(.pass(.caption)).foregroundStyle(p.muted).fixedSize(horizontal: false, vertical: true)
+            if let error { Text(error).font(.pass(.caption)).foregroundStyle(alert) }
         }
         .padding(.horizontal, Space.lg)
         .padding(.top, Space.sm)
@@ -139,7 +139,7 @@ struct PasswordHealthView: View {
                 .buttonStyle(.plain)
                 if store.vaults.first(where: { $0.id == item.vaultID })?.canEdit == true {
                     Button { onChange(item) } label: {
-                        Text("Change").font(.subheadline.weight(.semibold)).foregroundStyle(p.text)
+                        Text("Change").font(.pass(.subheadline, weight: .semibold)).foregroundStyle(p.text)
                             .padding(.horizontal, 14).frame(height: 34).background(p.raised, in: Capsule()).frame(minHeight: ControlSize.medium)
                     }
                     .buttonStyle(.plain)

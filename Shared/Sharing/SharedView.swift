@@ -11,7 +11,7 @@ struct CardSection<Data: RandomAccessCollection, Row: View>: View where Data.Ele
     var body: some View {
         let p = PassColors.current(scheme)
         VStack(alignment: .leading, spacing: Space.sm) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(p.muted)
+            Text(title).font(.pass(.subheadline, weight: .semibold)).foregroundStyle(p.muted)
                 .padding(.horizontal, Space.xs)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
@@ -38,9 +38,9 @@ struct CardRow<Icon: View>: View {
         HStack(spacing: Space.md) {
             icon.frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold)).foregroundStyle(p.text).lineLimit(1)
+                Text(title).font(.pass(.body, weight: .semibold)).foregroundStyle(p.text).lineLimit(1)
                 ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
-                    Text(line).font(.caption).foregroundStyle(i == 0 ? tint ?? p.muted : p.muted).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(line).font(.pass(.caption)).foregroundStyle(i == 0 ? tint ?? p.muted : p.muted).lineLimit(2).multilineTextAlignment(.leading)
                 }
             }
             Spacer(minLength: 0)
@@ -61,8 +61,8 @@ struct ScreenTitle: View {
         #if os(iOS)
         let p = PassColors.current(scheme)
         VStack(spacing: 2) {
-            Text(title).font(.title3.weight(.semibold)).foregroundStyle(p.text).accessibilityAddTraits(.isHeader)
-            Text(subtitle).font(.caption).foregroundStyle(p.muted)
+            Text(title).font(.pass(.title3, weight: .semibold)).foregroundStyle(p.text).accessibilityAddTraits(.isHeader)
+            Text(subtitle).font(.pass(.caption)).foregroundStyle(p.muted)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 64)
@@ -96,7 +96,7 @@ struct SharedView: View {
             ScreenTitle(title: "Shared", subtitle: "What other people can open")
             ScrollView {
                 VStack(spacing: Space.xl) {
-                    if let error { Text(error).font(.callout).foregroundStyle(p.muted) }
+                    if let error { Text(error).font(.pass(.callout)).foregroundStyle(p.muted) }
                     if !active.isEmpty { CardSection(title: "Items", rows: active) { linkRow($0) } }
                     if !vaults.isEmpty { CardSection(title: "Vaults", rows: vaults) { vaultRow($0) } }
                     if !ended.isEmpty { CardSection(title: "Ended", rows: ended) { linkRow($0) } }

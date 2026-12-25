@@ -106,7 +106,7 @@ struct MacItemEditor: View {
 
                 Section {
                     ForEach(editType.fields, id: \.key) { spec in field(spec) }
-                    if let codeProblem { Text(codeProblem).foregroundStyle(.red).font(.callout) }
+                    if let codeProblem { Text(codeProblem).foregroundStyle(.red).font(.pass(.callout)) }
                 }
 
                 if editType == .environment {
@@ -285,7 +285,7 @@ struct MacItemEditor: View {
         case .multiline, .concealedMultiline:
             StackedField(label: spec.label, style: style) {
                 TextEditor(text: text)
-                    .font(spec.key.contains("key") ? .body.monospaced() : .pass(.body))
+                    .font(spec.key.contains("key") ? .passMono(.body) : .pass(.body))
                     .frame(minHeight: 70)
                     .scrollContentBackground(.hidden)
             }
@@ -293,10 +293,10 @@ struct MacItemEditor: View {
             StackedField(label: spec.label, style: style) { input(spec.label, text, prompt: "YYYY-MM") }
         case .totp:
             StackedField(label: spec.label, style: style) {
-                input(spec.label, text, prompt: "Setup key or otpauth:// link").font(.body.monospaced())
+                input(spec.label, text, prompt: "Setup key or otpauth:// link").font(.passMono(.body))
             }
         case .number:
-            StackedField(label: spec.label, style: style) { input(spec.label, text).font(.body.monospaced()) }
+            StackedField(label: spec.label, style: style) { input(spec.label, text).font(.passMono(.body)) }
         case .email:
             StackedField(label: spec.label, style: style) { input(spec.label, text).textContentType(.emailAddress) }
         case .url:
@@ -379,7 +379,7 @@ private struct RevealableField<Extra: View>: View {
         StackedField(label: label, style: style) {
             Group {
                 if shown {
-                    TextField(label, text: $text).font(.body.monospaced())
+                    TextField(label, text: $text).font(.passMono(.body))
                 } else {
                     SecureField(label, text: $text)
                 }
@@ -479,7 +479,7 @@ struct GeneratorPopover: View {
                 }
             }
             HStack {
-                Text(caption).font(.caption).foregroundStyle(.secondary)
+                Text(caption).font(.pass(.caption)).foregroundStyle(.secondary)
                 Spacer()
                 Button("Use \(noun)") { use(value) }.keyboardShortcut(.defaultAction)
             }
@@ -496,7 +496,7 @@ struct GeneratorPopover: View {
             HStack(spacing: 4) {
                 ForEach(Array(value.enumerated()), id: \.offset) { _, digit in
                     Text(String(digit))
-                        .font(.system(.title3, design: .monospaced).weight(.semibold))
+                        .font(.passMono(.title3, weight: .semibold))
                         .frame(minWidth: 18, maxWidth: 26, minHeight: 34)
                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
@@ -505,7 +505,7 @@ struct GeneratorPopover: View {
             .accessibilityLabel(value.map(String.init).joined(separator: " "))
         } else {
             Text(value)
-                .font(kind == .username ? .system(.title3, design: .rounded).weight(.semibold) : .system(.title3, design: .monospaced))
+                .font(kind == .username ? .pass(.title3, weight: .semibold) : .passMono(.title3))
                 .textSelection(.enabled)
                 .lineLimit(2)
         }
