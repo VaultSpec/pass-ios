@@ -60,7 +60,7 @@ struct OrgVectorTests {
         #expect(vectors.wrapped_keys.count == 6)
         for v in vectors.wrapped_keys {
             let seed = try hex(v.recipient_seed)
-            #expect(try v.binding.aad() == v.aad)
+            // Opening the vector's key proves the binding's AAD is v.aad: it's what the key was sealed with.
             #expect(try VSPOrg.unwrap(v.wrapped, withXwingSeed: seed, v.binding).hex == v.key)
             let xwing = try XWingMLKEM768X25519.PrivateKey(seedRepresentation: seed, publicKey: nil).publicKey.rawRepresentation
             let again = try VSPOrg.wrap(try hex(v.key), forXwing: xwing, v.binding)
@@ -74,7 +74,8 @@ struct OrgVectorTests {
         }
         let id = vectors.item.vault_id
         #expect(throws: VSPOrg.Failure.self) {
-            try VSPOrg.Binding(what: .recovery, keyID: id, epoch: 1, kind: .team, recipientID: id, recipientEpoch: 1).aad()
+            try VSPOrg.wrap(Data(count: 32), forXwing: Data(count: 1216),
+                            VSPOrg.Binding(what: .recovery, keyID: id, epoch: 1, kind: .team, recipientID: id, recipientEpoch: 1))
         }
     }
 

@@ -1,10 +1,11 @@
-import CryptoKit
 import Foundation
+import VaultSpecPassCore
 
 /// VaultSpec Pass protocol v1, as specified in FE/spec/protocol.md.
 ///
-/// Mirrors the reference implementation (BE/shared/vaultspec_shared/protocol.py) step by step;
-/// VaultSpecPassTests checks every value in FE/spec/test-vectors.json and the official X-Wing vectors.
+/// The protocol itself is pass-core's (github.com/VaultSpec/pass-core), the same Rust code as the Android, Linux and
+/// Windows apps; this is its Swift shape for the apps. VaultSpecPassTests checks every value in
+/// FE/spec/test-vectors.json and the official X-Wing vectors through it.
 public nonisolated enum VSP {
     public enum Failure: LocalizedError {
         case decryption, badKey, unsupported, invalidRecoveryKey
@@ -15,6 +16,18 @@ public nonisolated enum VSP {
             case .badKey: "A key has the wrong format."
             case .unsupported: "This data was made by a newer version of VaultSpec Pass."
             case .invalidRecoveryKey: "That recovery key isn't valid. Check each group of four characters."
+            }
+        }
+    }
+
+    /// The core's error as one of ours.
+    static func core<T>(_ body: () throws -> T) throws -> T {
+        do { return try body() } catch let error as ProtocolError {
+            switch error {
+            case .Decrypt: throw Failure.decryption
+            case .Unsupported: throw Failure.unsupported
+            case .InvalidRecoveryKey: throw Failure.invalidRecoveryKey
+            case .Invalid, .Log: throw Failure.badKey
             }
         }
     }
@@ -33,7 +46,8 @@ public nonisolated enum VSP {
         public static let `default` = KdfParams(m: 65536, t: 3, p: 4)
     }
 
-    /// Unicode NFC, then UTF-8, so a password gives the same bytes on every platform.
+    /// Unicode NFC, then UTF-8, so a password gives the same bytes on every platform. (The core does the same before
+    /// Argon2id; this is for showing and checking it.)
     public static func normalize(_ password: String) -> Data {
         Data(password.precomposedStringWithCanonicalMapping.utf8)
     }
@@ -41,14 +55,15 @@ public nonisolated enum VSP {
     /// Argon2id. Slow and memory-hard on purpose: call off the main thread.
     public static func masterKey(password: String, salt: Data, params: KdfParams) throws -> Data {
         guard params.alg == "argon2id" else { throw Failure.unsupported }
-        return try Argon2.id(password: normalize(password), salt: salt, iterations: params.t,
-                             memoryKiB: params.m, parallelism: params.p)
+        guard let m = UInt32(exactly: params.m), let t = UInt32(exactly: params.t), let p = UInt32(exactly: params.p)
+        else { throw Failure.unsupported }
+        return try core { try vspMasterKey(password: password, salt: salt, m: m, t: t, p: p) }
     }
 
-    /// HKDF-SHA256 with an empty salt (RFC 5869 then uses 32 zero bytes).
+    /// HKDF-SHA256 with an empty salt (RFC 5869 then uses 32 zero bytes). The protocol only uses 32 bytes.
     public static func hkdf(_ ikm: Data, info: String, length: Int = 32) -> Data {
-        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: ikm), info: Data(info.utf8),
-                               outputByteCount: length).withUnsafeBytes { Data($0) }
+        precondition(length == 32, "the protocol's HKDF outputs are 32 bytes")
+        return vspHkdf(ikm: ikm, info: info)
     }
 
     public static func authKey(_ masterKey: Data) -> Data { hkdf(masterKey, info: "vsp:v1:auth") }
@@ -61,22 +76,24 @@ public nonisolated enum VSP {
         public var v: Int
         public var n: String
         public var c: String
+
+        init(v: Int, n: String, c: String) { self.v = v; self.n = n; self.c = c }
+        init(_ e: VspEnvelope) { self.init(v: Int(e.v), n: e.n, c: e.c) }
+
+        func forCore() throws -> VspEnvelope {
+            guard let v = UInt32(exactly: v) else { throw Failure.unsupported }
+            return VspEnvelope(v: v, n: n, c: c)
+        }
     }
 
     public static func seal(_ key: Data, _ plaintext: Data, aad: String, nonce: Data? = nil) throws -> Envelope {
-        let nonce = try AES.GCM.Nonce(data: nonce ?? Data.random(12))
-        let box = try AES.GCM.seal(plaintext, using: SymmetricKey(data: key), nonce: nonce, authenticating: Data(aad.utf8))
-        return Envelope(v: version, n: Data(nonce).base64URL, c: (box.ciphertext + box.tag).base64URL)
+        Envelope(try core { try vspSeal(key: key, plaintext: plaintext, aad: aad, nonce: nonce) })
     }
 
     public static func open(_ key: Data, _ envelope: Envelope, aad: String) throws -> Data {
         guard envelope.v == version else { throw Failure.unsupported }
-        guard let nonceData = Data(base64URL: envelope.n), let combined = Data(base64URL: envelope.c),
-              combined.count >= 16, let nonce = try? AES.GCM.Nonce(data: nonceData),
-              let box = try? AES.GCM.SealedBox(nonce: nonce, ciphertext: combined.dropLast(16), tag: combined.suffix(16)),
-              let plain = try? AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: Data(aad.utf8))
-        else { throw Failure.decryption }
-        return plain
+        let sealed = try envelope.forCore()
+        do { return try core { try vspOpen(key: key, envelope: sealed, aad: aad) } } catch Failure.badKey { throw Failure.decryption }
     }
 
     public static func encryptJSON<T: Encodable>(_ key: Data, _ value: T, aad: String) throws -> Envelope {
@@ -103,20 +120,14 @@ public nonisolated enum VSP {
     public static let attachmentMaxBytes = 25 * 1024 * 1024
 
     public static func encryptAttachment(_ fileKey: Data, _ data: Data, id: String, nonce: Data? = nil) throws -> Data {
-        let nonce = try AES.GCM.Nonce(data: nonce ?? Data.random(12))
-        let box = try AES.GCM.seal(data, using: SymmetricKey(data: fileKey), nonce: nonce, authenticating: Data(AAD.attachment(id).utf8))
-        return Data([1]) + Data(nonce) + box.ciphertext + box.tag
+        try core { try vspEncryptAttachment(fileKey: fileKey, data: data, id: id, nonce: nonce) }
     }
 
     public static func decryptAttachment(_ fileKey: Data, _ blob: Data, id: String) throws -> Data {
-        let bytes = Data(blob)
-        guard bytes.count >= attachmentOverhead, bytes.first == 1 else { throw Failure.unsupported }
-        guard let nonce = try? AES.GCM.Nonce(data: bytes.subdata(in: 1..<13)),
-              let box = try? AES.GCM.SealedBox(nonce: nonce, ciphertext: bytes.subdata(in: 13..<(bytes.count - 16)),
-                                               tag: bytes.suffix(16)),
-              let plain = try? AES.GCM.open(box, using: SymmetricKey(data: fileKey), authenticating: Data(AAD.attachment(id).utf8))
-        else { throw Failure.decryption }
-        return plain
+        guard blob.count >= attachmentOverhead, blob.first == 1 else { throw Failure.unsupported }
+        do { return try core { try vspDecryptAttachment(fileKey: fileKey, blob: Data(blob), id: id) } } catch Failure.badKey {
+            throw Failure.decryption
+        }
     }
 
     // MARK: User keys
@@ -157,16 +168,10 @@ public nonisolated enum VSP {
             try c.encode(mldsa65.base64URL, forKey: .mldsa65)
         }
 
-        public func xwingKey() throws -> XWingMLKEM768X25519.PrivateKey {
-            try XWingMLKEM768X25519.PrivateKey(seedRepresentation: xwing, publicKey: nil)
-        }
+        var forCore: VspPrivateKeys { VspPrivateKeys(xwing: xwing, ed25519: ed25519, mldsa65: mldsa65) }
 
         public func publicKeys() throws -> PublicKeys {
-            PublicKeys(
-                xwing: try xwingKey().publicKey.rawRepresentation,
-                ed25519: try Curve25519.Signing.PrivateKey(rawRepresentation: ed25519).publicKey.rawRepresentation,
-                mldsa65: try MLDSA65.PrivateKey(seedRepresentation: mldsa65, publicKey: nil).publicKey.rawRepresentation
-            )
+            PublicKeys(try VSP.core { try vspPublicKeys(keys: forCore) })
         }
     }
 
@@ -180,6 +185,8 @@ public nonisolated enum VSP {
         public init(xwing: Data, ed25519: Data, mldsa65: Data) {
             self.xwing = xwing; self.ed25519 = ed25519; self.mldsa65 = mldsa65
         }
+
+        init(_ k: VspPublicKeys) { self.init(xwing: k.xwing, ed25519: k.ed25519, mldsa65: k.mldsa65) }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -199,16 +206,13 @@ public nonisolated enum VSP {
             try c.encode(mldsa65.base64URL, forKey: .mldsa65)
         }
 
+        var forCore: VspPublicKeys { VspPublicKeys(xwing: xwing, ed25519: ed25519, mldsa65: mldsa65) }
+
         /// Fixed-length concatenation used inside signed messages.
         public var encoded: Data { xwing + ed25519 + mldsa65 }
 
         /// First 16 bytes of SHA-256, as 32 hex characters in groups of 4.
-        public var fingerprint: String {
-            let hex = Data(SHA256.hash(data: encoded)).prefix(16).hex
-            return stride(from: 0, to: 32, by: 4).map { i in
-                String(hex[hex.index(hex.startIndex, offsetBy: i)..<hex.index(hex.startIndex, offsetBy: i + 4)])
-            }.joined(separator: " ")
-        }
+        public var fingerprint: String { (try? vspFingerprint(keys: forCore)) ?? "" }
     }
 
     public static func bundleMessage(_ keys: PublicKeys) -> Data { Data("vsp:v1:public-keys:".utf8) + keys.encoded }
@@ -226,23 +230,21 @@ public nonisolated enum VSP {
         public var v: Int
         public var ed25519: String
         public var mldsa65: String
+
+        init(v: Int, ed25519: String, mldsa65: String) { self.v = v; self.ed25519 = ed25519; self.mldsa65 = mldsa65 }
+        init(_ s: VspSignature) { self.init(v: Int(s.v), ed25519: s.ed25519, mldsa65: s.mldsa65) }
+        var forCore: VspSignature? { UInt32(exactly: v).map { VspSignature(v: $0, ed25519: ed25519, mldsa65: mldsa65) } }
     }
 
     /// Hybrid signature: Ed25519 and ML-DSA-65 (empty context) over the same message.
     public static func sign(_ keys: PrivateKeys, _ message: Data) throws -> Signature {
-        let ed = try Curve25519.Signing.PrivateKey(rawRepresentation: keys.ed25519).signature(for: message)
-        let ml = try MLDSA65.PrivateKey(seedRepresentation: keys.mldsa65, publicKey: nil).signature(for: message)
-        return Signature(v: version, ed25519: ed.base64URL, mldsa65: ml.base64URL)
+        Signature(try core { try vspSign(keys: keys.forCore, message: message) })
     }
 
     /// True only when BOTH signatures are valid.
     public static func verify(_ keys: PublicKeys, _ message: Data, _ signature: Signature) -> Bool {
-        guard signature.v == version, let ed = Data(base64URL: signature.ed25519),
-              let ml = Data(base64URL: signature.mldsa65),
-              let edKey = try? Curve25519.Signing.PublicKey(rawRepresentation: keys.ed25519),
-              let mlKey = try? MLDSA65.PublicKey(rawRepresentation: keys.mldsa65)
-        else { return false }
-        return edKey.isValidSignature(ed, for: message) && mlKey.isValidSignature(ml, for: message)
+        guard signature.v == version, let signature = signature.forCore else { return false }
+        return vspVerify(keys: keys.forCore, message: message, signature: signature)
     }
 
     // MARK: Vault keys
@@ -252,53 +254,39 @@ public nonisolated enum VSP {
         public var kem: String
         public var n: String
         public var c: String
+
+        init(v: Int, kem: String, n: String, c: String) { self.v = v; self.kem = kem; self.n = n; self.c = c }
+        init(_ w: VspWrappedKey) { self.init(v: Int(w.v), kem: w.kem, n: w.n, c: w.c) }
+
+        func forCore() throws -> VspWrappedKey {
+            guard let v = UInt32(exactly: v) else { throw Failure.decryption }
+            return VspWrappedKey(v: v, kem: kem, n: n, c: c)
+        }
     }
 
     /// X-Wing to the recipient, then AES-GCM under HKDF(shared secret), bound to vault and user.
     public static func wrapVaultKey(_ vaultKey: Data, for recipient: PublicKeys, vault: String, user: String) throws -> WrappedKey {
-        let result = try XWingMLKEM768X25519.PublicKey(rawRepresentation: recipient.xwing).encapsulate()
-        let kek = hkdf(result.sharedSecret.withUnsafeBytes { Data($0) }, info: "vsp:v1:vault-key")
-        let sealed = try seal(kek, vaultKey, aad: AAD.vaultKey(vault: vault, user: user))
-        return WrappedKey(v: version, kem: result.encapsulated.base64URL, n: sealed.n, c: sealed.c)
+        WrappedKey(try core { try vspWrapVaultKey(recipientXwing: recipient.xwing, vaultKey: vaultKey, vault: vault, user: user) })
     }
 
     public static func unwrapVaultKey(_ wrapped: WrappedKey, with keys: PrivateKeys, vault: String, user: String) throws -> Data {
-        guard let kem = Data(base64URL: wrapped.kem) else { throw Failure.decryption }
-        let secret: SymmetricKey
-        do { secret = try keys.xwingKey().decapsulate(kem) } catch { throw Failure.decryption }
-        let kek = hkdf(secret.withUnsafeBytes { Data($0) }, info: "vsp:v1:vault-key")
-        return try open(kek, Envelope(v: wrapped.v, n: wrapped.n, c: wrapped.c), aad: AAD.vaultKey(vault: vault, user: user))
+        let sealed = try wrapped.forCore()
+        do {
+            return try core { try vspUnwrapVaultKey(keys: keys.forCore, wrapped: sealed, vault: vault, user: user) }
+        } catch Failure.badKey { throw Failure.decryption }
     }
 
     // MARK: Recovery key
 
-    private static let base32 = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
-
     /// 32 bytes → 52 base32 characters in groups of 4, e.g. "ABCD-EFGH-…".
     public static func recoveryKeyText(_ key: Data) -> String {
         precondition(key.count == 32)
-        var bits = [UInt8]()
-        for byte in key { for i in (0..<8).reversed() { bits.append((byte >> i) & 1) } }
-        bits += [0, 0, 0, 0]
-        let chars = stride(from: 0, to: 260, by: 5).map { i in
-            base32[Int(bits[i..<i + 5].reduce(0) { $0 << 1 | $1 })]
-        }
-        return stride(from: 0, to: 52, by: 4).map { String(chars[$0..<$0 + 4]) }.joined(separator: "-")
+        return try! vspRecoveryKeyText(key: key)
     }
 
     /// Accepts any case, spaces or dashes; rejects anything that isn't exactly 52 base32 characters.
     public static func recoveryKey(fromText text: String) throws -> Data {
-        let chars = text.uppercased().filter { $0 != " " && $0 != "-" && $0 != "\n" }
-        guard chars.count == 52 else { throw Failure.invalidRecoveryKey }
-        var bits = [UInt8]()
-        for c in chars {
-            guard let value = base32.firstIndex(of: c) else { throw Failure.invalidRecoveryKey }
-            for i in (0..<5).reversed() { bits.append(UInt8((value >> i) & 1)) }
-        }
-        guard bits.suffix(4).allSatisfy({ $0 == 0 }) else { throw Failure.invalidRecoveryKey }
-        var bytes = [UInt8]()
-        for i in stride(from: 0, to: 256, by: 8) { bytes.append(bits[i..<i + 8].reduce(0) { $0 << 1 | $1 }) }
-        return Data(bytes)
+        do { return try vspRecoveryKeyFromText(text: text) } catch { throw Failure.invalidRecoveryKey }
     }
 
     // MARK: Accounts

@@ -1,7 +1,12 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-/// What the iPhone app, the Mac app, its SSH agent and the `vsp` CLI share: the protocol, items,
+/// pass-core, the protocol shared with the other apps. PASS_CORE_PATH builds against a local checkout instead (with
+/// its own PASS_CORE_XCFRAMEWORK for a local build of the library), to try a change to the core before its release.
+let passCore: Package.Dependency = Context.environment["PASS_CORE_PATH"].map { .package(path: $0) }
+    ?? .package(url: "https://github.com/VaultSpec/pass-core", exact: "0.4.1")
+
+/// What the iPhone app, the Mac app, its SSH agent and the `vsp` CLI share: the protocol (pass-core), items,
 /// the API client, storage and the store. No UI.
 let package = Package(
     name: "PassCore",
@@ -14,17 +19,15 @@ let package = Package(
     dependencies: [
         // VaultSpec accounts (version 2): the Rust core and its Swift client
         .package(url: "https://github.com/VaultSpec/vaultspec-account", exact: "0.1.2"),
+        passCore,
     ],
     targets: [
-        // Reference Argon2 C implementation (CC0), unmodified.
-        .target(
-            name: "CArgon2",
-            exclude: ["src/LICENSE.txt", "src/README.txt"],
-            cSettings: [.headerSearchPath("src"), .unsafeFlags(["-Os"])]
-        ),
         .target(
             name: "PassCore",
-            dependencies: ["CArgon2", .product(name: "VaultSpecAccount", package: "vaultspec-account")],
+            dependencies: [
+                .product(name: "VaultSpecAccount", package: "vaultspec-account"),
+                .product(name: "VaultSpecPassCore", package: "pass-core"),
+            ],
             swiftSettings: [
                 .defaultIsolation(MainActor.self),
                 .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
