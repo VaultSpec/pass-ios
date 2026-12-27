@@ -566,7 +566,7 @@ struct LockView: View {
                 VStack(spacing: 14) {
                     LogoBadge(size: 88)
                     Text("VaultSpec Pass").font(.passTitle(.largeTitle)).foregroundStyle(p.text)
-                    Text(store.email).font(.pass(.callout)).foregroundStyle(p.muted)
+                    Text(store.shownEmail).font(.pass(.callout)).foregroundStyle(p.muted)
                 }
                 .frame(maxWidth: .infinity)
 

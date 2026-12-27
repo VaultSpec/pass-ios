@@ -228,7 +228,7 @@ private struct AccountPane: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Email", value: store.email.isEmpty ? "Not signed in" : store.email)
+                LabeledContent("Email", value: store.shownEmail.isEmpty ? "Not signed in" : store.shownEmail)
                 if !store.fingerprint.isEmpty {
                     LabeledContent("Key fingerprint") {
                         Text(store.fingerprint).font(.passMono(.body)).textSelection(.enabled)

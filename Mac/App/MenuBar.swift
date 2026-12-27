@@ -19,7 +19,7 @@ struct MenuBarContent: View {
 
     var body: some View {
         switch store.phase {
-        case .unlocked: Text(store.email.isEmpty ? "Unlocked" : "Unlocked · \(store.email)")
+        case .unlocked: Text(store.shownEmail.isEmpty ? "Unlocked" : "Unlocked · \(store.shownEmail)")
         case .locked: Text("Locked")
         default: Text("Not signed in")
         }

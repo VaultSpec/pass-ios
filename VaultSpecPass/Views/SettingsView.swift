@@ -43,13 +43,13 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: Space.xl) {
                     HStack(spacing: Space.lg) {
-                        Text(String(store.email.prefix(1)).uppercased())
+                        Text(String(store.shownEmail.prefix(1)).uppercased())
                             .font(.passTitle(.title2))
                             .foregroundStyle(p.onInk)
                             .frame(width: 56, height: 56)
                             .background(p.ink, in: Circle())
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(store.email).font(.pass(.body, weight: .semibold)).foregroundStyle(p.text)
+                            Text(store.shownEmail).font(.pass(.body, weight: .semibold)).foregroundStyle(p.text)
                             Text("\(store.vaults.count) vault\(store.vaults.count == 1 ? "" : "s") · \(store.items.count) item\(store.items.count == 1 ? "" : "s")")
                                 .font(.pass(.caption)).foregroundStyle(p.muted)
                         }

@@ -98,7 +98,7 @@ private struct UnlockView: View {
                         text: "AutoFill unlocks your vault with \(store.biometryName ?? "Face ID"). Open VaultSpec Pass, go to Settings and turn on Unlock with \(store.biometryName ?? "Face ID").")
         } else {
             VStack(spacing: 0) {
-                Header(title: "VaultSpec Pass", subtitle: store.email)
+                Header(title: "VaultSpec Pass", subtitle: store.shownEmail)
                 Spacer()
                 VStack(spacing: Space.lg) {
                     LogoBadge(size: 76)

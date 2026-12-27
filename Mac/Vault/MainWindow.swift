@@ -318,7 +318,7 @@ private struct SyncFooter: View {
                 Text(error).lineLimit(1).help(error)
             } else {
                 Image(systemName: store.isDemo ? "theatermasks" : "checkmark.icloud")
-                Text(store.isDemo ? "Demo vault" : store.email).lineLimit(1).truncationMode(.middle)
+                Text(store.isDemo ? "Demo vault" : store.shownEmail).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 0)
         }

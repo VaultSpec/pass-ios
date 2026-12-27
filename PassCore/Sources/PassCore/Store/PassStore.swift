@@ -52,6 +52,10 @@ public final class PassStore {
 
     public private(set) var phase: Phase
     public private(set) var email = ""
+    /// The VaultSpec account's main address once it has a username, kept for the next launch.
+    private var address: String?
+    /// The account as its owner sees it. `email` stays what Pass, organisations and the browser extension know it by.
+    public var shownEmail: String { address ?? email }
     public private(set) var vaults: [VaultInfo] = []
     public private(set) var items: [Item] = []
     public private(set) var isSyncing = false
@@ -130,6 +134,7 @@ public final class PassStore {
     }
 
     private static let biometricsFlag = "biometricsEnabled"
+    private static let addressKey = "accountAddress"
     private static let selectedVaultKey = "selectedVault"
     /// Decrypted copies of attachments, so Quick Look and the share sheet can use them. Emptied whenever the vault locks.
     public nonisolated static let openedFiles = FileManager.default.temporaryDirectory.appendingPathComponent("attachments", isDirectory: true)
@@ -159,6 +164,7 @@ public final class PassStore {
         try? FileManager.default.removeItem(at: Self.openedFiles)
         account = saved
         email = saved?.keys.email ?? ""
+        address = saved == nil ? nil : Shared.defaults.string(forKey: Self.addressKey)
         let api = self.api
         reporter.send = { org, events in try await api.report(events, to: org) }
         Task {
@@ -629,6 +635,8 @@ public final class PassStore {
         vaults = []
         items = []
         email = ""
+        keepAddress(nil)
+        askedAddress = false
         twoFactorToken = nil
         phase = .welcome
     }
@@ -701,11 +709,37 @@ public final class PassStore {
 
     private func prepare() async {
         await linkPassKey()
+        await loadAddress()
         await sync()
         // Every account starts with one vault
         if lastSyncError == nil, !vaults.contains(where: { $0.orgID == nil }) {
             try? await createVault(named: "Personal")
         }
+    }
+
+    /// Asked Cloud for the account's address since the app started.
+    @ObservationIgnored private var askedAddress = false
+
+    private func keepAddress(_ main: String?) {
+        address = main
+        if let main { Shared.defaults.set(main, forKey: Self.addressKey) } else { Shared.defaults.removeObject(forKey: Self.addressKey) }
+    }
+
+    /// The account's main address, from this sign-in when there was one, else from Cloud, once each launch.
+    private func loadAddress() async {
+        guard isApp, accountV2, !isDemo, v2 != nil || !askedAddress else { return }
+        do {
+            let main: String?
+            if let signedIn = v2 {
+                main = signedIn.account.username == nil ? nil : signedIn.account.mainAddress
+            } else {
+                let account = try await accounts.account(session: AccountSession(accessToken: try await twoFactorAccess(), refreshToken: ""))
+                main = account.username == nil ? nil : account.mainAddress
+            }
+            guard phase == .unlocked else { return }
+            askedAddress = true
+            keepAddress(main)
+        } catch {}                              // what's known stays shown
     }
 
     /// Asked Cloud about two-step sign-in since unlocking.

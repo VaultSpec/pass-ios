@@ -534,7 +534,7 @@ struct MacLockView: View {
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
-                Text(String(store.email.prefix(1)).uppercased())
+                Text(String(store.shownEmail.prefix(1)).uppercased())
                     .font(.pass(size: 22, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 52, height: 52)
@@ -542,7 +542,7 @@ struct MacLockView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Unlock Your Vault").font(.pass(size: 28, weight: .bold))
-                    Text(store.email).foregroundStyle(.secondary)
+                    Text(store.shownEmail).foregroundStyle(.secondary)
                 }
             }
             HStack(spacing: 8) {

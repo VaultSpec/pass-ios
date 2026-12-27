@@ -397,7 +397,7 @@ struct VaultSidebar: View {
                 LogoCircle(size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("VaultSpec Pass").font(.pass(.title3, weight: .semibold)).foregroundStyle(p.text)
-                    Text(store.email).font(.pass(.caption)).foregroundStyle(p.muted).lineLimit(1)
+                    Text(store.shownEmail).font(.pass(.caption)).foregroundStyle(p.muted).lineLimit(1)
                 }
             }
             .padding(.bottom, Space.lg)

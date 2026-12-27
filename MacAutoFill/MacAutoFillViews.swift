@@ -59,7 +59,7 @@ private struct MacUnlock: View {
 
     var body: some View {
         if store.biometricsEnabled, store.biometryName != nil {
-            MacMessage(symbol: "touchid", title: "Unlock to fill", text: error ?? store.email) {
+            MacMessage(symbol: "touchid", title: "Unlock to fill", text: error ?? store.shownEmail) {
                 Button("Unlock") { unlock() }.keyboardShortcut(.defaultAction).disabled(working)
                 CancelButton()
             }
