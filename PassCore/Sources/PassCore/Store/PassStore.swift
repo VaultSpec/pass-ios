@@ -702,7 +702,7 @@ public final class PassStore {
     private static let orgsDecoder = JSONDecoder()
 
     /// What pass-core has open, as the screens show it. Anything that didn't open isn't there.
-    func rebuild() {
+    public func rebuild() {
         guard !isDemo, let opened = try? app.vaults(), let openedItems = try? app.openedItems() else { return }
         let problems = Dictionary(((try? app.organisations()) ?? []).map { ($0.id, $0.problem) }, uniquingKeysWith: { a, _ in a })
         let remote = (try? app.orgRecordsJson()).flatMap { try? Self.orgsDecoder.decode([APIClient.RemoteOrg].self, from: Data($0.utf8)) } ?? []
