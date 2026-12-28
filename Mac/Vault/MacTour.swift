@@ -13,6 +13,12 @@ extension View {
     func macTourSpot(_ key: String, in spots: MacTourSpots) -> some View {
         onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.rects[key] = $0 }
     }
+
+    /// The same, when a view may have no spot: nothing changes then.
+    @ViewBuilder
+    func macTourSpot(_ spots: MacTourSpots?, _ key: String?) -> some View {
+        if let spots, let key { macTourSpot(key, in: spots) } else { self }
+    }
 }
 
 extension MainWindow {

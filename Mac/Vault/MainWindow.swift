@@ -231,14 +231,16 @@ private struct SidebarView: View {
                 row("All Items", .icon(.squaresFour), .all)
                 row("Favorites", .icon(.star), .favorites, tint: Favorite)
                 if count(.codes) > 0 {
-                    row("One-Time Codes", .icon(.clockCountdown), .codes, tint: ItemType.oneTimeCode.tint)
-                        .macTourSpot("side.codes", in: spots)
+                    row("One-Time Codes", .icon(.clockCountdown), .codes, tint: ItemType.oneTimeCode.tint, spot: "side.codes")
                 }
                 if store.hasShared || browser.sidebar == .shared {
-                    Label { Text("Shared") } icon: { Image(systemName: "person.2").foregroundStyle(.tint) }.badge(store.links.count(where: \.isActive) + store.sharedVaults.count).tag(SidebarSelection.shared)
+                    Label { Text("Shared") } icon: { SidebarIcon(image: Image(systemName: "person.2")) }
+                        .badge(store.links.count(where: \.isActive) + store.sharedVaults.count).tag(SidebarSelection.shared)
                 }
-                Label { Text("Password Health") } icon: { Image(systemName: "heart").foregroundStyle(.tint) }.tag(SidebarSelection.health)
+                // The tour's spot goes inside the tag: outside it, the list can't see the tag and the row can't be selected
+                Label { Text("Password Health") } icon: { SidebarIcon(image: Image(systemName: "heart")) }
                     .macTourSpot("side.health", in: spots)
+                    .tag(SidebarSelection.health)
             }
             if !types.isEmpty {
                 Section("Categories") {
@@ -288,19 +290,30 @@ private struct SidebarView: View {
     }
 
     private func row(_ title: String, _ glyph: PassGlyph, _ selection: SidebarSelection, tint: Color? = nil,
-                     help: String? = nil) -> some View {
+                     help: String? = nil, spot: String? = nil) -> some View {
         Label {
             Text(title)
         } icon: {
-            glyph.image
-                .resizable()
+            SidebarIcon(image: glyph.image.resizable(), tint: tint)
                 .scaledToFit()
                 .frame(width: 18, height: 18)
-                .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.tint))
         }
             .badge(count(selection))
-            .tag(selection)
             .help(help ?? "")
+            .macTourSpot(spots, spot)
+            .tag(selection)
+    }
+}
+
+/// A sidebar row's icon: in its colour, or the text's on the selected row, where the accent colour would vanish into
+/// the highlight.
+private struct SidebarIcon: View {
+    @Environment(\.backgroundProminence) private var prominence
+    let image: Image
+    var tint: Color?
+
+    var body: some View {
+        image.foregroundStyle(prominence == .increased ? AnyShapeStyle(.primary) : tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.tint))
     }
 }
 
