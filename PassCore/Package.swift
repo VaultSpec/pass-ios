@@ -4,7 +4,7 @@ import PackageDescription
 /// pass-core, the protocol shared with the other apps. PASS_CORE_PATH builds against a local checkout instead (with
 /// its own PASS_CORE_XCFRAMEWORK for a local build of the library), to try a change to the core before its release.
 let passCore: Package.Dependency = Context.environment["PASS_CORE_PATH"].map { .package(path: $0) }
-    ?? .package(url: "https://github.com/VaultSpec/pass-core", exact: "0.6.0")
+    ?? .package(url: "https://github.com/VaultSpec/pass-core", exact: "0.7.0")
 
 /// What the iPhone app, the Mac app, its SSH agent and the `vsp` CLI share: the protocol (pass-core), items,
 /// the API client, storage and the store. No UI.

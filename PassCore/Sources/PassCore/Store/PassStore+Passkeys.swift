@@ -1,5 +1,5 @@
-import CryptoKit
 import Foundation
+import VaultSpecPassCore
 
 /// Passkeys and website matching, used by the AutoFill extension (protocol §6, Passkeys).
 public extension PassStore {
@@ -45,10 +45,9 @@ public extension PassStore {
     /// Makes a passkey and saves it to a login in `vaultID`: the login for this site and user name, else one for this
     /// site without a user name, else a new login. A passkey with the same site and user handle is replaced.
     func createPasskey(rpID: String, userName: String, userHandle: Data, vaultID: String) async throws -> NewPasskey {
-        let privateKey = P256.Signing.PrivateKey()
-        let credentialID = WebAuthn.newCredentialID()
-        let passkey = Passkey(credentialID: credentialID, rpID: rpID, rpName: "", userHandle: userHandle,
-                              userName: userName, userDisplayName: "", privateKey: privateKey.derRepresentation)
+        let made = passkeyNew(rpId: rpID)
+        let passkey = Passkey(credentialID: made.credentialId, rpID: rpID, rpName: "", userHandle: userHandle,
+                              userName: userName, userDisplayName: "", privateKey: made.privateKey)
         let inVault = items.filter { $0.vaultID == vaultID && $0.payload.type == .login }
         let forSite = inVault.filter { item in
             item.payload.urls.compactMap(ItemPayload.host).contains { Self.host($0, isWithin: rpID) }
@@ -72,8 +71,7 @@ public extension PassStore {
             _ = try? await save(cleaned, existing: other, vaultID: other.vaultID)
         }
         let saved = try await save(payload, existing: existing, vaultID: vaultID)
-        let authData = WebAuthn.registrationAuthData(rpID: rpID, credentialID: credentialID, publicKey: privateKey.publicKey)
-        return NewPasskey(credentialID: credentialID, attestationObject: WebAuthn.attestationObject(authData: authData), item: saved)
+        return NewPasskey(credentialID: made.credentialId, attestationObject: made.attestationObject, item: saved)
     }
 
     struct Assertion: Sendable {
@@ -84,14 +82,14 @@ public extension PassStore {
         public let credentialID: Data
     }
 
-    /// Signs `clientDataHash` with a stored passkey.
+    enum PasskeyFailure: Error { case badKey }
+
+    /// Signs `clientDataHash` with a stored passkey (pass-core does the WebAuthn bytes and the ES256 signature).
     nonisolated static func assert(_ key: Passkey, clientDataHash: Data) throws -> Assertion {
-        guard let pkcs8 = Data(base64URL: key.key), let credentialID = Data(base64URL: key.credentialID),
-              let userHandle = Data(base64URL: key.userHandle) else { throw WebAuthn.Failure.badKey }
-        let privateKey = try WebAuthn.privateKey(pkcs8)
-        let authData = WebAuthn.assertionAuthData(rpID: key.rpID)
-        let signature = try WebAuthn.sign(privateKey, authData: authData, clientDataHash: clientDataHash)
-        return Assertion(userHandle: userHandle, rpID: key.rpID, signature: signature, authenticatorData: authData,
-                         credentialID: credentialID)
+        guard let der = Data(base64URL: key.key), let credentialID = Data(base64URL: key.credentialID),
+              let userHandle = Data(base64URL: key.userHandle) else { throw PasskeyFailure.badKey }
+        let signed = try passkeyAssert(privateKey: der, rpId: key.rpID, clientDataHash: clientDataHash)
+        return Assertion(userHandle: userHandle, rpID: key.rpID, signature: signed.signature,
+                         authenticatorData: signed.authenticatorData, credentialID: credentialID)
     }
 }
