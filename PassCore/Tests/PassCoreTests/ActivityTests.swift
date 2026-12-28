@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import PassCore
 
-/// Organisations' read-only vaults and deletion notices, and what programs are handed (business plan B5).
+/// Organisations' read-only vaults and and deletion notices (business plan B5); pass-core reports what programs are handed.
 @MainActor
 struct ActivityTests {
     private func org(readOnlyAt: String?, role: String = "owner") -> OrgInfo {
@@ -36,15 +36,5 @@ struct ActivityTests {
         #expect(vault.canEdit && vault.canRename && vault.canShare)
         vault.isReadOnly = true
         #expect(!vault.canEdit && !vault.canRename && vault.canShare && vault.writes)
-    }
-
-    @Test func aProgramThatGetsASecretIsReported() throws {
-        var payload = ItemPayload(type: .login)
-        payload.title = "Root"; payload.username = "root"; payload.password = "hunter2"
-        let item = Item(id: "i", vaultID: "v", version: 1, payload: payload)
-        let data = ControlData(vaults: [.init(id: "v", name: "Servers", role: "viewer", key: Data())], items: [item])
-        func given(_ refs: [String]) -> [String] { data.handedOver(.init(), .init(resolved: data.resolve(refs))).map(\.id) }
-        #expect(given(["vs://Servers/Root/password"]) == ["i"])
-        #expect(given(["vs://Servers/Root/username", "vs://Servers/Nope/password"]).isEmpty)
     }
 }

@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/VaultSpec/pass-core",
       "state" : {
-        "revision" : "abad5764b83315e6ace8b26e631fd7a1004b3782",
-        "version" : "0.8.2"
+        "revision" : "552102837efc424f2f7b6405ead4fc0eeb815f72",
+        "version" : "0.8.3"
       }
     },
     {

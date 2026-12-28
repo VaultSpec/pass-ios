@@ -72,60 +72,6 @@ public nonisolated struct AgentState: Codable, Sendable, Equatable {
         grant.approval == .whileUnlocked && !developmentVaults.contains(grant.vaultID) ? .session : grant.approval
     }
 
-    /// The vault as this client may see it: everything else is as if it didn't exist.
-    public func visible(_ data: ControlData, to client: AgentClient) -> ControlData {
-        let items = data.items.filter { grant(for: $0, client) != nil }
-        let ids = Set(items.map(\.vaultID))
-        let vaults = data.vaults.filter { ids.contains($0.id) || grant(forVault: $0.id, client) != nil }
-        return ControlData(vaults: vaults, items: items)
-    }
-}
-
-/// Approvals given so far, in memory only. Keyed by item and by read or write, so approving one item or a read
-/// never covers another item or a write.
-public nonisolated struct AgentApprovals: Sendable {
-    public struct Key: Hashable, Sendable {
-        public let target: String
-        public let write: Bool
-        public init(target: String, write: Bool) { self.target = target; self.write = write }
-    }
-    private struct SessionKey: Hashable { let connection: UUID; let key: Key }
-    private struct ClientKey: Hashable { let client: String; let key: Key }
-    private var sessions: Set<SessionKey> = []
-    private var timed: [ClientKey: Date] = [:]
-    private var denials: [UUID: Int] = [:]
-    public static let maxDenials = 3
-
-    public init() {}
-
-    public func covers(_ key: Key, _ approval: AgentApproval, client: AgentClient, connection: UUID, now: Date = .now) -> Bool {
-        switch approval {
-        case .each: false
-        case .session: sessions.contains(SessionKey(connection: connection, key: key))
-        case .hours: timed[ClientKey(client: client.key, key: key)].map { $0 > now } ?? false
-        case .whileUnlocked: true
-        }
-    }
-
-    public mutating func record(_ key: Key, _ approval: AgentApproval, client: AgentClient, connection: UUID, now: Date = .now) {
-        denials[connection] = nil
-        switch approval {
-        case .each, .whileUnlocked: break
-        case .session: sessions.insert(SessionKey(connection: connection, key: key))
-        case .hours(let n): timed[ClientKey(client: client.key, key: key)] = now.addingTimeInterval(Double(max(1, min(n, 24))) * 3600)
-        }
-    }
-
-    /// After a few refusals in a row a connection can't prompt any more, so an agent can't wear you down.
-    public mutating func denied(_ connection: UUID) { denials[connection, default: 0] += 1 }
-    public func blocked(_ connection: UUID) -> Bool { (denials[connection] ?? 0) >= Self.maxDenials }
-
-    public mutating func end(_ connection: UUID) {
-        sessions = sessions.filter { $0.connection != connection }
-        denials[connection] = nil
-    }
-
-    public mutating func endAll() { self = AgentApprovals() }
 }
 
 /// One line of the activity log. Names only, never a value.
