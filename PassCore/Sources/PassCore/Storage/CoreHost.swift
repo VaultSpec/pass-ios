@@ -150,7 +150,7 @@ nonisolated func core<T: Sendable>(_ work: @escaping @Sendable () throws -> T) a
 }
 
 nonisolated extension PassError {
-    var forApp: Error {
+    public var forApp: Error {
         switch self {
         case let .Server(status, code, text): APIClient.Failure(status: Int(status), code: code, message: text)
         case .Offline: APIClient.Failure.offline

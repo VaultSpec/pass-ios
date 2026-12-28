@@ -1,13 +1,13 @@
 {
-  "originHash" : "0991dde49d9811cb6f14a03d9cf4e92293361217d92bd44d24ac0e8ad347b4c3",
+  "originHash" : "11bd17e5832f3c4679e581082bc0fa9e0f23672dbe381f08c70123ff97310102",
   "pins" : [
     {
       "identity" : "pass-core",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/VaultSpec/pass-core",
       "state" : {
-        "revision" : "3f075a33e77e66fcfe73af631c7c3c8bf62fb69b",
-        "version" : "0.7.0"
+        "revision" : "730cfa5f45e225b2c07daf53d78dd8225869ee0c",
+        "version" : "0.8.1"
       }
     },
     {

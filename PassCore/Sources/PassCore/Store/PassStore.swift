@@ -77,7 +77,7 @@ public final class PassStore {
     public private(set) var pendingRecoveryKey: String?
 
     /// pass-core: everything about Pass itself.
-    @ObservationIgnored let app: PassApp
+    @ObservationIgnored public let app: PassApp
     /// The older VaultSpec sign-in (email codes, the phone's approval) and Have I Been Pwned's ranges; no Pass session.
     public let api = APIClient()
     /// The app, not the AutoFill extension, which only reads vaults and has little time.
