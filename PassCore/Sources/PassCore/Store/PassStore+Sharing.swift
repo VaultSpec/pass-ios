@@ -1,7 +1,7 @@
 import Foundation
+import VaultSpecPassCore
 
-/// Someone to share with, or a member: their keys, checked (protocol §4), and how they compare with what this
-/// device remembered.
+/// Someone to share with, or a member: pass-core checks their keys and compares them with what this device remembered.
 public nonisolated struct Person: Identifiable, Hashable, Sendable {
     /// new: never shared with from this device · same: the key seen before · changed: a different key, normal after
     /// they reset their account but also what an attack looks like, so it needs a fingerprint check.
@@ -9,26 +9,25 @@ public nonisolated struct Person: Identifiable, Hashable, Sendable {
 
     public let id: String
     public let email: String
-    public let keys: VSP.PublicKeys
-    public let keyVersion: Int
-    public let keyHash: String
+    public let fingerprint: String
     public let keyStatus: KeyStatus
-    public var fingerprint: String { keys.fingerprint }
 
-    public static func == (a: Person, b: Person) -> Bool { a.id == b.id && a.keyHash == b.keyHash }
-    public func hash(into hasher: inout Hasher) { hasher.combine(id); hasher.combine(keyHash) }
-}
+    init(id: String, email: String, fingerprint: String, key: PersonKey) {
+        self.id = id; self.email = email; self.fingerprint = fingerprint
+        keyStatus = switch key { case .new: .new; case .same: .same; case .changed: .changed }
+    }
 
-/// What this device remembers about someone's keys: the hash it saw first (protocol §8.4 key_hash).
-public nonisolated struct KeyPin: Codable, Sendable {
-    public var hash: String
-    public var email: String
+    init(_ found: SharePerson) { self.init(id: found.userId, email: found.email, fingerprint: found.fingerprint, key: found.key) }
 }
 
 /// Whether whoever added a member signed this role for this vault key (protocol §8.3).
 public nonisolated enum GrantStatus: Sendable {
     /// The owner has no grant.
     case owner, verified, unverified, failed
+
+    init(_ check: GrantCheck) {
+        self = switch check { case .owner: .owner; case .verified: .verified; case .unverified: .unverified; case .failed: .failed }
+    }
 }
 
 public nonisolated struct MemberView: Identifiable, Sendable {
@@ -68,207 +67,108 @@ public nonisolated enum Sharing {
         default: "Sees and copies items"
         }
     }
-
-    /// Checks the bundle signs itself, then compares it with what this device remembered.
-    public static func person(_ found: APIClient.UserKeys, pins: [String: KeyPin]) throws -> Person {
-        guard VSP.verify(found.public_keys, VSP.bundleMessage(found.public_keys), found.public_keys_signature) else {
-            throw PassStore.Failure.message("Their keys aren't signed correctly. Don't share with this account, and contact VaultSpec support.")
-        }
-        let hash = VSPOrg.keyHash(found.public_keys)
-        let status: Person.KeyStatus = pins[found.user_id].map { $0.hash == hash ? .same : .changed } ?? .new
-        return Person(id: found.user_id, email: found.email, keys: found.public_keys, keyVersion: found.key_version ?? 1,
-                      keyHash: hash, keyStatus: status)
-    }
-
-    public static func grantMessage(vault: String, epoch: Int, recipient: String, recipientEpoch: Int, role: String,
-                                    vaultKey: Data, signer: String, org: String? = nil) throws -> Data {
-        guard let role = VSPOrg.GrantRole(rawValue: role), role != .recovery else { throw VSPOrg.Failure.badField }
-        let binding = VSPOrg.Binding(what: .vault, keyID: vault, epoch: epoch, kind: .user, recipientID: recipient,
-                                     recipientEpoch: recipientEpoch)
-        return try VSPOrg.grantMessage(org: org, binding, role: role, vaultKey: vaultKey, signer: signer)
-    }
-
-    /// The server doesn't keep the recipient's key version from when the grant was signed, and people reset their
-    /// keys, so every version up to the current one is tried, newest first. No signature is "unverified", not an error.
-    public static func checkGrant(_ signature: VSP.Signature?, signer: VSP.PublicKeys, vaultKey: Data, vault: String, epoch: Int,
-                                  recipient: String, role: String, signerID: String, recipientKeyVersion: Int,
-                                  org: String? = nil) -> GrantStatus {
-        if role == "owner" { return .owner }
-        guard let signature, roles.contains(role) else { return .unverified }
-        for version in stride(from: max(1, recipientKeyVersion), through: 1, by: -1) {
-            if let message = try? grantMessage(vault: vault, epoch: epoch, recipient: recipient, recipientEpoch: version,
-                                               role: role, vaultKey: vaultKey, signer: signerID, org: org),
-               VSP.verify(signer, message, signature) { return .verified }
-        }
-        return .failed
-    }
 }
 
-// MARK: - PassStore (api.md "Sharing")
-
+/// Sharing vaults with people (protocol §4, §8): pass-core checks keys and signs grants.
 extension PassStore {
-    private static let pinsInfo = "vsp:apple:key-pins"
-    private func pinsDefaultsKey(_ userID: String) -> String { "keyPins.\(userID)" }
-
-    /// Sealed with the account key, so they can't be swapped quietly on disk.
-    private func loadPins() -> [String: KeyPin] {
-        if let keyPins { return keyPins }
-        var pins: [String: KeyPin] = [:]
-        if let accountKey, let userID = account?.keys.user_id,
-           let raw = Shared.defaults.data(forKey: pinsDefaultsKey(userID)),
-           let envelope = try? JSONDecoder().decode(VSP.Envelope.self, from: raw),
-           let decoded = try? VSP.decryptJSON([String: KeyPin].self, VSP.hkdf(accountKey, info: Self.pinsInfo), envelope, aad: Self.pinsInfo) {
-            pins = decoded
-        }
-        keyPins = pins
-        return pins
-    }
-
-    /// Remembers this key for them: after sharing, or after comparing fingerprints.
+    /// Remembers their key as checked, so a later change is noticed.
     public func trust(_ person: Person) {
-        var pins = loadPins()
-        pins[person.id] = KeyPin(hash: person.keyHash, email: person.email)
-        keyPins = pins
-        fetchedKeys[person.id] = nil
-        if let accountKey, let userID = account?.keys.user_id,
-           let sealed = try? VSP.encryptJSON(VSP.hkdf(accountKey, info: Self.pinsInfo), pins, aad: Self.pinsInfo),
-           let data = try? JSONEncoder().encode(sealed) {
-            Shared.defaults.set(data, forKey: pinsDefaultsKey(userID))
-        }
+        try? app.confirmPerson(userId: person.id, fingerprint: person.fingerprint)
     }
 
-    func keys(of userID: String) async throws -> Person {
-        if let known = fetchedKeys[userID] { return known }
-        let found = try Sharing.person(try await api.userKeys(userID), pins: loadPins())
-        fetchedKeys[userID] = found
-        return found
+    public var myFingerprint: String { fingerprint }
+
+    /// Their checked keys, or nil when there's no Pass account for the email.
+    public func findPerson(email: String, in vault: VaultInfo) async throws -> Person? {
+        let app = app, email = email.trimmingCharacters(in: .whitespaces).lowercased()
+        return try await core { try app.findPerson(vaultId: vault.id, email: email) }.map(Person.init)
     }
 
-    /// Your own fingerprint, to read out when someone compares.
-    public var myFingerprint: String { account?.keys.public_keys.fingerprint ?? "" }
-
-    /// Finds someone to share with. nil: no Pass account uses that email, so offer an invitation.
-    public func findPerson(email: String) async throws -> Person? {
-        do {
-            let found = try Sharing.person(try await api.lookup(email: email.trimmingCharacters(in: .whitespaces)), pins: loadPins())
-            if found.id == account?.keys.user_id { throw Failure.message("That's you. Enter someone else's email.") }
-            return found
-        } catch let failure as APIClient.Failure where failure.code == "not_found" {
-            return nil
-        }
+    private func sharing(_ vault: VaultInfo) async throws -> VaultSharing {
+        let app = app
+        return try await core { try app.vaultSharing(vaultId: vault.id) }
     }
 
     public func members(of vault: VaultInfo) async throws -> VaultMembers {
-        let result = try await api.members(vault: vault.id)
-        let emails = Dictionary(result.members.map { ($0.user_id, $0.email) }, uniquingKeysWith: { a, _ in a })
-        var members: [MemberView] = []
-        for m in result.members {
-            let person = try? await keys(of: m.user_id)
-            var status = GrantStatus.owner
-            if m.role != "owner" {
-                if let person, let signer = try? await keys(of: m.added_by) {
-                    status = Sharing.checkGrant(m.grant_signature, signer: signer.keys, vaultKey: vault.key, vault: vault.id,
-                                                epoch: vault.epoch, recipient: m.user_id, role: m.role, signerID: m.added_by,
-                                                recipientKeyVersion: person.keyVersion, org: vault.orgID)
-                } else { status = .unverified }
-            }
-            members.append(MemberView(userID: m.user_id, email: m.email, role: m.role, isMe: m.user_id == account?.keys.user_id,
-                                      addedByEmail: m.role == "owner" ? nil : emails[m.added_by], person: person, grant: status))
+        let found = try await sharing(vault)
+        let members = found.members.map { m in
+            MemberView(userID: m.userId, email: m.email, role: m.role.wire, isMe: m.isMe, addedByEmail: m.addedBy,
+                       person: zip(m.fingerprint, m.key).map { Person(id: m.userId, email: m.email, fingerprint: $0, key: $1) },
+                       grant: GrantStatus(m.grant))
         }
-        var teams: [VaultTeamView] = []
-        for t in result.teams ?? [] {
-            let signer = try? await keys(of: t.added_by)
-            let status = signer.map { VaultKeys.checkTeamGrant(t.grant_signature, signer: $0.keys, signerID: t.added_by, team: t.team_id,
-                                                               teamEpoch: t.team_epoch, role: t.role, vault: vault.id, org: vault.orgID,
-                                                               key: vault.key, epoch: vault.epoch) }
-            teams.append(VaultTeamView(id: t.team_id, name: t.name, role: t.role, addedByEmail: signer?.email, grant: status ?? .unverified))
+        let invites = found.invites.map {
+            APIClient.RemoteInvite(id: $0.id, email: $0.email, role: $0.role.wire, invited_by: $0.invitedBy, expires_at: $0.expiresAt,
+                                   user_id: $0.hasPass ? $0.email : nil)
         }
-        return VaultMembers(members: members, invites: result.invites, teams: teams)
+        let teams = found.teams.map {
+            VaultTeamView(id: $0.teamId, name: $0.name, role: $0.role.wire, addedByEmail: $0.addedBy, grant: GrantStatus($0.grant))
+        }
+        return VaultMembers(members: members, invites: invites, teams: teams)
     }
 
-    /// Wraps the vault key for their checked X-Wing key and signs the grant. A key that changed since this device
-    /// last saw it needs `keyChecked` (they compared fingerprints) first.
+    /// - Parameter keyChecked: the fingerprint was compared with theirs; needed when their key changed.
     public func share(_ vault: VaultInfo, with person: Person, role: String, keyChecked: Bool = false) async throws {
-        guard let privateKeys, let me = account?.keys.user_id else { throw Failure.message("Unlock first.") }
-        guard vault.canShare else { throw Failure.message("Only the vault's owner and admins can share it.") }
-        // Inside an organisation the signed record says which keys are theirs; outside, this device's memory does
-        if let org = vault.orgID {
-            try checkInLog(person, org: org)
-        } else if person.keyStatus == .changed, !keyChecked {
-            throw Failure.message("Their key changed. Compare fingerprints before sharing.")
+        if person.keyStatus == .changed, !keyChecked {
+            throw Failure.message("\(person.email)'s key has changed. Compare fingerprints with them before sharing.")
         }
-        do {
-            try await withKey(vault.id) { v in
-                let wrapped = v.orgID == nil && v.epoch == 1
-                    ? try VSP.wrapVaultKey(v.key, for: person.keys, vault: v.id, user: person.id)
-                    : try VSPOrg.wrap(v.key, forXwing: person.keys.xwing,
-                                      Orgs.vaultBinding(v.id, epoch: v.epoch, user: person.id, keyVersion: person.keyVersion))
-                let message = try Sharing.grantMessage(vault: v.id, epoch: v.epoch, recipient: person.id, recipientEpoch: person.keyVersion,
-                                                       role: role, vaultKey: v.key, signer: me, org: v.orgID)
-                try await api.addMember(vault: v.id, user: person.id, role: role, wrappedKey: wrapped,
-                                        grantSignature: try VSP.sign(privateKeys, message), keyEpoch: v.epoch)
-            }
-        } catch let failure as APIClient.Failure where failure.code == "exists" {
-            throw Failure.message("\(person.email) already has access.")
+        let app = app, compared = keyChecked ? person.fingerprint : nil, invite = invitedIDs[person.email]
+        try await core {
+            if let invite { try app.shareWithInvited(vaultId: vault.id, inviteId: invite, comparedFingerprint: compared) }
+            else { try app.shareVault(vaultId: vault.id, email: person.email, role: VaultRole(wire: role), comparedFingerprint: compared) }
         }
-        trust(person)
-        await sync()
+        invitedIDs[person.email] = nil
+        await syncAfterChange()
     }
 
     public func changeRole(_ vault: VaultInfo, member: MemberView, to role: String) async throws {
-        guard let privateKeys, let me = account?.keys.user_id else { throw Failure.message("Unlock first.") }
-        let person = if let p = member.person { p } else { try await keys(of: member.userID) }
-        try await withKey(vault.id) { v in
-            let message = try Sharing.grantMessage(vault: v.id, epoch: v.epoch, recipient: person.id, recipientEpoch: person.keyVersion,
-                                                   role: role, vaultKey: v.key, signer: me, org: v.orgID)
-            try await api.updateMember(vault: v.id, user: member.userID, role: role, grantSignature: try VSP.sign(privateKeys, message),
-                                       keyEpoch: v.epoch)
-        }
-        await sync()
+        let app = app
+        try await core { try app.changeMemberRole(vaultId: vault.id, userId: member.userID, role: VaultRole(wire: role)) }
     }
 
-    /// The server stops sending them the vault; their apps delete it on the next sync.
     public func remove(_ member: MemberView, from vault: VaultInfo) async throws {
-        try await api.removeMember(vault: vault.id, user: member.userID)
-        await sync()
+        let app = app
+        try await core { try app.removeMember(vaultId: vault.id, userId: member.userID) }
+        await syncAfterChange()
     }
 
-    /// Leaves a vault someone shared with you. It's deleted from this device straight away.
     public func leave(_ vault: VaultInfo) async throws {
-        if vault.isPrivateWork { throw Failure.message("Your private work vault stays with you while you're in the organisation.") }
-        guard !vault.isOwner, let me = account?.keys.user_id else { throw Failure.message("You own this vault. Delete it instead.") }
-        try await api.removeMember(vault: vault.id, user: me)
-        dropVault(vault.id)
-        await sync()
+        let app = app
+        try await core { try app.leaveVault(vaultId: vault.id) }
+        if selectedVaultID == vault.id { selectVault(nil) }
+        await syncAfterChange()
     }
 
+    /// Someone without a Pass account yet: they get an email, and the vault is shared once they've set it up.
     public func invite(_ email: String, to vault: VaultInfo, role: String) async throws {
-        do {
-            _ = try await api.invite(vault: vault.id, email: email.trimmingCharacters(in: .whitespaces), role: role)
-        } catch let failure as APIClient.Failure where failure.code == "exists" {
-            throw Failure.message("They already use VaultSpec Pass. Share with them directly.")
-        }
+        let app = app, email = email.trimmingCharacters(in: .whitespaces).lowercased()
+        try await core { try app.inviteToVault(vaultId: vault.id, email: email, role: VaultRole(wire: role)) }
     }
 
     public func cancel(_ invite: APIClient.RemoteInvite, in vault: VaultInfo) async throws {
-        try await api.cancelInvite(vault: vault.id, id: invite.id)
+        let app = app
+        try await core { try app.cancelVaultInvite(vaultId: vault.id, inviteId: invite.id) }
     }
 
-    /// Someone you invited set up Pass: fetch their keys so you can compare fingerprints and share.
-    public func invitedPerson(_ invite: APIClient.RemoteInvite) async throws -> Person {
-        guard let user = invite.user_id else { throw Failure.message("They haven't set up VaultSpec Pass yet.") }
-        return try await keys(of: user)
+    /// Someone invited earlier who has set up Pass since: their keys, to confirm before sharing.
+    public func invitedPerson(_ invite: APIClient.RemoteInvite, in vault: VaultInfo) async throws -> Person {
+        guard let person = try await findPerson(email: invite.email, in: vault) else {
+            throw Failure.message("\(invite.email) hasn't set up Pass yet.")
+        }
+        invitedIDs[person.email] = invite.id
+        return person
     }
 
-    /// Checks the grant that gave you a shared vault: who signed it, for this key and your role.
+    /// Who shared a vault with you, and whether they signed exactly that.
     public func myGrant(_ vault: VaultInfo) async -> (by: Person?, status: GrantStatus) {
-        guard !vault.isOwner, let addedBy = vault.addedBy, let me = account?.keys.user_id,
-              let by = try? await keys(of: addedBy) else { return (nil, vault.isOwner ? .owner : .unverified) }
-        let remote = cache.vaults[vault.id]
-        if remote?.wrapped_key == nil, let route = remote?.teams?.first { return (by, teamGrant(vault, route, signer: by.keys)) }
-        let signature = remote?.grant_signature
-        return (by, Sharing.checkGrant(signature, signer: by.keys, vaultKey: vault.key, vault: vault.id, epoch: vault.epoch,
-                                       recipient: me, role: remote?.role ?? vault.role, signerID: addedBy,
-                                       recipientKeyVersion: account?.keys.key_version ?? 1, org: vault.orgID))
+        guard let found = try? await sharing(vault) else { return (nil, .unverified) }
+        let me = found.members.first(where: \.isMe)
+        let by = me?.addedBy.flatMap { email in found.members.first { $0.email == email } }
+        let person = by.flatMap { m in zip(m.fingerprint, m.key).map { Person(id: m.userId, email: m.email, fingerprint: $0, key: $1) } }
+        return (person, GrantStatus(found.myGrant))
     }
+}
+
+private func zip<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
+    guard let a, let b else { return nil }
+    return (a, b)
 }

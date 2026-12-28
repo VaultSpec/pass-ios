@@ -288,7 +288,7 @@ struct SharingView: View {
     }
 
     private func shareInvited(_ invite: APIClient.RemoteInvite) {
-        run(invite.id) { path.append(.confirm(try await store.invitedPerson(invite), role: invite.role)) }
+        run(invite.id) { path.append(.confirm(try await store.invitedPerson(invite, in: vault), role: invite.role)) }
     }
 
     private func leave() {
@@ -452,7 +452,7 @@ private struct AddPersonView: View {
         Task {
             defer { working = false }
             do {
-                if let person = try await store.findPerson(email: email) { path.append(.confirm(person, role: role)) }
+                if let person = try await store.findPerson(email: email, in: vault) { path.append(.confirm(person, role: role)) }
                 else { noAccount = true }
             } catch { self.error = error.localizedDescription }
         }

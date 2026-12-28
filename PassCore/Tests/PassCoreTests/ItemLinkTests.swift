@@ -9,35 +9,6 @@ struct ItemLinkTests {
             .deletingLastPathComponent().deletingLastPathComponent().appending(path: "spec/\(name)"))
     }
 
-    @Test func matchesTheReference() throws {
-        struct V: Decodable {
-            let link_id, secret, account_key, url, access, access_hash: String
-            let payload: ItemPayload, data: VSP.Envelope, owner: ItemLinkCrypto.Owner, owner_box: VSP.Envelope
-        }
-        let v = try JSONDecoder().decode(V.self, from: Self.vectors("item-link-vectors.json"))
-        let secret = try #require(Data(base64URL: v.secret)), account = try #require(Data(base64URL: v.account_key))
-        #expect(ItemLinkCrypto.access(secret).base64URL == v.access && ItemLinkCrypto.accessHash(secret).base64URL == v.access_hash)
-        #expect(ItemLinkCrypto.url(v.link_id, v.secret) == v.url)
-        #expect(try VSP.decryptJSON(ItemPayload.self, ItemLinkCrypto.key(secret), v.data, aad: ItemLinkCrypto.aad(v.link_id)) == v.payload)
-        #expect(try VSP.decryptJSON(ItemLinkCrypto.Owner.self, ItemLinkCrypto.ownerKey(account), v.owner_box, aad: ItemLinkCrypto.ownerAAD(v.link_id)) == v.owner)
-        #expect(throws: (any Error).self) { try VSP.open(ItemLinkCrypto.key(secret), v.data, aad: ItemLinkCrypto.aad("other")) }
-    }
-
-    @Test func leavesOutPasskeysFilesAndCodes() throws {
-        let json = #"""
-        {"type":"login","title":"X","password":"p","favorite":true,"totp":"otpauth://totp/x?secret=JBSWY3DPEHPK3PXP","passkeys":[{"rp_id":"x"}],"attachments":[{"id":"a"}],
-         "fields":[{"id":"1","label":"Backup","kind":"totp","value":"JBSWY3DPEHPK3PXP"},{"id":"2","label":"Hint","kind":"text","value":"h"}]}
-        """#
-        let p = try JSONDecoder().decode(ItemPayload.self, from: Data(json.utf8))
-        let plain = p.sharedCopy(codes: false), full = p.sharedCopy(codes: true)
-        #expect(Set(plain.fields.keys) == ["type", "title", "password", "fields"] && plain.fields["fields"]?.array?.count == 1)
-        #expect(full.totp == p.totp && full.fields["fields"]?.array?.count == 2 && full.fields["passkeys"] == nil && full.fields["attachments"] == nil)
-        #expect(p.asksAboutCodes)
-        var code = ItemPayload(type: .oneTimeCode)
-        code.totp = "JBSWY3DPEHPK3PXP"
-        #expect(!code.asksAboutCodes && code.sharedCopy(codes: false).totp == code.totp)
-    }
-
     @Test func periodsAndAddresses() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "Asia/Kolkata"))

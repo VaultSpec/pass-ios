@@ -1,36 +1,8 @@
-import CryptoKit
 import Foundation
-
-/// Links to one item (protocol §9). The secret after "#" makes the key and the proof; the server gets neither.
-nonisolated enum ItemLinkCrypto {
-    static func aad(_ id: String) -> String { "vsp:v1:item-link:\(id)" }
-    static func ownerAAD(_ id: String) -> String { "vsp:v1:item-link-owner:\(id)" }
-    static func key(_ secret: Data) -> Data { VSP.hkdf(secret, info: "vsp:v1:item-link:key") }
-    static func ownerKey(_ accountKey: Data) -> Data { VSP.hkdf(accountKey, info: "vsp:v1:item-link:owner") }
-    /// Shown to the server to open a link. It keeps only the hash.
-    static func access(_ secret: Data) -> Data { VSP.hkdf(secret, info: "vsp:v1:item-link:access") }
-    static func accessHash(_ secret: Data) -> Data { Data(SHA256.hash(data: access(secret))) }
-
-    /// What the sharer's own devices need to list a link and copy it again.
-    struct Owner: Codable, Equatable { let secret: String; let title: String; let type: String }
-
-    static func url(_ id: String, _ secret: String, base: String = "https://pass.vaultspec.me") -> String { "\(base)/s/\(id)#\(secret)" }
-}
 
 public extension ItemPayload {
     /// Holds a one-time code setup key someone sharing may want to leave out. A code item is nothing without its own.
     nonisolated var asksAboutCodes: Bool { type != .oneTimeCode && !oneTimeCodes.isEmpty }
-
-    /// The copy that goes into a link: no passkeys, files or favorite, and one-time codes only if asked.
-    nonisolated func sharedCopy(codes: Bool) -> ItemPayload {
-        var raw = fields
-        for key in ["passkeys", "attachments", "favorite"] { raw[key] = nil }
-        if !codes, type != .oneTimeCode {
-            raw["totp"] = nil
-            if let custom = raw["fields"]?.array { raw["fields"] = .array(custom.filter { $0.object?["kind"]?.string != "totp" }) }
-        }
-        return ItemPayload(fields: raw)
-    }
 }
 
 /// How long a link lasts.

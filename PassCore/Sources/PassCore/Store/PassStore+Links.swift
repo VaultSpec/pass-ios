@@ -1,4 +1,5 @@
 import Foundation
+import VaultSpecPassCore
 
 /// One of your links to an item. Without a title and url, it was made with an account key this one replaced.
 public nonisolated struct ItemLink: Identifiable, Equatable, Sendable {
@@ -35,20 +36,25 @@ extension PassStore {
     /// Anything to list under Shared.
     public var hasShared: Bool { !links.isEmpty || !sharedVaults.isEmpty }
 
-    private func read(_ l: APIClient.RemoteLink, _ accountKey: Data) -> ItemLink {
-        let owner = try? VSP.decryptJSON(ItemLinkCrypto.Owner.self, ItemLinkCrypto.ownerKey(accountKey), l.owner, aad: ItemLinkCrypto.ownerAAD(l.id))
-        return ItemLink(id: l.id, itemID: l.item_id, title: owner?.title, type: owner.map { ItemType.of($0.type) },
-                        url: owner.map { ItemLinkCrypto.url(l.id, $0.secret) }, emails: l.emails, once: l.once, views: l.views,
-                        expires: Orgs.date(l.expires_at) ?? .distantPast, status: .init(rawValue: l.status) ?? .expired)
+    private func read(_ l: ItemLinkInfo) -> ItemLink {
+        ItemLink(id: l.id, itemID: l.itemId, title: l.title, type: l.itemType.map { ItemType.of($0) }, url: l.url, emails: l.emails,
+                 once: l.once, views: Int(l.views), expires: Orgs.date(l.expiresAt) ?? .distantPast,
+                 status: l.active ? .active : l.once && l.views > 0 ? .opened : .expired)
     }
 
     /// Servers without links answer 404: nothing is shared then.
     public func loadShared() async throws {
         guard phase == .unlocked, !isDemo else { return }
-        let found = try await api.shared()
-        guard phase == .unlocked, let accountKey else { return }
-        links = found.links.map { read($0, accountKey) }
-        sharedVaults = found.vaults
+        let app = app
+        let (found, vaults) = try await core { (try app.itemLinks(itemId: nil), try app.sharedVaults()) }
+        guard phase == .unlocked else { return }
+        links = found.map(read)
+        sharedVaults = vaults.map { .init(id: $0.vaultId, people: Int($0.people), invites: Int($0.invites)) }
+    }
+
+    /// Whole days from now to `end`, as pass-core counts a link's life (at most 90).
+    private func days(until end: Date) -> UInt32 {
+        UInt32(min(90, max(1, (end.timeIntervalSinceNow / 86_400).rounded(.up))))
     }
 
     /// Editors can share an item with a link, unless its organisation keeps items in.
@@ -59,29 +65,23 @@ extension PassStore {
     }
 
     public func share(_ item: Item, once: Bool, until end: Date, with emails: [String], codes: Bool) async throws -> ItemLink {
-        guard let accountKey else { throw Failure.message("Unlock first.") }
-        let id = UUID().uuidString.lowercased(), secret = Data.random(32), copy = item.payload.sharedCopy(codes: codes)
-        let owner = ItemLinkCrypto.Owner(secret: secret.base64URL, title: copy.title, type: copy.typeWire)
-        let made = try await api.createLink(.init(
-            id: id, vault_id: item.vaultID, item_id: item.id, access_hash: ItemLinkCrypto.accessHash(secret).base64URL,
-            data: try VSP.encryptJSON(ItemLinkCrypto.key(secret), copy, aad: ItemLinkCrypto.aad(id)),
-            owner: try VSP.encryptJSON(ItemLinkCrypto.ownerKey(accountKey), owner, aad: ItemLinkCrypto.ownerAAD(id)),
-            once: once, expires_at: end.ISO8601Format(), emails: emails))
-        let link = read(made, accountKey)
+        let app = app, days = days(until: end), list = emails.joined(separator: ",")
+        let link = read(try await core { try app.createItemLink(itemId: item.id, includeCodes: codes, once: once, days: days, emails: list) })
         links.insert(link, at: 0)
         return link
     }
 
     public func change(_ link: ItemLink, once: Bool, until end: Date) async throws {
-        let now = try await api.updateLink(link.id, once: once, expiresAt: end.ISO8601Format())
-        guard let accountKey, let i = links.firstIndex(where: { $0.id == link.id }) else { return }
-        links[i] = read(now, accountKey)
+        let app = app, days = days(until: end)
+        try await core { try app.updateItemLink(linkId: link.id, once: once, days: days) }
+        try await loadShared()
     }
 
     /// Ends a link, or clears one that has ended.
     public func revoke(_ link: ItemLink) async throws {
         if !isDemo {
-            do { try await api.revokeLink(link.id) } catch let failure as APIClient.Failure where failure.code == "not_found" {}
+            let app = app
+            do { try await core { try app.revokeItemLink(linkId: link.id) } } catch let failure as APIClient.Failure where failure.code == "not_found" {}
         }
         links.removeAll { $0.id == link.id }
     }

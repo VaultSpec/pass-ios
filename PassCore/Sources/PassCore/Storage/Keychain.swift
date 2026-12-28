@@ -41,26 +41,34 @@ public nonisolated enum Keychain {
         }
     }
 
-    private static func baseQuery(_ item: Item) -> [CFString: Any] {
+    private static func baseQuery(_ item: Item) -> [CFString: Any] { baseQuery(named: item.rawValue) }
+
+    private static func baseQuery(named name: String) -> [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
-            kSecAttrAccount: item.rawValue,
+            kSecAttrAccount: name,
             kSecUseDataProtectionKeychain: true,
         ]
     }
 
-    public static func save(_ data: Data, as item: Item) throws {
-        delete(item)
-        var query = baseQuery(item)
+    public static func save(_ data: Data, as item: Item) throws { try save(data, named: item.rawValue) }
+    public static func read(_ item: Item) -> Data? { read(named: item.rawValue) }
+    @discardableResult
+    public static func delete(_ item: Item) -> Bool { delete(named: item.rawValue) }
+
+    /// An entry by name: pass-core's keyring (CoreHost) keeps its secrets as `core.<name>`.
+    static func save(_ data: Data, named name: String) throws {
+        delete(named: name)
+        var query = baseQuery(named: name)
         query[kSecValueData] = data
         query[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else { throw KeychainError.status(status) }
     }
 
-    public static func read(_ item: Item) -> Data? {
-        var query = baseQuery(item)
+    static func read(named name: String) -> Data? {
+        var query = baseQuery(named: name)
         query[kSecReturnData] = true
         query[kSecMatchLimit] = kSecMatchLimitOne
         var result: AnyObject?
@@ -69,8 +77,8 @@ public nonisolated enum Keychain {
     }
 
     @discardableResult
-    public static func delete(_ item: Item) -> Bool {
-        SecItemDelete(baseQuery(item) as CFDictionary) == errSecSuccess
+    static func delete(named name: String) -> Bool {
+        SecItemDelete(baseQuery(named: name) as CFDictionary) == errSecSuccess
     }
 
     /// Stores [data] so that reading it requires the currently enrolled biometrics.
