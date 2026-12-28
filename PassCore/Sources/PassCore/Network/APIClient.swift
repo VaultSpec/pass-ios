@@ -1,7 +1,9 @@
 import Foundation
+import VaultSpecPassCore
 
 /// Client for the VaultSpec Pass API (FE/spec/api.md), plus the VaultSpec Cloud calls Pass needs
-/// (accounts live there). Refreshes the Pass access token once on 401.
+/// (accounts live there). The calls are typed here; pass-core carries them (HTTPS, the session's tokens, refreshing
+/// once on 401, reading errors), as it does for the other apps.
 public actor APIClient {
     public nonisolated struct Failure: LocalizedError, Sendable {
         public let status: Int
@@ -357,56 +359,40 @@ public actor APIClient {
 
     private let baseURL: URL
     private let cloudURL: URL
-    private let urlSession: URLSession
-    /// Files go straight to and from the storage bucket; they can take a while on a phone connection.
-    private let fileSession: URLSession
-    private var accessToken: String?
-    private var refreshToken: String?
-    /// Called with the new refresh token whenever it rotates, so it can be saved to the Keychain.
-    private var onRefreshTokenChange: (@Sendable (String?) -> Void)?
-    /// The saved refresh token, read just before refreshing: the AutoFill extension may have rotated it.
-    private var savedRefreshToken: (@Sendable () -> String?)?
+    /// pass-core's transport. Replaced by `configure`, which brings the saved session.
+    private var core: PassApi
 
     public init(baseURL: URL = APIClient.defaultBaseURL, cloudURL: URL = APIClient.defaultCloudURL) {
-        self.init(baseURL: baseURL, cloudURL: cloudURL, protocolClasses: nil)
-    }
-
-    /// `protocolClasses`: for tests, to answer requests without a server.
-    init(baseURL: URL, cloudURL: URL, protocolClasses: [AnyClass]?) {
         self.baseURL = baseURL
         self.cloudURL = cloudURL
-        let configuration = URLSessionConfiguration.ephemeral
-        if let protocolClasses { configuration.protocolClasses = protocolClasses }
-        configuration.timeoutIntervalForRequest = 30
-        urlSession = URLSession(configuration: configuration)
-        let files = URLSessionConfiguration.ephemeral
-        files.timeoutIntervalForRequest = 60
-        files.timeoutIntervalForResource = 300
-        fileSession = URLSession(configuration: files)
+        core = Self.transport(baseURL, cloudURL, refreshToken: nil, saved: nil, onChange: nil)
     }
 
+    private nonisolated static func transport(_ base: URL, _ cloud: URL, refreshToken: String?, saved: (@Sendable () -> String?)?,
+                                  onChange: (@Sendable (String?) -> Void)?) -> PassApi {
+        let pass = base.absoluteString, cloudBase = cloud.absoluteString, keeper = Keeper(onChange)
+        guard let saved else {
+            return PassApi(passApi: pass, cloudApi: cloudBase, deviceName: "", refreshToken: refreshToken, keeper: keeper)
+        }
+        return PassApi.shared(passApi: pass, cloudApi: cloudBase, deviceName: "", refreshToken: refreshToken, keeper: keeper,
+                              shared: SessionLock(saved: saved))
+    }
+
+    /// `saved` reads the refresh token as saved for every process: the AutoFill extension may have replaced it. With
+    /// it, every refresh happens under a lock the processes share, with the newest token.
     public func configure(refreshToken: String?, saved: (@Sendable () -> String?)? = nil, onChange: @escaping @Sendable (String?) -> Void) {
-        self.refreshToken = refreshToken
-        savedRefreshToken = saved
-        onRefreshTokenChange = onChange
+        core = Self.transport(baseURL, cloudURL, refreshToken: refreshToken, saved: saved, onChange: onChange)
     }
 
     public func adopt(_ session: Session) {
-        accessToken = session.access_token
-        setRefresh(session.refresh_token)
+        core.adopt(accessToken: session.access_token, refreshToken: session.refresh_token)
     }
 
     public func clearTokens() {
-        accessToken = nil
-        setRefresh(nil)
+        core.clear()
     }
 
-    public var hasSession: Bool { refreshToken != nil }
-
-    private func setRefresh(_ token: String?) {
-        refreshToken = token
-        onRefreshTokenChange?(token)
-    }
+    public var hasSession: Bool { core.refreshToken() != nil }
 
     // MARK: VaultSpec Cloud (accounts)
 
@@ -505,7 +491,7 @@ public actor APIClient {
     }
 
     public func cloudTwoFactor(accessToken: String) async throws -> TwoFactorState {
-        try await send("GET", "/v1/account/2fa", json: nil, token: accessToken, base: cloudURL)
+        try await cloudSend("GET", "/v1/account/2fa", json: nil, token: accessToken)
     }
 
     /// `method` "vaultspec" puts a claim in the QR so VaultSpec Authenticator (signed in as the same account) can approve sign-ins.
@@ -516,7 +502,7 @@ public actor APIClient {
     /// Whether VaultSpec Authenticator has scanned the setup QR.
     public func cloudTotpSetupClaimed(accessToken: String) async throws -> Bool {
         struct Reply: Decodable { let claimed: Bool }
-        let reply: Reply = try await send("GET", "/v1/account/2fa/totp/setup", json: nil, token: accessToken, base: cloudURL)
+        let reply: Reply = try await cloudSend("GET", "/v1/account/2fa/totp/setup", json: nil, token: accessToken)
         return reply.claimed
     }
 
@@ -534,7 +520,12 @@ public actor APIClient {
     }
 
     private func cloud<T: Decodable>(_ method: String, _ path: String, body: some Encodable, token: String? = nil) async throws -> T {
-        try await send(method, path, json: try json(body), token: token, base: cloudURL)
+        try await cloudSend(method, path, json: try json(body), token: token)
+    }
+
+    private func cloudSend<T: Decodable>(_ method: String, _ path: String, json: String?, token: String?) async throws -> T {
+        let core = self.core
+        return try decode(try await Self.run { try core.cloudCall(method: method, path: path, body: json, token: token) })
     }
 
     // MARK: Pass accounts
@@ -784,38 +775,43 @@ public actor APIClient {
 
     /// PUTs encrypted bytes to a presigned bucket URL with exactly the headers the API gave. No Authorization.
     public func upload(to url: String, headers: [String: String], blob: Data) async throws {
-        guard let target = URL(string: url) else { throw Failure(status: 0, code: "bad_response", message: "Bad upload address.") }
-        var request = URLRequest(url: target)
-        request.httpMethod = "PUT"
-        headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
-        let response: URLResponse
-        do { (_, response) = try await fileSession.upload(for: request, from: blob) } catch { throw Failure.offline }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            throw Failure(status: status, code: "upload_failed", message: "The file couldn't be uploaded (\(status)). Try again.")
+        let core = self.core
+        do {
+            try await Self.run { try core.upload(url: url, headers: headers, blob: blob) }
+        } catch let failure as Failure where failure.status >= 300 {
+            throw Failure(status: failure.status, code: "upload_failed", message: "The file couldn't be uploaded (\(failure.status)). Try again.")
         }
     }
 
+    /// An attachment from its presigned address: at most the largest one there can be.
     public func download(from url: String) async throws -> Data {
-        guard let target = URL(string: url) else { throw Failure(status: 0, code: "bad_response", message: "Bad download address.") }
-        let data: Data, response: URLResponse
-        do { (data, response) = try await fileSession.data(from: target) } catch { throw Failure.offline }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            throw Failure(status: status, code: "download_failed", message: "The file couldn't be downloaded (\(status)). Try again.")
+        let core = self.core, max = UInt64(VSP.attachmentMaxBytes + VSP.attachmentOverhead)
+        do {
+            return try await Self.run { try core.download(url: url, headers: [:], max: max) }
+        } catch let failure as Failure where failure.status >= 300 {
+            throw Failure(status: failure.status, code: "download_failed", message: "The file couldn't be downloaded (\(failure.status)). Try again.")
         }
-        return data
     }
 
     // MARK: Transport
 
     private struct Empty: Decodable {}
-    private struct ErrorBody: Decodable { let error: String; let message: String }
 
-    private func json(_ body: some Encodable) throws -> Data { try JSONEncoder().encode(body) }
+    private func json(_ body: some Encodable) throws -> String { String(decoding: try JSONEncoder().encode(body), as: UTF8.self) }
 
+    private func decode<T: Decodable>(_ text: String) throws -> T {
+        if T.self == Empty.self { return Empty() as! T }
+        do {
+            return try JSONDecoder().decode(T.self, from: Data(text.utf8))
+        } catch {
+            throw Failure(status: 200, code: "bad_response", message: "VaultSpec Pass sent a response this version can't read.")
+        }
+    }
+
+    /// A Pass API call without the session (sign-in, setup).
     private func call<T: Decodable>(_ method: String, _ path: String, body: some Encodable) async throws -> T {
-        try await send(method, path, json: try json(body), token: nil)
+        let core = self.core, body = try json(body)
+        return try decode(try await Self.run { try core.openCall(method: method, path: path, body: body) })
     }
 
     private func authorized<T: Decodable>(_ method: String, _ path: String) async throws -> T {
@@ -826,77 +822,69 @@ public actor APIClient {
         try await authorizedSend(method, path, json: try json(body))
     }
 
-    private func authorizedSend<T: Decodable>(_ method: String, _ path: String, json: Data?) async throws -> T {
-        if accessToken == nil { try await refresh() }
-        do {
-            return try await send(method, path, json: json, token: accessToken)
-        } catch let failure as Failure where failure.code == "unauthorized" {
-            try await refresh()
-            return try await send(method, path, json: json, token: accessToken)
-        }
+    /// Refreshes once on 401 (under the lock shared with the AutoFill extension); if the session can't be refreshed,
+    /// it's forgotten, `onChange` hears nil, and this throws `signedOut`.
+    private func authorizedSend<T: Decodable>(_ method: String, _ path: String, json: String?) async throws -> T {
+        let core = self.core
+        return try decode(try await Self.run { try core.call(method: method, path: path, body: json) })
     }
 
-    /// Not cancellable: once the server has swapped the refresh token, the new one must be saved. Otherwise the
-    /// next refresh presents the old token, which the server treats as stolen and ends the session.
-    /// Callers that need a refresh while one is under way wait for it rather than starting another.
-    private func refresh() async throws {
-        if let refreshing { return try await refreshing.value }
-        let task = Task { try await refreshNow() }
-        refreshing = task
-        defer { refreshing = nil }
-        try await task.value
-    }
-
-    private var refreshing: Task<Void, Error>?
-
-    private func refreshNow() async throws {
-        try await Shared.withLock("session") {
-            if let latest = savedRefreshToken?() { refreshToken = latest }
-            guard let refreshToken else { throw Failure.signedOut }
-            do {
-                let tokens: Tokens = try await call("POST", "/auth/refresh", body: ["refresh_token": refreshToken])
-                accessToken = tokens.access_token
-                setRefresh(tokens.refresh_token)
-            } catch let failure as Failure where failure.status == 401 {
-                clearTokens()
-                throw Failure.signedOut
+    /// The core's calls block until answered, so they run on a thread of their own rather than one of Swift
+    /// concurrency's. Not cancellable: a refresh under way must still save its new token. A caller that went away
+    /// meanwhile gets CancellationError, not a connection problem.
+    private nonisolated static func run<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        let result: Result<T, Error> = await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async {
+                done.resume(returning: Result { try work() })
             }
         }
+        switch result {
+        case .success(let value): return value
+        case .failure(let error as ApiCallError):
+            if Task.isCancelled { throw CancellationError() }
+            throw Failure(error)
+        case .failure(let error): throw error
+        }
     }
 
-    private func send<T: Decodable>(_ method: String, _ path: String, json: Data?, token: String?, base: URL? = nil) async throws -> T {
-        var request = URLRequest(url: URL(string: path, relativeTo: base ?? baseURL)!)
-        request.httpMethod = method
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        if let json {
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = json
-        }
-        let data: Data, response: URLResponse
-        do {
-            (data, response) = try await urlSession.data(for: request)
-        } catch let error as URLError where error.code == .cancelled {
-            throw CancellationError()   // the caller went away; not a connection problem
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            throw Failure.offline
+    /// Hears each new refresh token from the core, to save for the next launch and the other processes.
+    private nonisolated final class Keeper: SessionKeeper, @unchecked Sendable {
+        let onChange: (@Sendable (String?) -> Void)?
+        init(_ onChange: (@Sendable (String?) -> Void)?) { self.onChange = onChange }
+        func refreshTokenChanged(token: String?) { onChange?(token) }
+    }
+
+    /// The lock every process that shares the session (the app, its AutoFill extension) takes to refresh: a file lock in
+    /// the shared container, held on the core's thread, with the token as saved when it's taken.
+    private nonisolated final class SessionLock: SharedSession, @unchecked Sendable {
+        let saved: @Sendable () -> String?
+        private let lock = NSLock()
+        private var fd: Int32 = -1
+        init(saved: @escaping @Sendable () -> String?) { self.saved = saved }
+
+        func acquire() -> String? {
+            let fd = open(Shared.container.appending(path: "session.lock").path, O_CREAT | O_RDWR, 0o600)
+            if fd >= 0 { flock(fd, LOCK_EX) }
+            lock.withLock { self.fd = fd }
+            return saved()
         }
 
-        let http = response as? HTTPURLResponse
-        let status = http?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            let parsed = try? JSONDecoder().decode(ErrorBody.self, from: data)
-            throw Failure(status: status, code: parsed?.error ?? "http_\(status)",
-                          message: parsed?.message ?? "Something went wrong (\(status)). Try again.",
-                          currentVersion: http?.value(forHTTPHeaderField: "X-Current-Version").flatMap(Int.init))
+        func release() {
+            let fd = lock.withLock { () -> Int32 in let fd = self.fd; self.fd = -1; return fd }
+            if fd >= 0 { flock(fd, LOCK_UN); close(fd) }
         }
-        if T.self == Empty.self { return Empty() as! T }
-        do {
-            return try JSONDecoder().decode(T.self, from: data)
-        } catch {
-            throw Failure(status: status, code: "bad_response", message: "VaultSpec Pass sent a response this version can't read.")
+    }
+}
+
+nonisolated extension APIClient.Failure {
+    init(_ error: ApiCallError) {
+        switch error {
+        case .Offline: self = .offline
+        case .SignedOut: self = .signedOut
+        case let .Server(status, code, reason, currentVersion, _, _):
+            self.init(status: Int(status), code: code, message: reason, currentVersion: currentVersion.map { Int($0) })
+        case .BadResponse:
+            self.init(status: 200, code: "bad_response", message: "VaultSpec Pass sent a response this version can't read.")
         }
     }
 }
