@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the VaultSpec Pass browser extension for Safari and copies it into SafariExtensionResources/, which the
-# VaultSpecPassSafariMac and VaultSpecPassSafari targets bundle.
+# VaultSpecPassSafari target bundles.
 #
 #   scripts/sync-safari-extension.sh                          a pass-extension checkout next to this repo
 #   scripts/sync-safari-extension.sh path/to/pass-extension   one somewhere else
