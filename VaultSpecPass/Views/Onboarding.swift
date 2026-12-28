@@ -304,14 +304,14 @@ struct ApproveSignInView: View {
         CenteredScroll {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let left = max(0, Int(approval.expiresAt.timeIntervalSince(context.date).rounded(.up)))
-                let ended = problem != nil || left == 0
+                let ended = problem != nil
                 VStack(spacing: 22) {
                     VStack(spacing: 10) {
                         Image(systemName: ended ? "iphone.slash" : "iphone.radiowaves.left.and.right")
                             .font(.system(size: 44, weight: .medium)).foregroundStyle(p.link)
                         Text(ended ? "Not Approved" : "Approve on Your Phone")
                             .font(.passTitle(.title)).foregroundStyle(p.text).multilineTextAlignment(.center)
-                        Text(ended ? (problem ?? "The request expired before it was approved.")
+                        Text(ended ? (problem ?? "")
                              : "Open the notification from VaultSpec Authenticator and tap this number to sign in as \(approval.email).")
                             .font(.pass(.callout)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
@@ -355,13 +355,19 @@ struct ApproveSignInView: View {
     private func poll() async {
         problem = nil
         try? await Task.sleep(for: .milliseconds(1500))
-        while !Task.isCancelled, approval.expiresAt > .now {
+        var late = 0
+        while !Task.isCancelled {
             do {
                 if try await store.checkApproval() { return }
             } catch {
                 // Denied, expired, or a problem after approval (e.g. unlocking): the wait is over
                 if !Task.isCancelled { problem = error.localizedDescription }
                 return
+            }
+            // It may have been approved just in time, so the server says when it's too late; a few tries if it can't be reached
+            if approval.expiresAt <= .now {
+                late += 1
+                if late > 5 { problem = "The request expired before it was approved."; return }
             }
             try? await Task.sleep(for: .seconds(2))
         }

@@ -260,10 +260,10 @@ struct MacApproveSignInView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let left = max(0, Int(approval.expiresAt.timeIntervalSince(context.date).rounded(.up)))
-            let ended = problem != nil || left == 0
+            let ended = problem != nil
             Card {
                 Heading(title: ended ? "Not Approved" : "Approve on Your Phone",
-                        message: ended ? (problem ?? "The request expired before it was approved.")
+                        message: ended ? (problem ?? "")
                                        : "Open the notification from VaultSpec Authenticator and tap this number to sign in as \(approval.email).",
                         symbol: ended ? "iphone.slash" : "iphone.radiowaves.left.and.right")
                 if ended {
@@ -299,12 +299,18 @@ struct MacApproveSignInView: View {
     private func poll() async {
         problem = nil
         try? await Task.sleep(for: .milliseconds(1500))
-        while !Task.isCancelled, approval.expiresAt > .now {
+        var late = 0
+        while !Task.isCancelled {
             do {
                 if try await store.checkApproval() { return }
             } catch {
                 if !Task.isCancelled { problem = error.localizedDescription }
                 return
+            }
+            // It may have been approved just in time, so the server says when it's too late; a few tries if it can't be reached
+            if approval.expiresAt <= .now {
+                late += 1
+                if late > 5 { problem = "The request expired before it was approved."; return }
             }
             try? await Task.sleep(for: .seconds(2))
         }

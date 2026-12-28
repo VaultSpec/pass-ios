@@ -18,7 +18,7 @@ let package = Package(
     ],
     dependencies: [
         // VaultSpec accounts (version 2): the Rust core and its Swift client
-        .package(url: "https://github.com/VaultSpec/vaultspec-account", exact: "0.1.2"),
+        .package(url: "https://github.com/VaultSpec/vaultspec-account", exact: "0.1.4"),
         passCore,
     ],
     targets: [

@@ -99,6 +99,8 @@ public final class PassStore {
     @ObservationIgnored private let accounts = AccountClient(baseURL: APIClient.defaultCloudURL, app: "pass", device: CoreHost.platform)
     @ObservationIgnored private var v2Check: Task<Bool, Never>?
     @ObservationIgnored private var pendingTwoFactor: TwoFactorPending?
+    /// The phone approved and the account is signed in: what's left, kept so it can be tried again if the connection drops.
+    @ObservationIgnored private var finishApproved: (() async throws -> Void)?
     /// What Continue on the recovery kit does when it isn't Pass's own sign-up (the account's kit, after sign-up or the upgrade).
     @ObservationIgnored private var afterKit: (() async throws -> Void)?
     /// pass-core is in the middle of a sign-in (a second password, the previous one, or Pass's recovery kit).
@@ -290,9 +292,13 @@ public final class PassStore {
             case .signedIn(let signedIn): return try await finishSignInV2(signedIn, password: password)
             case .twoFactorRequired(let pending):
                 pendingTwoFactor = pending
-                self.email = name
-                pendingCredentials = (name, password)
-                phase = .verifyAuthenticator(name)
+                // The phone first, when one is set up for it; a code if not, or if it can't be asked
+                if let asked = try? await accounts.askPhone(pending) {
+                    showApproval(asked, email: name, password: password)
+                } else {
+                    try Task.checkCancellation()
+                    startCode(email: name, password: password, totp: true)
+                }
                 return
             case .failed(let legacy):
                 if !legacy { throw Failure.message("Wrong username or password.") }
@@ -321,6 +327,7 @@ public final class PassStore {
         case .approvalPending(let requestId, let number, let pollToken, let expiresAt):
             self.email = email
             pendingCredentials = (email, password)
+            finishApproved = nil
             let expires = Orgs.date(expiresAt) ?? .now.addingTimeInterval(120)
             phase = .approveSignIn(SignInApproval(email: email, number: number, requestId: requestId,
                                                   pollToken: pollToken, expiresAt: expires))
@@ -329,26 +336,89 @@ public final class PassStore {
         }
     }
 
+    /// A version 2 sign-in the phone was asked about. Counted from now, so a wrong clock here doesn't matter.
+    private func showApproval(_ asked: PhoneApproval, email: String, password: String) {
+        self.email = email
+        pendingCredentials = (email, password)
+        finishApproved = nil
+        phase = .approveSignIn(SignInApproval(email: email, number: asked.number, requestId: asked.requestId, pollToken: asked.pollToken,
+                                              expiresAt: .now.addingTimeInterval(TimeInterval(asked.expiresIn))))
+    }
+
     /// Sends a fresh request to the phone.
     public func requestApprovalAgain() async throws {
         guard let (email, password) = pendingCredentials else { return cancelSignUp() }
+        if let pending = pendingTwoFactor {
+            do {
+                if let asked = try await accounts.askPhone(pending) { return showApproval(asked, email: email, password: password) }
+            } catch AccountClientError.server(_, _, let message) {
+                throw Failure.message(message)
+            } catch AccountClientError.offline {
+                throw APIClient.Failure.offline
+            }
+            return startCode(email: email, password: password, totp: true)
+        }
         startSignIn(try await api.cloudLogin(email: email, password: password, approval: true), email: email, password: password)
     }
 
     /// From the approval screen: an emailed or authenticator code instead.
     public func useCodeInstead() async throws {
         guard let (email, password) = pendingCredentials else { return cancelSignUp() }
+        if pendingTwoFactor != nil { return startCode(email: email, password: password, totp: true) }
         startSignIn(try await api.cloudLogin(email: email, password: password), email: email, password: password)
     }
 
-    /// Asks whether the phone has answered. True once signed in; throws if it was denied or expired.
+    /// Asks whether the phone has answered. True once signed in; throws if it was denied or expired. False means ask
+    /// again: no answer yet, or VaultSpec couldn't be reached. That happens when the phone that approves is this one,
+    /// because iOS suspends an app soon after another one opens.
     public func checkApproval() async throws -> Bool {
-        guard case .approveSignIn(let approval) = phase, let (_, password) = pendingCredentials else { return false }
-        guard let cloud = try await api.cloudApproval(id: approval.requestId, pollToken: approval.pollToken) else { return false }
-        // The phone may have been answered after this screen moved on
-        guard case .approveSignIn(let current) = phase, current.requestId == approval.requestId else { return false }
-        try await afterOldSignIn(cloud, password: password)
-        return true
+        do {
+            var finish = finishApproved
+            if finish == nil { finish = try await takeApproval() }
+            guard let finish else { return false }
+            try await finish()
+            return true
+        } catch where Self.isPassing(error) {
+            return false
+        } catch AccountClientError.server(_, _, let message) {
+            throw Failure.message(message)
+        }
+    }
+
+    /// What finishes the sign-in once the phone approved it; nil while it waits, or if the screen has moved on.
+    private func takeApproval() async throws -> (() async throws -> Void)? {
+        guard case .approveSignIn(let approval) = phase, let (_, password) = pendingCredentials else { return nil }
+        let finish: () async throws -> Void
+        if let pending = pendingTwoFactor {
+            let asked = PhoneApproval(requestId: approval.requestId, number: approval.number, pollToken: approval.pollToken, expiresIn: 0)
+            guard try await accounts.phoneApproved(pending, asked), isWaiting(for: approval) else { return nil }
+            let signedIn = try await accounts.completeTwoFactor(pending, code: approval.pollToken)
+            finish = { [weak self] in try await self?.finishSignInV2(signedIn, password: password) }
+        } else {
+            guard let cloud = try await api.cloudApproval(id: approval.requestId, pollToken: approval.pollToken) else { return nil }
+            finish = { [weak self] in try await self?.afterOldSignIn(cloud, password: password) }
+        }
+        guard isWaiting(for: approval) else { return nil }
+        finishApproved = finish
+        return finish
+    }
+
+    private func isWaiting(for approval: SignInApproval) -> Bool {
+        if case .approveSignIn(let current) = phase { current.requestId == approval.requestId } else { false }
+    }
+
+    /// A dropped connection or a busy server: worth trying again, unlike a refusal.
+    nonisolated static func isPassing(_ error: Error) -> Bool {
+        let status: Int
+        switch error {
+        case AccountClientError.offline: return true
+        case AccountClientError.server(let code, _, _): status = code
+        case let failure as APIClient.Failure:
+            if failure.code == APIClient.Failure.offline.code { return true }
+            status = failure.status
+        default: return false
+        }
+        return status == 429 || status >= 500
     }
 
     private func startCode(email: String, password: String, totp: Bool = false) {
@@ -434,6 +504,7 @@ public final class PassStore {
 
     public func cancelSignUp() {
         afterKit = nil
+        finishApproved = nil
         pendingTwoFactor = nil
         pendingRecoveryKey = nil
         pendingCredentials = nil
@@ -485,6 +556,7 @@ public final class PassStore {
         coreSignIn = false
         pendingCredentials = nil
         pendingTwoFactor = nil
+        finishApproved = nil
         pendingRecoveryKey = nil
         if let saved = Self.savedAccount() { email = saved.email }
         refreshAccount()
