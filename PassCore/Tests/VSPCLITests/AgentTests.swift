@@ -1,3 +1,4 @@
+#if os(macOS) // the vsp CLI, the importer's zip files and browser links are Mac-only
 import Foundation
 import Testing
 @testable import PassCore
@@ -369,3 +370,4 @@ struct MCPTests {
         #expect(await s.raw(#"{"jsonrpc":"2.0","id":77,"method":"tools/call","params":{"name":"get_env","arguments":{"ref":"vs://Work/API"}}}"#) == nil)
     }
 }
+#endif

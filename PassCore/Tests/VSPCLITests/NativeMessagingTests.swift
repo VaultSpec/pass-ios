@@ -1,3 +1,4 @@
+#if os(macOS) // the vsp CLI, the importer's zip files and browser links are Mac-only
 import Foundation
 import Testing
 @testable import PassCore
@@ -134,3 +135,4 @@ private final class Output: @unchecked Sendable {
         #expect(lock.withLock { ended })
     }
 }
+#endif

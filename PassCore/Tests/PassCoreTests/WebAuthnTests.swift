@@ -6,7 +6,7 @@ import Testing
 /// Passkey bytes against `passkeys` in spec/test-vectors.json.
 struct WebAuthnTests {
     private static let vectors: [String: Any] = {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let url = URL(fileURLWithPath: hostPath(#filePath)).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "spec/test-vectors.json")
         let all = try! JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]

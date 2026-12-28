@@ -1,3 +1,4 @@
+#if os(macOS) // the vsp CLI, the importer's zip files and browser links are Mac-only
 import Foundation
 import Testing
 @testable import PassCore
@@ -332,3 +333,4 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral, Ex
     public init(booleanLiteral value: Bool) { self = .bool(value) }
     public init(arrayLiteral elements: JSONValue...) { self = .array(elements) }
 }
+#endif

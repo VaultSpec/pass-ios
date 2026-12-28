@@ -1,3 +1,4 @@
+#if os(macOS) // the vsp CLI, the importer's zip files and browser links are Mac-only
 import CryptoKit
 import Foundation
 import Testing
@@ -7,7 +8,7 @@ import Testing
 /// the extension's tests check too.
 struct BrowserLinkTests {
     private static let vector: [String: Any] = {
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(fileURLWithPath: hostPath(#filePath))
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "spec/browser-unlock-vector.json")
@@ -189,3 +190,4 @@ struct BrowserLinkTests {
         #expect(fm.fileExists(atPath: folder.appending(path: "Google/Chrome").path))
     }
 }
+#endif

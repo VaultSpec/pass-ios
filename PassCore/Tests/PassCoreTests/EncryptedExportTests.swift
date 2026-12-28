@@ -5,7 +5,7 @@ import Testing
 /// Password-protected exports against spec/export-vectors.json, made by the web app and checked against an
 /// independent implementation, so files move between the web, the Mac and other devices.
 struct EncryptedExportTests {
-    private static let spec = URL(fileURLWithPath: #filePath)
+    private static let spec = URL(fileURLWithPath: hostPath(#filePath))
         .deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "spec")

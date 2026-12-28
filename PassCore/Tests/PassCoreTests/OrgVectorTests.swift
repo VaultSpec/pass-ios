@@ -37,7 +37,7 @@ struct OrgVectorTests {
     private var byHash: [String: VSP.PublicKeys] { Dictionary(uniqueKeysWithValues: people.map { (VSPOrg.keyHash($0), $0) }) }
 
     init() throws {
-        let spec = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let spec = URL(fileURLWithPath: hostPath(#filePath)).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appending(path: "spec/org-vectors.json")
         vectors = try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: spec))
         privateKeys = try vectors.log.people.map { person in

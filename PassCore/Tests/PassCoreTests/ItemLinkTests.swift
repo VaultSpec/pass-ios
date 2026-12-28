@@ -5,7 +5,7 @@ import Testing
 /// Links to one item and password health, against the vectors every app shares (spec/, protocol §9 and §10).
 struct ItemLinkTests {
     private static func vectors(_ name: String) throws -> Data {
-        try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        try Data(contentsOf: URL(fileURLWithPath: hostPath(#filePath)).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appending(path: "spec/\(name)"))
     }
 

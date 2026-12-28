@@ -5,7 +5,7 @@ import Testing
 /// spec/env-vectors.json (a copy of FE/spec/env-vectors.json): .env parsing and writing, secret references, and resolving them.
 struct EnvironmentVectorTests {
     private static let vectors: [String: Any] = {
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(fileURLWithPath: hostPath(#filePath))
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "spec/env-vectors.json")
         return try! JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]

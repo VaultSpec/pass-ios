@@ -4,7 +4,7 @@ import Testing
 
 /// Checks SSHKeys against spec/ssh-vectors.json (from the backend's reference, cross-checked with ssh-keygen).
 struct SSHKeysTests {
-    private static let spec = URL(fileURLWithPath: #filePath)
+    private static let spec = URL(fileURLWithPath: hostPath(#filePath))
         .deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "spec")

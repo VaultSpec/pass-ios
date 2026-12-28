@@ -7,7 +7,7 @@ import Testing
 /// reference implementation) and the official X-Wing vectors. Read from disk, so there's one copy.
 struct ProtocolVectorTests {
     /// The repo's spec/ folder (a copy of the shared spec; see spec/README.md).
-    private static let spec = URL(fileURLWithPath: #filePath)
+    private static let spec = URL(fileURLWithPath: hostPath(#filePath))
         .deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "spec")
