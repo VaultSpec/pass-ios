@@ -28,7 +28,7 @@ struct MenuBarContent: View {
         }
         Divider()
         if store.phase == .unlocked {
-            let expiring = VaultHealth(store.items, within: 14).expiring.count
+            let expiring = store.expiringCount(within: 14)
             if expiring > 0 {
                 Button(expiring == 1 ? "1 credential needs renewing…" : "\(expiring) credentials need renewing…") {
                     AppServices.shared.showPasswordHealth()

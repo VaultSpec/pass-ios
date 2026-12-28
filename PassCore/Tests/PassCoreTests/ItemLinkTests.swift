@@ -29,16 +29,4 @@ struct ItemLinkTests {
             #expect(Strength.guessLength(v.password) == v.length && Strength(v.password).label.lowercased() == v.strength, "\(v.password)")
         }
     }
-
-    @Test func findsWhatToChangeWorstFirst() {
-        func login(_ id: String, _ password: String) -> Item {
-            var p = ItemPayload(type: .login)
-            p.password = password
-            return Item(id: id, vaultID: "v", version: 1, payload: p)
-        }
-        let health = VaultHealth([login("weak", "hunter2"), login("a", "kX9$mQ2vLpzz!"), login("b", "kX9$mQ2vLpzz!"), login("ok", "vN8!rQe4#Lw2Yp6T"), login("seen", "Tr0ub4dor&3xy")])
-        let problems = health.problems(breached: ["seen": 12, "gone": 3])
-        #expect(problems.map(\.id) == ["seen", "a", "b", "weak"] && problems[1].reusedWith == ["b"])
-        #expect(health.checked == 5 && health.score(problems) == 20 && VaultHealth([]).score([]) == nil)
-    }
 }

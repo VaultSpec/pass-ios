@@ -2,6 +2,7 @@ import LocalAuthentication
 import PassCore
 import SwiftUI
 import UniformTypeIdentifiers
+import VaultSpecPassCore
 
 // MARK: - Import
 
@@ -18,12 +19,12 @@ struct MacImportView: View {
     private enum Stage: Equatable { case choose, file, groups, importing, done }
 
     @State private var stage = Stage.choose
-    @State private var source: ImportSource?
+    @State private var source: ImportSourceInfo?
     @State private var formatID = ""
     @State private var file: ImportFile?
     @State private var destination = Self.newVault
     @State private var newVaultName = ""
-    @State private var parsed: ImportResult?
+    @State private var parsed: ImportPreview?
     @State private var separate = true
     @State private var groupNames: [String: String] = [:]
     @State private var progress = (done: 0, total: 0, label: "")
@@ -37,9 +38,9 @@ struct MacImportView: View {
 
     private static let newVault = "\u{0}new"
 
-    private var format: ImportFormat? { source?.formats.first { $0.id == formatID } ?? source?.formats.first }
+    private var format: ImportFormatInfo? { source?.formats.first { $0.id == formatID } ?? source?.formats.first }
     private var editableVaults: [VaultInfo] { store.vaults.filter(\.canEdit) }
-    private var sealed: Bool { file.map { EncryptedExport.isEncrypted($0.data) } ?? false }
+    private var sealed: Bool { file.map { PassStore.isEncryptedExport($0.data) } ?? false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -59,7 +60,7 @@ struct MacImportView: View {
         }
         .onAppear {
             guard let dropped else { return }
-            if let match = ImportSources.detect(dropped) {
+            if let match = PassStore.detect(dropped) {
                 pick(match.source, format: match.format.id)
                 file = dropped
             } else {
@@ -68,6 +69,7 @@ struct MacImportView: View {
             }
         }
         .interactiveDismissDisabled(stage == .importing)
+        .onDisappear { if stage != .importing && stage != .done { store.cancelImport() } }
     }
 
     // MARK: Steps
@@ -92,7 +94,7 @@ struct MacImportView: View {
             if let error { errorLabel(error) }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 8)], spacing: 8) {
-                    ForEach(ImportSources.all) { s in
+                    ForEach(PassStore.importSources) { s in
                         Button { pick(s, format: nil) } label: {
                             HStack(spacing: 10) {
                                 Monogram(source: s, size: 30)
@@ -214,8 +216,8 @@ struct MacImportView: View {
     @ViewBuilder
     private var groupsStep: some View {
         if let parsed {
-            let named = parsed.named
-            let loose = parsed.groups.filter { $0.name.isEmpty }.reduce(0) { $0 + $1.items.count }
+            let named = parsed.groups.filter { !$0.name.isEmpty }
+            let loose = parsed.groups.filter { $0.name.isEmpty }.reduce(0) { $0 + Int($1.count) }
             VStack(alignment: .leading, spacing: 14) {
                 Text("\(parsed.total) items in \(named.count) vaults or folders").font(.passTitle(.title3))
                 Picker("Where they go", selection: $separate) {
@@ -231,7 +233,7 @@ struct MacImportView: View {
                                 HStack {
                                     TextField(g.name, text: Binding(get: { groupNames[g.name] ?? g.name }, set: { groupNames[g.name] = $0 }))
                                         .textFieldStyle(.roundedBorder)
-                                    Text("\(g.items.count) item\(g.items.count == 1 ? "" : "s")")
+                                    Text("\(g.count) item\(g.count == 1 ? "" : "s")")
                                         .foregroundStyle(.secondary).monospacedDigit().frame(width: 80, alignment: .trailing)
                                 }
                             }
@@ -275,7 +277,7 @@ struct MacImportView: View {
                 stat(outcome.imported, "Imported")
                 if outcome.vaults > 0 { stat(outcome.vaults, outcome.vaults == 1 ? "New vault" : "New vaults") }
                 if outcome.failed > 0 { stat(outcome.failed, "Failed") }
-                if let parsed, parsed.skipped > 0 { stat(parsed.skipped, "Skipped (unsupported)") }
+                if let parsed, parsed.skipped > 0 { stat(Int(parsed.skipped), "Skipped (unsupported)") }
             }
             ForEach(parsed?.notes ?? [], id: \.self) { note in
                 Label(note, systemImage: "info.circle").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -326,7 +328,7 @@ struct MacImportView: View {
         format?.extensions.contains { file.name.lowercased().hasSuffix(".\($0)") } ?? false
     }
 
-    private func pick(_ s: ImportSource, format id: String?) {
+    private func pick(_ s: ImportSourceInfo, format id: String?) {
         source = s
         formatID = id ?? s.formats[0].id
         if let file, !accepts(file) { self.file = nil }
@@ -348,7 +350,7 @@ struct MacImportView: View {
             guard size <= 200 * 1024 * 1024 else { error = "That file is too large to be a password export."; return }
             let loaded = ImportFile(name: url.lastPathComponent, data: try Data(contentsOf: url))
             error = nil
-            if stage == .choose, let match = ImportSources.detect(loaded) { pick(match.source, format: match.format.id) }
+            if stage == .choose, let match = PassStore.detect(loaded) { pick(match.source, format: match.format.id) }
             if let s = source, !accepts(loaded),
                let other = s.formats.first(where: { f in f.extensions.contains { loaded.name.lowercased().hasSuffix(".\($0)") } }) {
                 formatID = other.id
@@ -361,83 +363,48 @@ struct MacImportView: View {
     }
 
     private func read() {
-        guard let file, let format, !decrypting else { return }
+        guard let file, let source, let format, !decrypting else { return }
+        if sealed && filePassword.isEmpty { return }
         error = nil
-        if sealed {
-            guard !filePassword.isEmpty, let reader = ImportSources.source("vaultspec")?.formats.first else { return }
-            let password = filePassword
-            decrypting = true
-            Task {
-                defer { decrypting = false }
-                do {
-                    // Argon2id takes about a second: keep it off the main thread
-                    let opened = try await Task.detached { try EncryptedExport.open(file.data, password: password) }.value
-                    show(try reader.parse(ImportFile(name: "vaultspec-export.\(opened.contents.rawValue)", data: opened.data)))
-                } catch let failure as ImportKit.Failure {
-                    error = failure.message
-                } catch {
-                    self.error = error.localizedDescription
-                }
+        let password = sealed ? filePassword : nil
+        decrypting = true
+        Task {
+            defer { decrypting = false }
+            do {
+                show(try await store.readImport(source: source.id, format: format.id, file: file, password: password))
+            } catch {
+                self.error = error.localizedDescription
             }
-            return
-        }
-        do {
-            show(try format.parse(file))
-        } catch let failure as ImportKit.Failure {
-            error = failure.message
-        } catch {
-            self.error = "This file couldn’t be read. \(error.localizedDescription)"
         }
     }
 
     /// Several vaults or folders: let the person choose how to bring them in; otherwise import straight away.
-    private func show(_ result: ImportResult) {
-        if result.named.count > 1 {
-            parsed = result
+    private func show(_ preview: ImportPreview) {
+        parsed = preview
+        if preview.groups.filter({ !$0.name.isEmpty }).count > 1 {
             groupNames = [:]
             separate = true
             stage = .groups
         } else {
-            run(result, separate: false)
+            run(separate: false)
         }
     }
 
-    private func run(_ result: ImportResult) { run(result, separate: separate) }
+    private func run(_ preview: ImportPreview) { run(separate: separate) }
 
-    private func run(_ result: ImportResult, separate: Bool) {
-        parsed = result
-        let total = result.total
-        progress = (0, total, "Preparing…")
+    private func run(separate: Bool) {
+        guard let parsed else { return }
+        progress = (0, Int(parsed.total), "Preparing…")
         stage = .importing
+        let plan = ImportPlan(destination: destination == Self.newVault ? nil : destination,
+                              newVaultName: newVaultName.trimmingCharacters(in: .whitespaces), separate: separate,
+                              renames: groupNames.mapValues { $0.trimmingCharacters(in: .whitespaces) })
         Task {
-            var done = 0, failed = 0, created = 0
-            var plan: [(vault: String, items: [ItemPayload], label: String)] = []
             do {
-                var target = destination
-                let needsTarget = !separate || result.groups.contains { $0.name.isEmpty && !$0.items.isEmpty }
-                if needsTarget, target == Self.newVault {
-                    target = try await store.createVault(named: newVaultName.trimmingCharacters(in: .whitespaces), icon: "folder")
-                    created += 1
+                let done = try await store.runImport(plan) { done, total, label in
+                    Task { @MainActor in progress = (done, total, label) }
                 }
-                for g in result.groups where !g.items.isEmpty {
-                    if separate, !g.name.isEmpty {
-                        let name = (groupNames[g.name] ?? g.name).trimmingCharacters(in: .whitespaces)
-                        progress.label = "Creating “\(name)”…"
-                        plan.append((try await store.createVault(named: name.isEmpty ? g.name : name, icon: "folder"), g.items, name))
-                        created += 1
-                    } else {
-                        plan.append((target, g.items, store.vaults.first { $0.id == target }?.name ?? "vault"))
-                    }
-                }
-                for step in plan {
-                    let start = done
-                    progress.label = "Encrypting into \(step.label)…"
-                    failed += try await store.importItems(step.items, into: step.vault) { n in
-                        done = start + n
-                        progress.done = done
-                    }
-                }
-                outcome = (total - failed, failed, created, plan.first?.vault ?? "")
+                outcome = (Int(done.imported), Int(done.failed), Int(done.vaultsCreated), done.firstVault ?? "")
                 stage = .done
             } catch {
                 self.error = error.localizedDescription
@@ -450,7 +417,7 @@ struct MacImportView: View {
 
 /// An app's monogram on its colour, as on the web import screen.
 private struct Monogram: View {
-    let source: ImportSource
+    let source: ImportSourceInfo
     let size: CGFloat
 
     var body: some View {
@@ -479,7 +446,7 @@ struct MacExportView: View {
     @Environment(\.dismiss) private var dismiss
     var onExported: (String) -> Void = { _ in }
 
-    @State private var kind = VaultExport.Kind.json
+    @State private var kind = ExportKind.json
     @State private var chosen: Set<String> = []
     @State private var working = false
     @State private var error: String?
@@ -492,7 +459,7 @@ struct MacExportView: View {
     private var encrypted: Bool { protect && kind == .json }
     private var passwordProblem: String? {
         guard encrypted else { return nil }
-        if filePassword.count < EncryptedExport.minPasswordLength { return "Use at least \(EncryptedExport.minPasswordLength) characters." }
+        if filePassword.count < PassStore.exportPasswordMin { return "Use at least \(PassStore.exportPasswordMin) characters." }
         if filePassword != filePassword2 { return filePassword2.isEmpty ? "Confirm the password." : "The passwords don’t match." }
         return nil
     }
@@ -502,8 +469,8 @@ struct MacExportView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Export").font(.passTitle(.title2))
             Picker("Format", selection: $kind) {
-                Text("VaultSpec JSON").tag(VaultExport.Kind.json)
-                Text("CSV").tag(VaultExport.Kind.csv)
+                Text("VaultSpec JSON").tag(ExportKind.json)
+                Text("CSV").tag(ExportKind.csv)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -551,7 +518,7 @@ struct MacExportView: View {
                         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                             GridRow {
                                 Text("Export password").gridColumnAlignment(.trailing)
-                                SecureField("At least \(EncryptedExport.minPasswordLength) characters", text: $filePassword)
+                                SecureField("At least \(PassStore.exportPasswordMin) characters", text: $filePassword)
                                     .textContentType(.newPassword)
                             }
                             GridRow {
@@ -608,16 +575,11 @@ struct MacExportView: View {
             guard (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true else { return }
             let data: Data
             do {
-                let plain = try VaultExport.data(kind, vaults: vaults, items: items)
-                if let password {
-                    // Argon2id takes about a second: keep it off the main thread
-                    data = try await Task.detached { try EncryptedExport.seal(plain, contents: .json, password: password) }.value
-                } else {
-                    data = plain
-                }
+                // Off the main thread: sealing runs Argon2id, about a second
+                data = try await store.exportVaults(kind, vaultIDs: vaults.map(\.id), password: password)
             } catch { self.error = error.localizedDescription; return }
             let panel = NSSavePanel()
-            panel.nameFieldStringValue = password == nil ? VaultExport.fileName(kind) : EncryptedExport.fileName()
+            panel.nameFieldStringValue = PassStore.exportFileName(kind, encrypted: password != nil)
             panel.allowedContentTypes = [kind == .json ? .json : .commaSeparatedText]
             panel.message = password == nil ? "This file isn’t encrypted." : "Protected with your export password."
             guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -625,7 +587,6 @@ struct MacExportView: View {
                 // Only this user can read it.
                 try data.write(to: url, options: [.atomic])
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-                store.reportExport(vaults)
                 onExported("Exported \(items.count) item\(items.count == 1 ? "" : "s")")
                 filePassword = ""; filePassword2 = ""
                 dismiss()

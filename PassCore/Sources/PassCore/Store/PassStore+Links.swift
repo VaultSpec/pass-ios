@@ -86,18 +86,3 @@ extension PassStore {
         links.removeAll { $0.id == link.id }
     }
 }
-
-extension PassStore {
-    /// Item ID → how often its password was seen in breaches; nil until checked. A password changed since then isn't the one found.
-    public var breached: [String: Int]? {
-        breachCheck.map { check in check.found.filter { id, _ in items.first { $0.id == id }?.version == check.versions[id] } }
-    }
-
-    /// Asks Have I Been Pwned, for this session only.
-    public func checkBreaches(progress: @Sendable (Double) async -> Void) async throws {
-        let checking = items
-        let found = try await BreachCheck.run(checking, progress: progress)
-        guard phase == .unlocked else { return }
-        breachCheck = (found, Dictionary(checking.map { ($0.id, $0.version) }, uniquingKeysWith: { a, _ in a }))
-    }
-}

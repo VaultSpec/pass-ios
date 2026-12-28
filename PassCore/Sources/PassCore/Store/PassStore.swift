@@ -88,8 +88,9 @@ public final class PassStore {
     /// Your links to single items, and vaults other people can open too (PassStore+Links.swift).
     public internal(set) var links: [ItemLink] = []
     public internal(set) var sharedVaults: [APIClient.SharedVault] = []
-    /// The last breach check: how often each item's password was seen, and the item versions it looked at.
-    var breachCheck: (found: [String: Int], versions: [String: Int])?
+    /// Password Health from pass-core: weak, reused and (once checked) breached passwords, and what expires within 30
+    /// days. Worked out again whenever the items change. Nil while locked, and in the demo.
+    public internal(set) var health: HealthReport?
     /// Your own key's fingerprint, for comparing with what others see; empty while locked.
     public private(set) var fingerprint = ""
     private var secondPassword = false
@@ -589,7 +590,7 @@ public final class PassStore {
         orgInvites = []
         links = []
         sharedVaults = []
-        breachCheck = nil
+        health = nil
         vaults = []
         items = []
         try? FileManager.default.removeItem(at: Self.openedFiles)
@@ -733,6 +734,7 @@ public final class PassStore {
         }
         .sorted { $0.payload.displayTitle.localizedCaseInsensitiveCompare($1.payload.displayTitle) == .orderedAscending }
         CredentialIdentities.update(items)
+        health = try? app.passwordHealth(withinDays: 30)
     }
 
     // MARK: Vaults
@@ -822,13 +824,6 @@ public final class PassStore {
         Task { _ = try? await core { app.reportItemUse(itemId: item.id, how: how); app.sendReports() } }
     }
 
-    public func reportExport(_ exported: [VaultInfo]) {
-        guard !isDemo else { return }
-        let app = app, ids = exported.filter { $0.orgID != nil }.map(\.id)
-        guard !ids.isEmpty else { return }
-        Task { _ = try? await core { app.reportVaultsExported(vaultIds: ids); app.sendReports() } }
-    }
-
     // MARK: Items
 
     /// Creates or updates an item. `newFiles` are encrypted and uploaded first, then listed in the item;
@@ -874,34 +869,6 @@ public final class PassStore {
         rebuild()
         await discard(removed, vault: vaultID)
         return items.first { $0.id == id } ?? Item(id: id, vaultID: vaultID, version: (existing?.version ?? 0) + 1, payload: final)
-    }
-
-    /// Saves many new items (import). `progress` gets the count done so far. Returns how many couldn't be saved.
-    public func importItems(_ payloads: [ItemPayload], into vaultID: String, progress: (Int) -> Void = { _ in }) async throws -> Int {
-        guard vaults.contains(where: { $0.id == vaultID && $0.canEdit }) else {
-            throw Failure.message("Choose a vault you can edit.")
-        }
-        #if DEBUG
-        if isDemo {
-            items += payloads.map { Item(id: UUID().uuidString.lowercased(), vaultID: vaultID, version: 1, payload: $0) }
-            progress(payloads.count)
-            return 0
-        }
-        #endif
-        let app = app, encoder = JSONEncoder()
-        var failed = 0
-        for (done, payload) in payloads.enumerated() {
-            let id = UUID().uuidString.lowercased()
-            if let data = try? encoder.encode(payload) {
-                let text = String(decoding: data, as: UTF8.self)
-                do { try await core { try app.saveNewItem(vaultId: vaultID, itemId: id, payloadJson: text) } } catch { failed += 1 }
-            } else {
-                failed += 1
-            }
-            progress(done + 1)
-        }
-        rebuild()
-        return failed
     }
 
     private func discard(_ files: [Attachment], vault: String) async {

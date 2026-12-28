@@ -38,7 +38,7 @@ final class ExpiryReminder {
     private func check() {
         guard enabled, let store, store.phase == .unlocked, !store.isDemo else { return }
         if let last = Shared.defaults.object(forKey: Self.lastKey) as? Date, Calendar.current.isDateInToday(last) { return }
-        let count = VaultHealth(store.items, within: 14).expiring.count
+        let count = store.expiringCount(within: 14)
         guard count > 0 else { return }
         Shared.defaults.set(Date.now, forKey: Self.lastKey)
         let content = UNMutableNotificationContent()
